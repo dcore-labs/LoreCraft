@@ -83,7 +83,7 @@ pub fn show(
                 continue;
             };
             if let Some(target_rect) = state.node_rects.get(&to_id) {
-                connections.push((*from, input_pos(target_rect), n.kind.color()));
+                connections.push((*from, input_pos(target_rect), n.kind.clone().color()));
             }
         }
     }
@@ -172,7 +172,7 @@ pub fn show(
         if let Some(r) = state.node_rects.get(&n.id) {
             let c = input_pos(r);
             fg.circle_filled(c, 6.0, egui::Color32::from_rgb(20, 22, 27));
-            fg.circle_stroke(c, 6.0, egui::Stroke::new(2.0_f32, n.kind.color()));
+            fg.circle_stroke(c, 6.0, egui::Stroke::new(2.0_f32, n.kind.clone().color()));
         }
     }
     if let Some((src_id, port_id)) = state.pending_wire {

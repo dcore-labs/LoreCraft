@@ -31,7 +31,7 @@ pub fn show_node_content(
     let mut actions = Vec::new();
     let node_id = node.id;
     let width = NODE_W * zoom;
-    let color = node.kind.color();
+    let color = node.kind.clone().color();
     ui.set_width(width);
     ui.set_min_width(width);
 
@@ -77,11 +77,11 @@ pub fn show_node_content(
                             node.pos[1] += d.y;
                         }
                         let combo = egui::ComboBox::from_id_salt(("kind", node.id))
-                            .selected_text(node.kind.label())
+                            .selected_text(node.kind.clone().label())
                             .width(72.0 * zoom)
                             .show_ui(ui, |ui| {
                                 for kind in NodeKind::ALL {
-                                    ui.selectable_value(&mut node.kind, kind, kind.label());
+                                    ui.selectable_value(&mut node.kind, kind.clone(), kind.label());
                                 }
                             });
                         if combo.response.clicked() {
@@ -170,7 +170,7 @@ pub fn show_node_content(
                     }
                     ui.horizontal(|ui| {
                         if ui
-                            .button(egui::RichText::new("+ Ветка").strong())
+                            .button(egui::RichText::new("+ Ветку").strong())
                             .clicked()
                         {
                             *active_id = Some(node_id);

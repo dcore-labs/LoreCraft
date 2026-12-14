@@ -1,7 +1,6 @@
 use crate::graph::LoreCraftProject;
 use eframe::egui;
 use std::collections::HashSet;
-
 /// Левая панель: иерархическое дерево узлов сверху вниз.
 /// Возвращает id узла, по которому кликнули (если был клик в этом кадре).
 pub fn show(ui: &mut egui::Ui, project: &LoreCraftProject, active_id: Option<u64>) -> Option<u64> {
@@ -58,8 +57,8 @@ fn visit(
     ui.horizontal(|ui| {
         ui.add_space(depth as f32 * 14.0);
         let (dot_rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-        ui.painter().circle_filled(dot_rect.center(), 4.0, node.kind.color());
-        let label = format!("{} ({})", node.title, node.kind.label());
+        ui.painter().circle_filled(dot_rect.center(), 4.0, node.kind.clone().color());
+        let label = format!("{} ({})", node.title, node.kind.clone().label());
         if ui.selectable_label(active_id == Some(id), label).clicked() {
             *clicked = Some(id);
         }

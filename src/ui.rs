@@ -9,6 +9,11 @@ use eframe::egui;
 use std::time::Duration;
 
 pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
+    if ctx.input(|i| i.viewport().close_requested()) && app.is_dirty() && !app.allow_close {
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        app.pending_action = Some(crate::app::PendingAction::ExitApp);
+    }
+
     if app.screen == Screen::Editor
         && ctx.input(|i| i.key_pressed(egui::Key::S) && i.modifiers.ctrl)
     {
@@ -51,6 +56,13 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 ui.label("Ctrl+S: сохранить");
                 ui.label("Esc: отменить провод");
             });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let btn = egui::Button::new("Сообщество")
+                    .stroke(egui::Stroke::new(1.0_f32, theme::ACCENT));
+                if ui.add(btn).clicked() {
+                    app.status_msg = "Ссылка на сообщество появится позже".to_string();
+                }
+            });
         });
     });
 
@@ -60,16 +72,25 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             if ui.selectable_label(home_sel, "Главная").clicked() && app.screen != Screen::Welcome {
                 app.back_to_welcome();
             }
-            if app.screen == Screen::Editor {
+            if app.has_open_project {
                 let name = app
                     .project_path
                     .as_ref()
                     .and_then(|p| p.file_name())
                     .and_then(|s| s.to_str())
-                    .unwrap_or("project.lorecraft");
-                let _ = ui.selectable_label(true, name);
+                    .unwrap_or("Без имени*");
+                let _tab_id = "project_tab";
+                let is_selected = app.screen == Screen::Editor;
+                let tab_name = if app.is_dirty() {
+                    format!("{}*", name)
+                } else {
+                    name.to_string()
+                };
+                if ui.selectable_label(is_selected, tab_name).clicked() {
+                    app.screen = Screen::Editor;
+                }
                 if ui.small_button("×").clicked() {
-                    app.back_to_welcome();
+                    app.request_close_project();
                 }
             }
         });
@@ -118,6 +139,49 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             }
         }
     });
+
+    if let Some(action) = app.pending_action {
+        egui::Window::new("Несохранённые изменения")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.label("В проекте есть несохранённые изменения. Сохранить перед закрытием?");
+                ui.horizontal(|ui| {
+                    if ui.button("Сохранить").clicked() {
+                        if app.save_current_project() {
+                            app.pending_action = None;
+                            match action {
+                                crate::app::PendingAction::CloseProject => {
+                                    app.close_project();
+                                }
+                                crate::app::PendingAction::ExitApp => {
+                                    app.allow_close = true;
+                                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                }
+                            }
+                        }
+                    }
+                    ui.add_space(8.0);
+                    if ui.button("Не сохранять").clicked() {
+                        app.pending_action = None;
+                        match action {
+                            crate::app::PendingAction::CloseProject => {
+                                app.close_project();
+                            }
+                            crate::app::PendingAction::ExitApp => {
+                                app.allow_close = true;
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                        }
+                    }
+                    ui.add_space(8.0);
+                    if ui.button("Отмена").clicked() {
+                        app.pending_action = None;
+                    }
+                });
+            });
+    }
 }
 
 fn block_sprint_keys(app: &mut LoreCraftApp, ctx: &egui::Context) -> bool {
@@ -159,10 +223,10 @@ fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         if let Some(node) = app.project.node_mut(id) {
             ui.label("Тип узла");
             egui::ComboBox::from_id_salt(("inspector_kind", id))
-                .selected_text(node.kind.label())
+                .selected_text(node.kind.clone().label())
                 .show_ui(ui, |ui| {
                     for kind in NodeKind::ALL {
-                        ui.selectable_value(&mut node.kind, kind, kind.label());
+                        ui.selectable_value(&mut node.kind, kind.clone(), kind.label());
                     }
                 });
             ui.label("Заголовок");

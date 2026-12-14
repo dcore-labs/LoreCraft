@@ -20,6 +20,12 @@ pub enum Preset {
     LoreWorld,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PendingAction {
+    CloseProject,
+    ExitApp,
+}
+
 pub struct LoreCraftApp {
     pub screen: Screen,
     pub project: LoreCraftProject,
@@ -31,6 +37,11 @@ pub struct LoreCraftApp {
     pub status_msg: String,
     pub current_font: AppFont,
     pub mascot_texture: Option<egui::TextureHandle>,
+    pub saved_nodes: Vec<GraphNode>,
+    pub saved_project_name: String,
+    pub pending_action: Option<PendingAction>,
+    pub allow_close: bool,
+    pub has_open_project: bool,
 }
 
 impl Default for LoreCraftApp {
@@ -48,6 +59,11 @@ impl Default for LoreCraftApp {
             status_msg: "Готово".to_string(),
             current_font: AppFont::JetBrainsMono,
             mascot_texture: None,
+            saved_nodes: Vec::new(),
+            saved_project_name: String::new(),
+            pending_action: None,
+            allow_close: false,
+            has_open_project: false,
         }
     }
 }
@@ -77,6 +93,8 @@ impl LoreCraftApp {
             self.activate_first_node();
             self.screen = Screen::Editor;
             self.status_msg = "Создан новый проект".to_string();
+            self.mark_saved_snapshot();
+            self.has_open_project = true;
         }
     }
 
@@ -97,14 +115,16 @@ impl LoreCraftApp {
                 self.activate_first_node();
                 self.screen = Screen::Editor;
                 self.status_msg = "Проект открыт".to_string();
+                self.mark_saved_snapshot();
+                self.has_open_project = true;
             }
             Err(err) => self.status_msg = err,
         }
     }
 
-    pub fn save_current_project(&mut self) {
+    pub fn save_current_project(&mut self) -> bool {
         let Some(path) = &self.project_path else {
-            return;
+            return false;
         };
         match storage::save_project(path, &self.project) {
             Ok(()) => {
@@ -113,8 +133,30 @@ impl LoreCraftApp {
                     .and_then(|s| s.to_str())
                     .unwrap_or("проект.lorecraft");
                 self.status_msg = format!("Сохранено: {}", name);
+                self.mark_saved_snapshot();
+                true
             }
-            Err(err) => self.status_msg = err,
+            Err(err) => {
+                self.status_msg = err;
+                false
+            }
+        }
+    }
+
+    pub fn mark_saved_snapshot(&mut self) {
+        self.saved_nodes = self.project.nodes.clone();
+        self.saved_project_name = self.project.project_name.clone();
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.has_open_project && (self.project.nodes != self.saved_nodes || self.project.project_name != self.saved_project_name)
+    }
+
+    pub fn request_close_project(&mut self) {
+        if self.is_dirty() {
+            self.pending_action = Some(PendingAction::CloseProject);
+        } else {
+            self.close_project();
         }
     }
 
@@ -123,6 +165,17 @@ impl LoreCraftApp {
         self.sprint.stop();
         self.recent_files = storage::load_recent();
         self.screen = Screen::Welcome;
+    }
+
+    pub fn close_project(&mut self) {
+        self.pending_action = None;
+        self.project_path = None;
+        self.project = LoreCraftProject::new_empty("Новый мир");
+        self.canvas = CanvasState::default();
+        self.activate_first_node();
+        self.status_msg = "Проект закрыт".to_string();
+        self.screen = Screen::Welcome;
+        self.has_open_project = false;
     }
 
     pub fn delete_active_node(&mut self) {
@@ -193,6 +246,8 @@ impl LoreCraftApp {
             self.activate_first_node();
             self.screen = Screen::Editor;
             self.status_msg = "Проект создан".to_string();
+            self.mark_saved_snapshot();
+            self.has_open_project = true;
         }
     }
 
