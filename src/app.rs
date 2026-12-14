@@ -74,28 +74,14 @@ impl LoreCraftApp {
     }
 
     pub fn create_new_project(&mut self) {
-        if let Some(path) = storage::pick_new_project_path() {
-            let name = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("Новый мир")
-                .to_string();
-            let project = LoreCraftProject::new_empty(&name);
-            if let Err(err) = storage::save_project(&path, &project) {
-                self.status_msg = err;
-                return;
-            }
-            storage::add_recent(&path);
-            self.recent_files = storage::load_recent();
-            self.project = project;
-            self.project_path = Some(path);
-            self.canvas = CanvasState::default();
-            self.activate_first_node();
-            self.screen = Screen::Editor;
-            self.status_msg = "Создан новый проект".to_string();
-            self.mark_saved_snapshot();
-            self.has_open_project = true;
-        }
+        self.project = LoreCraftProject::new_empty("Без имени");
+        self.project_path = None;
+        self.canvas = CanvasState::default();
+        self.activate_first_node();
+        self.screen = Screen::Editor;
+        self.status_msg = "Новый проект (не сохранён)".to_string();
+        self.mark_saved_snapshot();
+        self.has_open_project = true;
     }
 
     pub fn open_project_dialog(&mut self) {
@@ -123,11 +109,27 @@ impl LoreCraftApp {
     }
 
     pub fn save_current_project(&mut self) -> bool {
-        let Some(path) = &self.project_path else {
-            return false;
+        let (path, is_new) = match &self.project_path {
+            Some(p) => (p.clone(), false),
+            None => match storage::pick_new_project_path() {
+                Some(p) => (p, true),
+                None => return false,
+            },
         };
-        match storage::save_project(path, &self.project) {
+        if is_new {
+            self.project.project_name = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Проект")
+                .to_string();
+        }
+        match storage::save_project(&path, &self.project) {
             Ok(()) => {
+                if is_new {
+                    storage::add_recent(&path);
+                    self.recent_files = storage::load_recent();
+                    self.project_path = Some(path.clone());
+                }
                 let name = path
                     .file_name()
                     .and_then(|s| s.to_str())
@@ -149,7 +151,9 @@ impl LoreCraftApp {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.has_open_project && (self.project.nodes != self.saved_nodes || self.project.project_name != self.saved_project_name)
+        self.has_open_project
+            && (self.project.nodes != self.saved_nodes
+                || self.project.project_name != self.saved_project_name)
     }
 
     pub fn request_close_project(&mut self) {
@@ -161,7 +165,6 @@ impl LoreCraftApp {
     }
 
     pub fn back_to_welcome(&mut self) {
-        self.save_current_project();
         self.sprint.stop();
         self.recent_files = storage::load_recent();
         self.screen = Screen::Welcome;
@@ -195,60 +198,47 @@ impl LoreCraftApp {
     }
 
     pub fn create_preset_project(&mut self, preset: Preset) {
-        if let Some(path) = storage::pick_new_project_path() {
-            let name = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("Проект")
-                .to_string();
-            let mut project = LoreCraftProject::new_empty(&name);
-            if let Some(n) = project.nodes.get_mut(0) {
-                match preset {
-                    Preset::Scene => n.title = "Сцена 1".to_string(),
-                    Preset::QuestBranch => n.title = "Сцена".to_string(),
-                    Preset::Dialogue => {
-                        n.kind = NodeKind::Dialogue;
-                        n.title = "Диалог 1".to_string();
-                    }
-                    Preset::LoreWorld => {
-                        n.kind = NodeKind::Lore;
-                        n.title = "Лор-мир".to_string();
-                    }
+        let mut project = LoreCraftProject::new_empty("Без имени");
+        if let Some(n) = project.nodes.get_mut(0) {
+            match preset {
+                Preset::Scene => n.title = "Сцена 1".to_string(),
+                Preset::QuestBranch => n.title = "Сцена".to_string(),
+                Preset::Dialogue => {
+                    n.kind = NodeKind::Dialogue;
+                    n.title = "Диалог 1".to_string();
+                }
+                Preset::LoreWorld => {
+                    n.kind = NodeKind::Lore;
+                    n.title = "Лор-мир".to_string();
                 }
             }
-            if matches!(preset, Preset::QuestBranch | Preset::Dialogue) {
-                let src = project.nodes[0].id;
-                if let Some(new_id) = project.add_branch(src, 300.0) {
-                    if let Some(n) = project.node_mut(new_id) {
-                        match preset {
-                            Preset::QuestBranch => {
-                                n.kind = NodeKind::Quest;
-                                n.title = "Квест".to_string();
-                            }
-                            Preset::Dialogue => {
-                                n.kind = NodeKind::Dialogue;
-                                n.title = "Диалог 2".to_string();
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-            }
-            if let Err(err) = storage::save_project(&path, &project) {
-                self.status_msg = err;
-                return;
-            }
-            storage::add_recent(&path);
-            self.recent_files = storage::load_recent();
-            self.project = project;
-            self.project_path = Some(path);
-            self.canvas = crate::canvas::CanvasState::default();
-            self.activate_first_node();
-            self.screen = Screen::Editor;
-            self.status_msg = "Проект создан".to_string();
-            self.mark_saved_snapshot();
-            self.has_open_project = true;
         }
+        if matches!(preset, Preset::QuestBranch | Preset::Dialogue) {
+            let src = project.nodes[0].id;
+            if let Some(new_id) = project.add_branch(src, 300.0) {
+                if let Some(n) = project.node_mut(new_id) {
+                    match preset {
+                        Preset::QuestBranch => {
+                            n.kind = NodeKind::Quest;
+                            n.title = "Квест".to_string();
+                        }
+                        Preset::Dialogue => {
+                            n.kind = NodeKind::Dialogue;
+                            n.title = "Диалог 2".to_string();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        self.project = project;
+        self.project_path = None;
+        self.canvas = CanvasState::default();
+        self.activate_first_node();
+        self.screen = Screen::Editor;
+        self.status_msg = "Проект создан (не сохранён)".to_string();
+        self.mark_saved_snapshot();
+        self.has_open_project = true;
     }
 
     pub fn active_node(&self) -> Option<&GraphNode> {
@@ -260,7 +250,6 @@ impl LoreCraftApp {
         self.project.node_mut(id)
     }
 
-    /// Клик в дереве: активировать узел и отцентрировать на нём камеру.
     pub fn select_and_center(&mut self, id: u64) {
         self.active_id = Some(id);
         self.canvas.pending_center_id = Some(id);

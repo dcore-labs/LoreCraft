@@ -36,7 +36,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     ui.close_menu();
                 }
                 if ui.button("Закрыть проект").clicked() {
-                    app.back_to_welcome();
+                    app.request_close_project();
                     ui.close_menu();
                 }
             });
@@ -78,7 +78,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     .as_ref()
                     .and_then(|p| p.file_name())
                     .and_then(|s| s.to_str())
-                    .unwrap_or("Без имени*");
+                    .unwrap_or("Без имени");
                 let _tab_id = "project_tab";
                 let is_selected = app.screen == Screen::Editor;
                 let tab_name = if app.is_dirty() {
@@ -107,9 +107,11 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
         ui.horizontal(|ui| {
             ui.label("Пробел + ЛКМ: двигать холст  |  Колёсико: зум  |  Ctrl+S: сохранить");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let zoom = (app.project.zoom * 100.0) as i32;
-                ui.label(format!("{}%", zoom));
-                ui.label(format!("Узлов: {}", app.project.nodes.len()));
+                if app.screen == Screen::Editor {
+                    let zoom = (app.project.zoom * 100.0) as i32;
+                    ui.label(format!("{}%", zoom));
+                    ui.label(format!("Узлов: {}", app.project.nodes.len()));
+                }
                 ui.label(app.status_msg.clone());
             });
         });
