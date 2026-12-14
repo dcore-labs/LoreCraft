@@ -88,8 +88,15 @@ impl LoreCraftProject {
         Self {
             version: 1,
             project_name: name.to_string(),
-            nodes: Vec::new(),
-            next_id: 1,
+            nodes: vec![GraphNode {
+                id: 1,
+                kind: NodeKind::Scene,
+                title: "Сцена 1".to_string(),
+                content: String::new(),
+                pos: [0.0, 0.0],
+                outputs: Vec::new(),
+            }],
+            next_id: 2,
             pan: [270.0, 210.0],
             zoom: 1.0,
         }
@@ -118,20 +125,32 @@ impl LoreCraftProject {
     }
 
     pub fn add_branch(&mut self, src: u64, below: f32) -> Option<u64> {
-        let Some(source) = self.nodes.iter().find(|n| n.id == src) else {
-            return None;
-        };
-        let id = self.next_id;
-        self.next_id += 1;
+        let pos = self.nodes.iter().find(|n| n.id == src)?.pos;
+        let new_id = self.alloc_id();
+        let port_id = self.alloc_id();
+        let offset_x = self
+            .nodes
+            .iter()
+            .find(|n| n.id == src)
+            .map(|n| n.outputs.len() as f32 * 40.0)
+            .unwrap_or(0.0);
+        if let Some(source) = self.nodes.iter_mut().find(|n| n.id == src) {
+            let num = source.outputs.len() + 1;
+            source.outputs.push(OutputPort {
+                id: port_id,
+                label: format!("Ветка {}", num),
+                target: Some(new_id),
+            });
+        }
         self.nodes.push(GraphNode {
-            id,
+            id: new_id,
             kind: NodeKind::Scene,
-            title: format!("Бranch from {}", source.title),
+            title: format!("Сцена {}", new_id),
             content: String::new(),
-            pos: [source.pos[0], source.pos[1] + below],
+            pos: [pos[0] + offset_x, pos[1] + below],
             outputs: Vec::new(),
         });
-        Some(id)
+        Some(new_id)
     }
 
     pub fn add_output(&mut self, src: u64) {

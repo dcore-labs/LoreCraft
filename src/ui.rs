@@ -124,6 +124,9 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             .show(ctx, |ui| {
                 ui.add_space(6.0);
                 ui.heading(&app.project.project_name);
+                if ui.button("+ Узел").clicked() {
+                    app.canvas.pending_add = true;
+                }
                 ui.separator();
                 tree_clicked = tree::show(ui, &app.project, app.active_id);
             });
