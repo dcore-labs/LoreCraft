@@ -1,10 +1,17 @@
 mod app;
+mod canvas;
+mod canvas_draw;
+mod canvas_nav;
 mod fonts;
+mod graph;
+mod node_ui;
 mod storage;
 mod templates;
 mod theme;
 mod timer;
+mod tree;
 mod ui;
+mod welcome;
 
 use app::LoreCraftApp;
 use eframe::egui;

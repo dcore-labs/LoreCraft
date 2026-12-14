@@ -1,34 +1,8 @@
-use serde::{Deserialize, Serialize};
+use crate::graph::{GraphNode, LoreCraftProject, NodeKind};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 const RECENT_FILE: &str = "lorecraft_recent.json";
-
-#[derive(Serialize, Deserialize, Clone)]
-pub struct NoteCard {
-    pub title: String,
-    pub content: String,
-}
-
-#[derive(Serialize, Deserialize)]
-pub struct LoreCraftProject {
-    pub version: u32,
-    pub project_name: String,
-    pub cards: Vec<NoteCard>,
-}
-
-impl LoreCraftProject {
-    pub fn new_empty(name: &str) -> Self {
-        Self {
-            version: 1,
-            project_name: name.to_string(),
-            cards: vec![NoteCard {
-                title: "Сцена 1".to_string(),
-                content: String::new(),
-            }],
-        }
-    }
-}
 
 pub fn pick_new_project_path() -> Option<PathBuf> {
     rfd::FileDialog::new()
@@ -51,7 +25,75 @@ pub fn save_project(path: &Path, project: &LoreCraftProject) -> Result<(), Strin
 
 pub fn load_project(path: &Path) -> Result<LoreCraftProject, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("Ошибка чтения: {}", e))?;
-    serde_json::from_str(&text).map_err(|e| format!("Неверный формат .lorecraft: {}", e))
+    let mut project: LoreCraftProject =
+        serde_json::from_str(&text).map_err(|e| format!("Неверный формат .lorecraft: {}", e))?;
+    if project.nodes.is_empty() {
+        project = migrate_old_cards(&text).unwrap_or(project);
+    }
+    project.ensure_valid();
+    Ok(project)
+}
+
+/// Старый формат (cards: [{title, content}]) -> узлы цепочкой сверху вниз.
+fn migrate_old_cards(text: &str) -> Option<LoreCraftProject> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let cards = value.get("cards")?.as_array()?;
+    if cards.is_empty() {
+        return None;
+    }
+    let name = value
+        .get("project_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Новый мир")
+        .to_string();
+    let mut project = LoreCraftProject {
+        version: 1,
+        project_name: name,
+        nodes: Vec::new(),
+        next_id: 1,
+        pan: [270.0, 210.0],
+        zoom: 1.0,
+    };
+    let mut prev_port: Option<(u64, u64)> = None;
+    for (i, card) in cards.iter().enumerate() {
+        let title = card
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Сцена")
+            .to_string();
+        let content = card
+            .get("content")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let node_id = project.alloc_id();
+        let port_id = project.alloc_id();
+        project.nodes.push(GraphNode {
+            id: node_id,
+            kind: NodeKind::Scene,
+            title,
+            content,
+            pos: [0.0, i as f32 * 300.0],
+            outputs: vec![crate::graph::OutputPort {
+                id: port_id,
+                label: "Далее".to_string(),
+                target: None,
+            }],
+        });
+        if let Some((prev_node, prev_port_id)) = prev_port.take() {
+            if let Some(prev) = project.node_mut(prev_node) {
+                if let Some(port) = prev.outputs.iter_mut().find(|p| p.id == prev_port_id) {
+                    port.target = Some(node_id);
+                }
+            }
+        }
+        prev_port = Some((node_id, port_id));
+    }
+    // У последнего узла выход никуда не ведёт — убираем его.
+    if let Some(last) = project.nodes.last_mut() {
+        last.outputs.retain(|p| p.target.is_some());
+    }
+    Some(project)
 }
 
 pub fn load_recent() -> Vec<PathBuf> {
