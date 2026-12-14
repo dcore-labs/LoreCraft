@@ -70,7 +70,7 @@ fn visit(
                 ui.horizontal(|ui| {
                     ui.add_space((depth + 1) as f32 * 14.0);
                     ui.label(
-                        egui::RichText::new(format!("↳ {} (уже выше)", port.label))
+                        egui::RichText::new(format!("-> {} (уже выше)", port.label))
                             .small()
                             .color(egui::Color32::GRAY),
                     );
@@ -78,7 +78,7 @@ fn visit(
             } else {
                 ui.horizontal(|ui| {
                     ui.add_space((depth + 1) as f32 * 14.0);
-                    ui.label(egui::RichText::new(format!("↳ {}", port.label)).small());
+                    ui.label(egui::RichText::new(format!("-> {}", port.label)).small());
                 });
                 visit(ui, project, target, visited, depth + 1, active_id, clicked);
             }

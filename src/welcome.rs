@@ -22,72 +22,76 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         ui.label("Вертикальный граф сцен, квестов, диалогов и лора");
         ui.add_space(12.0);
 
-        ui.horizontal(|ui| {
-            let create_btn = egui::Button::new(
-                egui::RichText::new("Новый файл").color(egui::Color32::WHITE),
-            )
-            .fill(theme::ACCENT)
-            .min_size(egui::vec2(150.0, 34.0));
-            if ui.add(create_btn).clicked() {
-                create_clicked = true;
-            }
-            let open_btn = egui::Button::new("Открыть").min_size(egui::vec2(150.0, 34.0));
-            if ui.add(open_btn).clicked() {
-                open_clicked = true;
-            }
-        });
+        ui.allocate_ui(egui::vec2(640.0_f32.min(ui.available_width()), ui.available_height()), |ui| {
+            ui.horizontal(|ui| {
+                let create_btn = egui::Button::new(
+                    egui::RichText::new("Новый файл").color(egui::Color32::WHITE),
+                )
+                .fill(theme::ACCENT)
+                .min_size(egui::vec2(150.0, 34.0));
+                if ui.add(create_btn).clicked() {
+                    create_clicked = true;
+                }
+                let open_btn = egui::Button::new("Открыть").min_size(egui::vec2(150.0, 34.0));
+                if ui.add(open_btn).clicked() {
+                    open_clicked = true;
+                }
+            });
 
-        if !app.recent_files.is_empty() {
+            if !app.recent_files.is_empty() {
+                ui.add_space(16.0);
+                ui.label(egui::RichText::new("Недавние файлы").strong());
+                ui.add_space(4.0);
+                for path in app.recent_files.clone() {
+                    let name = path
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("project.lorecraft")
+                        .to_string();
+                    if ui.button(&name).clicked() {
+                        open_recent = Some(path.clone());
+                    }
+                    ui.label(egui::RichText::new(path.display().to_string()).small().weak());
+                    ui.add_space(6.0);
+                }
+            }
+
             ui.add_space(16.0);
-            ui.label(egui::RichText::new("Недавние файлы").strong());
+            ui.label(egui::RichText::new("Быстрый старт").strong());
             ui.add_space(4.0);
-            for path in app.recent_files.clone() {
-                let name = path
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("project.lorecraft")
-                    .to_string();
-                if ui.button(&name).clicked() {
-                    open_recent = Some(path.clone());
+            ui.horizontal_wrapped(|ui| {
+                let presets = [
+                    (Preset::Scene, "Сцена"),
+                    (Preset::QuestBranch, "Квестовая ветка"),
+                    (Preset::Dialogue, "Диалог"),
+                    (Preset::LoreWorld, "Лор-мир"),
+                ];
+                for (preset, label) in presets {
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        let btn = egui::Button::new(format!("{}\nшаблон", label))
+                            .fill(theme::PANEL_BG)
+                            .min_size(egui::vec2(130.0, 52.0));
+                        if ui.add(btn).clicked() {
+                            preset_clicked = Some(preset);
+                        }
+                    });
                 }
-                ui.label(egui::RichText::new(path.display().to_string()).small().weak());
-                ui.add_space(6.0);
-            }
-        }
+            });
 
-        ui.add_space(16.0);
-        ui.label(egui::RichText::new("Быстрый старт").strong());
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            let presets = [
-                (Preset::Scene, "Сцена"),
-                (Preset::QuestBranch, "Квестовая ветка"),
-                (Preset::Dialogue, "Диалог"),
-                (Preset::LoreWorld, "Лор-мир"),
-            ];
-            for (preset, label) in presets {
-                let btn = egui::Button::new(format!("{}\nшаблон", label))
-                    .fill(theme::PANEL_BG)
-                    .min_size(egui::vec2(130.0, 52.0));
-                if ui.add(btn).clicked() {
-                    preset_clicked = Some(preset);
+            ui.add_space(16.0);
+            ui.horizontal(|ui| {
+                for (title, text) in [
+                    ("Каркас", "Скелет сцены"),
+                    ("Спринт 5 мин", "Блокировка удаления"),
+                    ("Навигация", "Пробел + ЛКМ"),
+                ] {
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.set_min_width(110.0);
+                        ui.label(egui::RichText::new(title).strong());
+                        ui.label(egui::RichText::new(text).small().weak());
+                    });
                 }
-            }
-        });
-
-        ui.add_space(16.0);
-        ui.horizontal(|ui| {
-            for (title, text) in [
-                ("Каркас", "Скелет сцены"),
-                ("Спринт 5 мин", "Блокировка удаления"),
-                ("Навигация", "Пробел + ЛКМ"),
-            ] {
-                egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.set_min_width(110.0);
-                    ui.label(egui::RichText::new(title).strong());
-                    ui.label(egui::RichText::new(text).small().weak());
-                });
-            }
+            });
         });
     });
 
