@@ -2,6 +2,7 @@ mod app;
 mod fonts;
 mod storage;
 mod templates;
+mod theme;
 mod timer;
 mod ui;
 
@@ -10,10 +11,16 @@ use eframe::egui;
 use fonts::AppFont;
 
 fn main() -> eframe::Result<()> {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1080.0, 720.0])
+        .with_title("LoreCraft");
+
+    if let Some(icon) = theme::load_icon() {
+        viewport = viewport.with_icon(icon);
+    }
+
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1000.0, 680.0])
-            .with_title("LoreCraft"),
+        viewport,
         ..Default::default()
     };
 
@@ -21,18 +28,11 @@ fn main() -> eframe::Result<()> {
         "LoreCraft",
         options,
         Box::new(|cc| {
-            configure_dark_theme(&cc.egui_ctx);
+            theme::configure_dark_theme(&cc.egui_ctx);
             fonts::apply_font(&cc.egui_ctx, AppFont::JetBrainsMono);
             Ok(Box::new(LoreCraftApp::default()))
         }),
     )
-}
-
-fn configure_dark_theme(ctx: &egui::Context) {
-    let mut visuals = egui::Visuals::dark();
-    visuals.panel_fill = egui::Color32::from_rgb(24, 26, 31);
-    visuals.window_fill = egui::Color32::from_rgb(24, 26, 31);
-    ctx.set_visuals(visuals);
 }
 
 impl eframe::App for LoreCraftApp {

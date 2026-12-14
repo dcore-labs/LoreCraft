@@ -1,76 +1,122 @@
 use crate::fonts::{self, AppFont};
-use crate::storage;
+use crate::storage::{self, LoreCraftProject, NoteCard};
 use crate::timer::SprintTimer;
 use eframe::egui;
+use std::path::PathBuf;
 
-pub struct NoteCard {
-    pub title: String,
-    pub content: String,
-    pub ext: String,
-    pub filename: String,
-}
-
-impl NoteCard {
-    pub fn new(title: &str, ext: &str) -> Self {
-        let filename = format!("{}.{}", storage::sanitize_filename(title), ext);
-        Self {
-            title: title.to_string(),
-            content: String::new(),
-            ext: ext.to_string(),
-            filename,
-        }
-    }
+#[derive(PartialEq, Eq)]
+pub enum Screen {
+    Welcome,
+    Editor,
 }
 
 pub struct LoreCraftApp {
-    pub cards: Vec<NoteCard>,
+    pub screen: Screen,
+    pub project: LoreCraftProject,
+    pub project_path: Option<PathBuf>,
+    pub recent_files: Vec<PathBuf>,
     pub active_index: usize,
     pub sprint: SprintTimer,
     pub status_msg: String,
     pub current_font: AppFont,
+    pub mascot_texture: Option<egui::TextureHandle>,
 }
 
 impl Default for LoreCraftApp {
     fn default() -> Self {
         Self {
-            cards: storage::load_cards(),
+            screen: Screen::Welcome,
+            project: LoreCraftProject::new_empty("Новый мир"),
+            project_path: None,
+            recent_files: storage::load_recent(),
             active_index: 0,
             sprint: SprintTimer::default(),
             status_msg: "Готово".to_string(),
             current_font: AppFont::JetBrainsMono,
+            mascot_texture: None,
         }
     }
 }
 
 impl LoreCraftApp {
+    pub fn create_new_project(&mut self) {
+        if let Some(path) = storage::pick_new_project_path() {
+            let name = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Новый мир")
+                .to_string();
+            let project = LoreCraftProject::new_empty(&name);
+            if let Err(err) = storage::save_project(&path, &project) {
+                self.status_msg = err;
+                return;
+            }
+            storage::add_recent(&path);
+            self.recent_files = storage::load_recent();
+            self.project = project;
+            self.project_path = Some(path);
+            self.active_index = 0;
+            self.screen = Screen::Editor;
+            self.status_msg = "Создан новый проект".to_string();
+        }
+    }
+
+    pub fn open_project_dialog(&mut self) {
+        if let Some(path) = storage::pick_open_project_path() {
+            self.open_project_from_path(path);
+        }
+    }
+
+    pub fn open_project_from_path(&mut self, path: PathBuf) {
+        match storage::load_project(&path) {
+            Ok(project) => {
+                storage::add_recent(&path);
+                self.recent_files = storage::load_recent();
+                self.project = project;
+                self.project_path = Some(path);
+                self.active_index = 0;
+                self.screen = Screen::Editor;
+                self.status_msg = "Проект открыт".to_string();
+            }
+            Err(err) => self.status_msg = err,
+        }
+    }
+
+    pub fn save_current_project(&mut self) {
+        let Some(path) = &self.project_path else {
+            return;
+        };
+        match storage::save_project(path, &self.project) {
+            Ok(()) => {
+                let name = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("проект.lorecraft");
+                self.status_msg = format!("Сохранено: {}", name);
+            }
+            Err(err) => self.status_msg = err,
+        }
+    }
+
+    pub fn back_to_welcome(&mut self) {
+        self.save_current_project();
+        self.sprint.stop();
+        self.recent_files = storage::load_recent();
+        self.screen = Screen::Welcome;
+    }
+
     pub fn active_card_mut(&mut self) -> Option<&mut NoteCard> {
-        self.cards.get_mut(self.active_index)
+        self.project.cards.get_mut(self.active_index)
     }
 
     pub fn add_card(&mut self) {
-        self.save_active_card();
-        let num = self.cards.len() + 1;
-        let mut card = NoteCard::new(&format!("Новая карточка {}", num), "md");
-        let _ = storage::save_card(&mut card);
-        self.cards.push(card);
-        self.active_index = self.cards.len() - 1;
-        self.status_msg = "Создана новая карточка".to_string();
-    }
-
-    pub fn save_active_card(&mut self) {
-        if let Some(card) = self.cards.get_mut(self.active_index) {
-            match storage::save_card(card) {
-                Ok(()) => self.status_msg = format!("Сохранено: {}", card.filename),
-                Err(err) => self.status_msg = err,
-            }
-        }
-    }
-
-    pub fn set_active_ext(&mut self, ext: &str) {
-        if let Some(card) = self.cards.get_mut(self.active_index) {
-            card.ext = ext.to_string();
-        }
-        self.save_active_card();
+        let num = self.project.cards.len() + 1;
+        self.project.cards.push(NoteCard {
+            title: format!("Новая карточка {}", num),
+            content: String::new(),
+        });
+        self.active_index = self.project.cards.len() - 1;
+        self.save_current_project();
     }
 
     pub fn cycle_font(&mut self, ctx: &egui::Context) {
@@ -80,7 +126,7 @@ impl LoreCraftApp {
     }
 
     pub fn word_count_and_read_time(&self) -> (usize, usize) {
-        let Some(card) = self.cards.get(self.active_index) else {
+        let Some(card) = self.project.cards.get(self.active_index) else {
             return (0, 0);
         };
         let words = card.content.split_whitespace().count();

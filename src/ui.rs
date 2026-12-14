@@ -1,10 +1,81 @@
-use crate::app::LoreCraftApp;
-use crate::storage::SUPPORTED_EXTS;
+use crate::app::{LoreCraftApp, Screen};
 use crate::templates;
+use crate::theme;
 use eframe::egui;
+use std::path::PathBuf;
 use std::time::Duration;
 
 pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
+    if app.mascot_texture.is_none() {
+        app.mascot_texture = theme::load_mascot_texture(ctx);
+    }
+
+    match app.screen {
+        Screen::Welcome => render_welcome(app, ctx),
+        Screen::Editor => render_editor(app, ctx),
+    }
+}
+
+fn render_welcome(app: &mut LoreCraftApp, ctx: &egui::Context) {
+    let mut create_clicked = false;
+    let mut open_clicked = false;
+    let mut open_recent: Option<PathBuf> = None;
+
+    egui::CentralPanel::default().show(ctx, |ui| {
+        ui.vertical_centered(|ui| {
+            ui.add_space(48.0);
+            if let Some(tex) = &app.mascot_texture {
+                ui.add(egui::Image::new(tex).max_size(egui::vec2(140.0, 140.0)));
+                ui.add_space(12.0);
+            }
+            ui.heading(egui::RichText::new("LoreCraft").size(30.0));
+            ui.label("Мастерская сценариев, квестов и лора");
+            ui.add_space(28.0);
+
+            let create_btn = egui::Button::new(
+                egui::RichText::new("+ Создать проект (.lorecraft)").color(egui::Color32::WHITE),
+            )
+            .fill(theme::ACCENT)
+            .min_size(egui::vec2(270.0, 38.0));
+
+            if ui.add(create_btn).clicked() {
+                create_clicked = true;
+            }
+            ui.add_space(8.0);
+
+            let open_btn =
+                egui::Button::new("Открыть проект (.lorecraft)").min_size(egui::vec2(270.0, 34.0));
+            if ui.add(open_btn).clicked() {
+                open_clicked = true;
+            }
+
+            if !app.recent_files.is_empty() {
+                ui.add_space(28.0);
+                ui.label(egui::RichText::new("Недавние проекты").strong());
+                ui.add_space(6.0);
+                for path in &app.recent_files {
+                    let name = path
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("project.lorecraft");
+                    if ui.button(name).on_hover_text(path.display().to_string()).clicked() {
+                        open_recent = Some(path.clone());
+                    }
+                }
+            }
+        });
+    });
+
+    if create_clicked {
+        app.create_new_project();
+    } else if open_clicked {
+        app.open_project_dialog();
+    } else if let Some(path) = open_recent {
+        app.open_project_from_path(path);
+    }
+}
+
+fn render_editor(app: &mut LoreCraftApp, ctx: &egui::Context) {
     let sprint_active = app.sprint.is_active();
     if sprint_active {
         ctx.request_repaint_after(Duration::from_millis(250));
@@ -23,12 +94,17 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
 
     let mut selected = app.active_index;
     let mut should_add = false;
+    let mut go_home = false;
 
     egui::SidePanel::left("cards_panel")
         .default_width(240.0)
         .show(ctx, |ui| {
             ui.add_space(6.0);
-            ui.heading("LoreCraft");
+            if ui.button("← На главную").clicked() {
+                go_home = true;
+            }
+            ui.add_space(6.0);
+            ui.heading(&app.project.project_name);
             ui.add_space(6.0);
             if ui.button("+ Новая карточка").clicked() {
                 should_add = true;
@@ -36,18 +112,22 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             ui.separator();
 
             egui::ScrollArea::vertical().show(ui, |ui| {
-                for (i, card) in app.cards.iter().enumerate() {
+                for (i, card) in app.project.cards.iter().enumerate() {
                     let is_selected = i == app.active_index;
-                    let label = format!("{} (.{})", card.title, card.ext);
-                    if ui.selectable_label(is_selected, label).clicked() {
+                    if ui.selectable_label(is_selected, &card.title).clicked() {
                         selected = i;
                     }
                 }
             });
         });
 
+    if go_home {
+        app.back_to_welcome();
+        return;
+    }
+
     if selected != app.active_index {
-        app.save_active_card();
+        app.save_current_project();
         app.active_index = selected;
     }
     if should_add {
@@ -68,13 +148,6 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     egui::CentralPanel::default().show(ctx, |ui| {
         let mut insert_template = false;
         let mut save_clicked = false;
-        let mut new_ext: Option<&str> = None;
-        let current_ext = app
-            .cards
-            .get(app.active_index)
-            .map(|c| c.ext.as_str())
-            .unwrap_or("md")
-            .to_string();
 
         ui.horizontal(|ui| {
             if ui.button("Сохранить").clicked() {
@@ -88,33 +161,18 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 if ui.button(format!("Стоп спринт ({:02}:{:02})", m, s)).clicked() {
                     app.sprint.stop();
                 }
-                ui.colored_label(
-                    egui::Color32::from_rgb(94, 198, 212),
-                    "Backspace и Delete отключены",
-                );
+                ui.colored_label(theme::ACCENT, "Backspace и Delete отключены");
             } else if ui.button("Спринт 5 мин").clicked() {
                 app.sprint.start();
             }
             if ui.button(format!("Шрифт: {}", app.current_font.label())).clicked() {
                 app.cycle_font(ctx);
             }
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                for &ext in SUPPORTED_EXTS.iter().rev() {
-                    let is_active = current_ext == ext;
-                    if ui.selectable_label(is_active, format!(".{}", ext)).clicked() {
-                        new_ext = Some(ext);
-                    }
-                }
-            });
         });
         ui.separator();
 
         if save_clicked {
-            app.save_active_card();
-        }
-        if let Some(ext) = new_ext {
-            app.set_active_ext(ext);
+            app.save_current_project();
         }
 
         if let Some(card) = app.active_card_mut() {

@@ -1,102 +1,73 @@
-use crate::app::NoteCard;
+use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-const NOTES_DIR: &str = "lorecraft_notes";
-pub const SUPPORTED_EXTS: [&str; 3] = ["md", "txt", "fountain"];
+const RECENT_FILE: &str = "lorecraft_recent.json";
 
-pub fn ensure_dir() -> PathBuf {
-    let dir = PathBuf::from(NOTES_DIR);
-    let _ = fs::create_dir_all(&dir);
-    dir
+#[derive(Serialize, Deserialize, Clone)]
+pub struct NoteCard {
+    pub title: String,
+    pub content: String,
 }
 
-pub fn sanitize_filename(title: &str) -> String {
-    let cleaned: String = title
-        .chars()
-        .map(|c| match c {
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
-            _ => c,
-        })
-        .collect();
-    let trimmed = cleaned.trim().trim_matches('.');
-    if trimmed.is_empty() {
-        "untitled".to_string()
-    } else {
-        trimmed.to_string()
-    }
+#[derive(Serialize, Deserialize)]
+pub struct LoreCraftProject {
+    pub version: u32,
+    pub project_name: String,
+    pub cards: Vec<NoteCard>,
 }
 
-pub fn load_cards() -> Vec<NoteCard> {
-    let dir = ensure_dir();
-    let mut cards = Vec::new();
-
-    if let Ok(entries) = fs::read_dir(&dir) {
-        let mut paths: Vec<PathBuf> = entries
-            .filter_map(|e| e.ok().map(|entry| entry.path()))
-            .filter(|p| p.is_file())
-            .filter(|p| {
-                p.extension()
-                    .and_then(|e| e.to_str())
-                    .map(|e| SUPPORTED_EXTS.contains(&e.to_lowercase().as_str()))
-                    .unwrap_or(false)
-            })
-            .collect();
-
-        paths.sort();
-
-        for path in paths {
-            if let Ok(content) = fs::read_to_string(&path) {
-                let title = path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("Без названия")
-                    .to_string();
-                let ext = path
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("md")
-                    .to_lowercase();
-                let filename = path
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("note.md")
-                    .to_string();
-                cards.push(NoteCard {
-                    title,
-                    content,
-                    ext,
-                    filename,
-                });
-            }
+impl LoreCraftProject {
+    pub fn new_empty(name: &str) -> Self {
+        Self {
+            version: 1,
+            project_name: name.to_string(),
+            cards: vec![NoteCard {
+                title: "Сцена 1".to_string(),
+                content: String::new(),
+            }],
         }
     }
-
-    if cards.is_empty() {
-        let mut starter = vec![
-            NoteCard::new("Сцена 1: Причал", "md"),
-            NoteCard::new("Заметка: Атмосфера", "md"),
-        ];
-        for card in &mut starter {
-            let _ = save_card(card);
-        }
-        return starter;
-    }
-
-    cards
 }
 
-pub fn save_card(card: &mut NoteCard) -> Result<(), String> {
-    let dir = ensure_dir();
-    let new_filename = format!("{}.{}", sanitize_filename(&card.title), card.ext);
-    let old_path = dir.join(&card.filename);
-    let new_path = dir.join(&new_filename);
+pub fn pick_new_project_path() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter("LoreCraft Project", &["lorecraft"])
+        .set_file_name("my_world.lorecraft")
+        .save_file()
+}
 
-    if old_path != new_path && old_path.exists() {
-        let _ = fs::remove_file(&old_path);
+pub fn pick_open_project_path() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter("LoreCraft Project", &["lorecraft"])
+        .pick_file()
+}
+
+pub fn save_project(path: &Path, project: &LoreCraftProject) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(project)
+        .map_err(|e| format!("Ошибка сериализации: {}", e))?;
+    fs::write(path, json).map_err(|e| format!("Ошибка записи: {}", e))
+}
+
+pub fn load_project(path: &Path) -> Result<LoreCraftProject, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("Ошибка чтения: {}", e))?;
+    serde_json::from_str(&text).map_err(|e| format!("Неверный формат .lorecraft: {}", e))
+}
+
+pub fn load_recent() -> Vec<PathBuf> {
+    let Ok(text) = fs::read_to_string(RECENT_FILE) else {
+        return Vec::new();
+    };
+    let list: Vec<PathBuf> = serde_json::from_str(&text).unwrap_or_default();
+    list.into_iter().filter(|p| p.exists()).collect()
+}
+
+pub fn add_recent(path: &Path) {
+    let mut list = load_recent();
+    list.retain(|p| p != path);
+    list.insert(0, path.to_path_buf());
+    list.truncate(5);
+    if let Ok(json) = serde_json::to_string_pretty(&list) {
+        let _ = fs::write(RECENT_FILE, json);
     }
-
-    fs::write(&new_path, &card.content).map_err(|e| format!("Ошибка сохранения: {}", e))?;
-    card.filename = new_filename;
-    Ok(())
 }
