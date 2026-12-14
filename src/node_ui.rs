@@ -60,10 +60,12 @@ pub fn show_node_content(
                 })
                 .inner_margin(egui::Margin::symmetric(pad(zoom), 4.0 * zoom))
                 .show(ui, |ui| {
+                    ui.set_min_width(width);
+                    ui.set_width(width);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0 * zoom;
                         let grip = ui.add(
-                            egui::Label::new(egui::RichText::new("⠿").color(egui::Color32::WHITE))
+                            egui::Label::new(egui::RichText::new("::").color(egui::Color32::WHITE))
                                 .sense(egui::Sense::drag()),
                         );
                         if grip.dragged() || grip.clicked() {
@@ -124,11 +126,17 @@ pub fn show_node_content(
                     for (i, port) in node.outputs.iter_mut().enumerate() {
                         ui.horizontal(|ui| {
                             let handle = ui.add(
-                                egui::Button::new("●")
+                                egui::Button::new("")
                                     .small()
                                     .sense(egui::Sense::drag()),
                             );
                             port_pos.insert((node.id, port.id), handle.rect.center());
+                            ui.painter().circle_filled(handle.rect.center(), 4.0 * zoom, color);
+                            ui.painter().circle_stroke(
+                                handle.rect.center(),
+                                4.0 * zoom,
+                                egui::Stroke::new(1.0_f32, egui::Color32::WHITE),
+                            );
                             if handle.drag_started() || handle.clicked() {
                                 *active_id = Some(node_id);
                             }

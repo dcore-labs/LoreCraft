@@ -1,6 +1,7 @@
 use crate::canvas_draw::{draw_curve, draw_grid, input_pos};
 use crate::canvas_nav::{center_on, handle_pan, handle_zoom};
 use crate::graph::LoreCraftProject;
+use crate::theme;
 use crate::node_ui::{show_node_content, NodeAction, PendingWire, NODE_W};
 use eframe::egui;
 use std::collections::HashMap;
@@ -71,7 +72,7 @@ pub fn show(
     }
 
     let painter = ui.painter();
-    painter.rect_filled(rect, 0.0, egui::Color32::from_rgb(20, 22, 27));
+    painter.rect_filled(rect, 0.0, theme::CANVAS_BG);
     draw_grid(&painter, rect, project.pan, project.zoom);
 
     // --- Связи прошлого кадра (позиции ручек ещё не известны до рендера узлов) ---

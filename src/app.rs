@@ -1,6 +1,6 @@
 use crate::canvas::CanvasState;
 use crate::fonts::{self, AppFont};
-use crate::graph::{GraphNode, LoreCraftProject};
+use crate::graph::{GraphNode, LoreCraftProject, NodeKind};
 use crate::storage;
 use crate::timer::SprintTimer;
 use eframe::egui;
@@ -10,6 +10,14 @@ use std::path::PathBuf;
 pub enum Screen {
     Welcome,
     Editor,
+}
+
+#[derive(Clone, Copy)]
+pub enum Preset {
+    Scene,
+    QuestBranch,
+    Dialogue,
+    LoreWorld,
 }
 
 pub struct LoreCraftApp {
@@ -117,6 +125,77 @@ impl LoreCraftApp {
         self.screen = Screen::Welcome;
     }
 
+    pub fn delete_active_node(&mut self) {
+        let Some(id) = self.active_id else { return; };
+        if self.project.nodes.len() <= 1 {
+            return;
+        }
+        self.project.nodes.retain(|n| n.id != id);
+        for n in &mut self.project.nodes {
+            for p in &mut n.outputs {
+                if p.target == Some(id) {
+                    p.target = None;
+                }
+            }
+        }
+        self.active_id = self.project.nodes.first().map(|n| n.id);
+    }
+
+    pub fn create_preset_project(&mut self, preset: Preset) {
+        if let Some(path) = storage::pick_new_project_path() {
+            let name = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Проект")
+                .to_string();
+            let mut project = LoreCraftProject::new_empty(&name);
+            if let Some(n) = project.nodes.get_mut(0) {
+                match preset {
+                    Preset::Scene => n.title = "Сцена 1".to_string(),
+                    Preset::QuestBranch => n.title = "Сцена".to_string(),
+                    Preset::Dialogue => {
+                        n.kind = NodeKind::Dialogue;
+                        n.title = "Диалог 1".to_string();
+                    }
+                    Preset::LoreWorld => {
+                        n.kind = NodeKind::Lore;
+                        n.title = "Лор-мир".to_string();
+                    }
+                }
+            }
+            if matches!(preset, Preset::QuestBranch | Preset::Dialogue) {
+                let src = project.nodes[0].id;
+                if let Some(new_id) = project.add_branch(src, 300.0) {
+                    if let Some(n) = project.node_mut(new_id) {
+                        match preset {
+                            Preset::QuestBranch => {
+                                n.kind = NodeKind::Quest;
+                                n.title = "Квест".to_string();
+                            }
+                            Preset::Dialogue => {
+                                n.kind = NodeKind::Dialogue;
+                                n.title = "Диалог 2".to_string();
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            if let Err(err) = storage::save_project(&path, &project) {
+                self.status_msg = err;
+                return;
+            }
+            storage::add_recent(&path);
+            self.recent_files = storage::load_recent();
+            self.project = project;
+            self.project_path = Some(path);
+            self.canvas = crate::canvas::CanvasState::default();
+            self.activate_first_node();
+            self.screen = Screen::Editor;
+            self.status_msg = "Проект создан".to_string();
+        }
+    }
+
     pub fn active_node(&self) -> Option<&GraphNode> {
         self.active_id.and_then(|id| self.project.node(id))
     }
@@ -124,11 +203,6 @@ impl LoreCraftApp {
     pub fn active_node_mut(&mut self) -> Option<&mut GraphNode> {
         let id = self.active_id?;
         self.project.node_mut(id)
-    }
-
-    /// Просит холст добавить узел в центр видимой области.
-    pub fn add_node(&mut self) {
-        self.canvas.pending_add = true;
     }
 
     /// Клик в дереве: активировать узел и отцентрировать на нём камеру.

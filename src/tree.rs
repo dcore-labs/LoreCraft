@@ -57,7 +57,8 @@ fn visit(
     };
     ui.horizontal(|ui| {
         ui.add_space(depth as f32 * 14.0);
-        ui.label(egui::RichText::new("●").color(node.kind.color()));
+        let (dot_rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+        ui.painter().circle_filled(dot_rect.center(), 4.0, node.kind.color());
         let label = format!("{} ({})", node.title, node.kind.label());
         if ui.selectable_label(active_id == Some(id), label).clicked() {
             *clicked = Some(id);

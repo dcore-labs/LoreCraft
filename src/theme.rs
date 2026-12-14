@@ -1,16 +1,22 @@
 use eframe::egui;
 
 pub const ACCENT: egui::Color32 = egui::Color32::from_rgb(0, 128, 255);
+pub const CANVAS_BG: egui::Color32 = egui::Color32::from_rgb(20, 22, 26);
+pub const PANEL_BG: egui::Color32 = egui::Color32::from_rgb(27, 30, 36);
+pub const BORDER: egui::Color32 = egui::Color32::from_rgb(42, 46, 55);
 
 pub fn configure_dark_theme(ctx: &egui::Context) {
     let mut visuals = egui::Visuals::dark();
-    visuals.panel_fill = egui::Color32::from_rgb(20, 22, 27);
-    visuals.window_fill = egui::Color32::from_rgb(20, 22, 27);
+    visuals.panel_fill = PANEL_BG;
+    visuals.window_fill = PANEL_BG;
+    visuals.faint_bg_color = PANEL_BG;
+    visuals.extreme_bg_color = CANVAS_BG;
     visuals.selection.bg_fill = ACCENT;
     visuals.selection.stroke = egui::Stroke::new(1.0_f32, egui::Color32::WHITE);
     visuals.hyperlink_color = ACCENT;
     visuals.widgets.active.bg_fill = ACCENT;
     visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, ACCENT);
+    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, BORDER);
     ctx.set_visuals(visuals);
 }
 
