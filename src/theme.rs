@@ -1,4 +1,5 @@
 use eframe::egui;
+use image::imageops::FilterType;
 
 pub const ACCENT: egui::Color32 = egui::Color32::from_rgb(0, 128, 255);
 pub const CANVAS_BG: egui::Color32 = egui::Color32::from_rgb(20, 22, 26);
@@ -33,9 +34,11 @@ pub fn load_icon() -> Option<egui::IconData> {
 
 pub fn load_mascot_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     let bytes = include_bytes!("../assets/icons/mascot.png");
-    let img = image::load_from_memory(bytes).ok()?.into_rgba8();
-    let size = [img.width() as usize, img.height() as usize];
-    let pixels = img.into_raw();
+    let img = image::load_from_memory(bytes).ok()?;
+    // Ресайз до 256x256 с фильтром Lanczos3 для четкости
+    let resized = img.resize_exact(256, 256, FilterType::Lanczos3);
+    let size = [resized.width() as usize, resized.height() as usize];
+    let pixels = resized.into_rgba8().into_raw();
     let color_image = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
     Some(ctx.load_texture("mascot_logo", color_image, egui::TextureOptions::LINEAR))
 }
