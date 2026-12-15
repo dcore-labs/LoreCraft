@@ -1,3 +1,5 @@
+[Русский](README.ru.md)
+
 <p align="center">
   <img src="assets/icons/mascot.png" width="128" height="128" alt="LoreCraft mascot: sea-blue dragon">
 </p>
@@ -5,11 +7,11 @@
 <h1 align="center">LoreCraft</h1>
 
 <p align="center">
-  <b>Минималистичная офлайн-мастерская для сценариев, квестов, диалогов и лора на чистом Rust.</b>
+  <b>Offline narrative workshop for game scripts, quests, dialogues and lore, built in pure Rust.</b>
 </p>
 
 <p align="center">
-  Нативный десктопный инструмент без Electron, веб-движков и встроенного ИИ — созданный, чтобы победить страх чистого листа.
+  Native desktop tool without Electron, web engines, or built-in AI — crafted to defeat the blank-page fear.
 </p>
 
 <p align="center">
@@ -20,78 +22,83 @@
 </p>
 
 <p align="center">
-  <a href="#обзор">Обзор</a> ·
-  <a href="#почему-lorecraft">Почему LoreCraft</a> ·
-  <a href="#управление">Управление</a> ·
-  <a href="#быстрый-старт">Быстрый старт</a> ·
-  <a href="#дорожная-карта">Дорожная карта</a> ·
-  <a href="#шрифты-и-стек">Шрифты и стек</a>
+  <a href="#overview">Overview</a> ·
+  <a href="#why-lorecraft">Why LoreCraft</a> ·
+  <a href="#controls">Controls</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#roadmap">Roadmap</a> ·
+  <a href="#fonts-and-stack">Fonts & Stack</a> ·
+  <a href="#license">License</a>
 </p>
 
 <br>
 
 <p align="center">
-  <img src="docs/images/editor.png" alt="LoreCraft: вертикальный граф сцен и инспектор свойств" width="100%">
-  <br><sub><b>LoreCraft</b>: вертикальный граф сцен сверху вниз, дерево навигации и инспектор свойств</sub>
+  <img src="docs/images/editor.png" alt="LoreCraft: vertical scene graph and properties inspector" width="100%">
+  <br><sub><b>LoreCraft</b>: vertical scene graph top-to-bottom, navigation tree and properties inspector</sub>
 </p>
 
 > [!NOTE]
-> **Создано, чтобы писать, а не бороться с интерфейсом.** Никаких подписок, облаков и отвлекающих нейросетей — только твой мир, быстрый холст и жёсткие инструменты против писательского ступора.
+> **Built to write, not to fight the interface.** No subscriptions, clouds, or distracting AI — just your world, a fast canvas, and hard tools against writer's block.
 
-## Обзор
+## Overview
 
 <table>
 <tr>
 <td width="50%" valign="top">
-  <img src="docs/images/welcome.png" alt="Стартовый экран LoreCraft с недавними файлами и быстрым стартом" width="100%">
-  <p align="center"><sub><b>Быстрый старт</b>: работа без принудительного сохранения (<code>Без имени*</code>) и готовые пресеты</sub></p>
+  <img src="docs/images/welcome.png" alt="LoreCraft welcome screen with recent files and quick start" width="100%">
+  <p align="center"><sub><b>Quick Start</b>: work without forced saves (<code>Untitled*</code>) and ready-made presets</sub></p>
 </td>
 <td width="50%" valign="top">
-  <img src="docs/images/sprint.png" alt="Режим Спринт 5 мин и шаблон Каркас" width="100%">
-  <p align="center"><sub><b>Анти-ступор</b>: шаблон «Каркас» и «Спринт 5 мин» с блокировкой <code>Backspace</code> и <code>Delete</code></sub></p>
+  <img src="docs/images/sprint.png" alt="Sprint 5 min mode and Skeleton template" width="100%">
+  <p align="center"><sub><b>Anti-Block</b>: "Skeleton" and "Sprint 5 min" templates with <code>Backspace</code> and <code>Delete</code> disabled</sub></p>
 </td>
 </tr>
 </table>
 
-## Почему LoreCraft
+## Why LoreCraft
 
-- **Вертикальный поток сверху вниз.** Узлы (**Сцена**, **Квест**, **Диалог**, **Лор**) читаются как свиток, а кнопка `+ Ветка` сразу создаёт связанный дочерний узел без возни со стрелками.
-- **Против страха чистого листа.** Кнопка **«Каркас»** мгновенно даёт опору для сцены, а **«Спринт 5 мин»** физически отключает удаление текста, чтобы выключить внутреннего критика.
-- **Мгновенный натив.** Написан на чистом Rust (`eframe` / `egui`). Собирается в один автономный `.exe` размером ~10–15 МБ со встроенными шрифтами.
-- **Открытый формат `.lorecraft`.** Проекты хранятся в читаемом JSON, поддерживается отслеживание изменений (`*`) и защита от случайного закрытия.
-- **Комфортная типографика.** Вшиты три бесплатных моноширинных шрифта с кириллицей: `JetBrains Mono`, `PT Mono` и `Courier Prime`.
+- **Vertical top-to-bottom flow.** Nodes (**Scene**, **Quest**, **Dialogue**, **Lore**) read like a scroll, and the `+ Branch` button instantly creates a linked child node without wrestling with arrows.
+- **Against blank-page fear.** The **"Skeleton"** button instantly gives support for a scene, and **"Sprint 5 min"** physically disables text deletion to switch off the inner critic.
+- **Instant native.** Written in pure Rust (`eframe` / `egui`). Builds into a single self-contained `.exe` ~10–15 MB with embedded fonts.
+- **Open `.lorecraft` format.** Projects are stored in readable JSON, supports change tracking (`*`) and protection against accidental closure.
+- **Comfortable typography.** Embedded three free monospaced fonts with Cyrillic support: `JetBrains Mono`, `PT Mono`, and `Courier Prime`.
 
-## Управление
+## Controls
 
-| Действие | Горячая клавиша / мышь |
+| Action | Hotkey / Mouse |
 |---|---|
-| Двигать холст | `Пробел + ЛКМ` (или средняя / правая кнопка мыши) |
-| Масштаб (зум) | `Колёсико мыши` |
-| Сохранить проект | `Ctrl + S` |
-| Отменить протягивание провода | `Esc` |
+| Move canvas | `Space + LMB` (or middle/right mouse button) |
+| Zoom | `Mouse wheel` |
+| Save project | `Ctrl + S` |
+| Cancel wire drag | `Esc` |
 
-## Быстрый старт
+## Quick Start
 
-Требуется установленный [Rust](https://www.rust-lang.org/tools/install).
+Requires installed [Rust](https://www.rust-lang.org/tools/install).
 
 ```powershell
-# Клонировать и запустить в режиме разработки
-git clone [https://github.com/ТВОЙ_НИК/lorecraft](https://github.com/ТВОЙ_НИК/lorecraft)
+# Clone and run in development mode
+git clone [https://github.com/YOUR_NICK/lorecraft](https://github.com/YOUR_NICK/lorecraft)
 cd lorecraft
 cargo run
 
-# Собрать быстрый автономный .exe (target\release\lorecraft.exe)
+# Build a quick self-contained .exe (target\release\lorecraft.exe)
 cargo build --release
 ```
 
-## Дорожная карта
+## Roadmap
 
-- [x] **Этап 1:** Базовый редактор, шрифты, «Каркас», «Спринт 5 мин», счётчик слов
-- [x] **Этап 2:** Оболочка в стиле ArtCraft / VectorCraft, формат `.lorecraft`, вертикальный граф и защита от потери правок
-- [ ] **Этап 3:** Режим фокуса (узел на весь экран), умный «Каркас» под 4 типа, экспорт в `.md` / `.txt` / `.fountain` и мини-плейтест веток
+- [x] **Phase 1:** Basic editor, fonts, "Skeleton", "Sprint 5 min", word counter
+- [x] **Phase 2:** ArtCraft / VectorCraft shell, `.lorecraft` format, vertical graph, and unsaved-work protection
+- [ ] **Phase 3:** Focus mode (node fullscreen), smart "Skeleton" for 4 types, export to `.md` / `.txt` / `.fountain`, and branch mini-playtesting
 
-## Шрифты и стек
+## Fonts & Stack
 
-- **Движок GUI:** `eframe` / `egui`
-- **Формат и диалоги:** `serde`, `serde_json`, `rfd`, `image`
-- **Встроенные шрифты (SIL OFL 1.1):** `JetBrains Mono`, `PT Mono`, `Courier Prime`
+- **GUI Engine:** `eframe` / `egui`
+- **Format and Dialogs:** `serde`, `serde_json`, `rfd`, `image`
+- **Embedded Fonts (SIL OFL 1.1):** `JetBrains Mono`, `PT Mono`, `Courier Prime`
+
+## License
+
+Licensed under the MIT License. See LICENSE-MIT file for details.

@@ -2,8 +2,10 @@ mod app;
 mod canvas;
 mod canvas_draw;
 mod canvas_nav;
+mod export;
 mod fonts;
 mod graph;
+mod i18n;
 mod node_ui;
 mod storage;
 mod templates;
@@ -15,7 +17,6 @@ mod welcome;
 
 use app::LoreCraftApp;
 use eframe::egui;
-use fonts::AppFont;
 
 fn main() -> eframe::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
@@ -35,8 +36,9 @@ fn main() -> eframe::Result<()> {
         "LoreCraft",
         options,
         Box::new(|cc| {
+            let prefs = i18n::load_prefs();
             theme::configure_dark_theme(&cc.egui_ctx);
-            fonts::apply_font(&cc.egui_ctx, AppFont::JetBrainsMono);
+            fonts::apply_font(&cc.egui_ctx, prefs.font);
             Ok(Box::new(LoreCraftApp::default()))
         }),
     )

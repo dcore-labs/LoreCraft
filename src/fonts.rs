@@ -1,6 +1,7 @@
+use serde::{Deserialize, Serialize};
 use eframe::egui;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AppFont {
     JetBrainsMono,
     PtMono,

@@ -30,6 +30,7 @@ pub fn show(
     project: &mut LoreCraftProject,
     state: &mut CanvasState,
     active_id: &mut Option<u64>,
+    lang: crate::i18n::Lang,
 ) {
     let rect = ui.max_rect();
     let origin = rect.min;
@@ -71,7 +72,7 @@ pub fn show(
         state.pending_wire = None;
     }
 
-    let painter = ui.painter();
+    let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, theme::CANVAS_BG);
     draw_grid(&painter, rect, project.pan, project.zoom);
 
@@ -103,8 +104,10 @@ pub fn show(
         let area = egui::Area::new(egui::Id::new(("node", node_id)))
             .fixed_pos(screen_pos)
             .movable(false)
+            .constrain(false)
             .order(egui::Order::Middle)
             .show(ui.ctx(), |ui| {
+                ui.set_clip_rect(rect);
                 let node = &mut project.nodes[idx];
                 let acts = show_node_content(
                     ui,
@@ -114,6 +117,7 @@ pub fn show(
                     active_id,
                     &mut state.pending_wire,
                     &mut fresh_ports,
+                    lang,
                 );
                 actions.extend(acts);
             });
@@ -167,7 +171,7 @@ pub fn show(
     let fg = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::new("canvas_overlay"),
-    ));
+    )).with_clip_rect(rect);
     for n in &project.nodes {
         if let Some(r) = state.node_rects.get(&n.id) {
             let c = input_pos(r);

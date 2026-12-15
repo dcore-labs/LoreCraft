@@ -1,11 +1,12 @@
 use crate::app::{LoreCraftApp, Preset};
+use crate::i18n::tr;
 use crate::theme;
 use eframe::egui;
 use std::path::PathBuf;
 
 pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     if app.mascot_texture.is_none() {
-        app.mascot_texture = theme::load_mascot_texture(ui.ctx());
+        app.mascot_texture = crate::theme::load_mascot_texture(ui.ctx());
     }
     let mut create_clicked = false;
     let mut open_clicked = false;
@@ -18,8 +19,8 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
             ui.add(egui::Image::new(tex).max_size(egui::vec2(80.0, 80.0)).rounding(14.0));
             ui.add_space(8.0);
         }
-        ui.heading(egui::RichText::new("Добро пожаловать в LoreCraft").size(22.0));
-        ui.label("Вертикальный граф сцен, квестов, диалогов и лора");
+        ui.heading(egui::RichText::new(tr(app.lang, "Welcome to LoreCraft", "Добро пожаловать в LoreCraft")).size(22.0));
+        ui.label(tr(app.lang, "Vertical graph of scenes, quests, dialogues and lore", "Вертикальный граф сцен, квестов, диалогов и лора"));
         ui.add_space(12.0);
 
         let main_width = 640.0_f32.min(ui.available_width());
@@ -30,14 +31,14 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                 ui.horizontal(|ui| {
                     ui.add_space(((ui.available_width() - 260.0) * 0.5).max(0.0));
                     let create_btn = egui::Button::new(
-                        egui::RichText::new("Новый файл").color(egui::Color32::WHITE),
+                        egui::RichText::new(tr(app.lang, "New file", "Новый файл")).color(egui::Color32::WHITE),
                     )
                     .fill(theme::ACCENT)
                     .min_size(egui::vec2(150.0, 34.0));
                     if ui.add(create_btn).clicked() {
                         create_clicked = true;
                     }
-                    let open_btn = egui::Button::new("Открыть").min_size(egui::vec2(150.0, 34.0));
+                    let open_btn = egui::Button::new(tr(app.lang, "Open", "Открыть")).min_size(egui::vec2(150.0, 34.0));
                     if ui.add(open_btn).clicked() {
                         open_clicked = true;
                     }
@@ -45,7 +46,7 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
 
                 if !app.recent_files.is_empty() {
                     ui.add_space(16.0);
-                    ui.label(egui::RichText::new("Недавние файлы").strong());
+                    ui.label(egui::RichText::new(tr(app.lang, "Recent files", "Недавние файлы")).strong());
                     ui.add_space(4.0);
                     for path in app.recent_files.clone() {
                         let name = path
@@ -62,14 +63,14 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                 }
 
                 ui.add_space(16.0);
-                ui.label(egui::RichText::new("Быстрый старт").strong());
+                ui.label(egui::RichText::new(tr(app.lang, "Quick start", "Быстрый старт")).strong());
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     let presets = [
-                        (Preset::Scene, "Сцена"),
-                        (Preset::QuestBranch, "Квестовая ветка"),
-                        (Preset::Dialogue, "Диалог"),
-                        (Preset::LoreWorld, "Лор-мир"),
+                        (Preset::Scene, tr(app.lang, "Scene", "Сцена")),
+                        (Preset::QuestBranch, tr(app.lang, "Quest branch", "Квестовая ветка")),
+                        (Preset::Dialogue, tr(app.lang, "Dialogue", "Диалог")),
+                        (Preset::LoreWorld, tr(app.lang, "Lore world", "Лор-мир")),
                     ];
                     for (preset, label) in presets {
                         egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -89,9 +90,9 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     ui.horizontal(|ui| {
                         ui.add_space(((ui.available_width() - 560.0) * 0.5).max(0.0));
                         for (title, text) in [
-                            ("Каркас", "Скелет сцены"),
-                            ("Спринт 5 мин", "Блоковка удаления"),
-                            ("Навигация", "Пробел + ЛКМ"),
+                            (tr(app.lang, "Skeleton", "Каркас"), tr(app.lang, "Scene skeleton", "Скелет сцены")),
+                            (tr(app.lang, "Sprint 5 min", "Спринт 5 мин"), tr(app.lang, "Delete protection", "Блокировка удаления")),
+                            (tr(app.lang, "Navigation", "Навигация"), tr(app.lang, "Space + LMB", "Пробел + ЛКМ")),
                         ] {
                             egui::Frame::group(ui.style()).show(ui, |ui| {
                                 ui.set_min_width(110.0);
@@ -106,12 +107,12 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     });
 
     if create_clicked {
-        app.create_new_project();
+        app.request_new_project();
     } else if open_clicked {
-        app.open_project_dialog();
+        app.request_open_dialog();
     } else if let Some(path) = open_recent {
-        app.open_project_from_path(path);
+        app.request_open_path(path);
     } else if let Some(preset) = preset_clicked {
-        app.create_preset_project(preset);
+        app.request_preset(preset);
     }
 }

@@ -1,6 +1,7 @@
 use crate::canvas::CanvasState;
 use crate::fonts::{self, AppFont};
 use crate::graph::{GraphNode, LoreCraftProject, NodeKind};
+use crate::i18n::{load_prefs, Lang};
 use crate::storage;
 use crate::timer::SprintTimer;
 use eframe::egui;
@@ -12,7 +13,7 @@ pub enum Screen {
     Editor,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Preset {
     Scene,
     QuestBranch,
@@ -20,10 +21,14 @@ pub enum Preset {
     LoreWorld,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum PendingAction {
     CloseProject,
     ExitApp,
+    NewProject,
+    OpenProjectDialog,
+    OpenRecent(PathBuf),
+    NewPreset(Preset),
 }
 
 pub struct LoreCraftApp {
@@ -36,6 +41,8 @@ pub struct LoreCraftApp {
     pub sprint: SprintTimer,
     pub status_msg: String,
     pub current_font: AppFont,
+    pub lang: Lang,
+    pub show_preferences: bool,
     pub mascot_texture: Option<egui::TextureHandle>,
     pub saved_nodes: Vec<GraphNode>,
     pub saved_project_name: String,
@@ -48,6 +55,7 @@ impl Default for LoreCraftApp {
     fn default() -> Self {
         let project = LoreCraftProject::new_empty("Новый мир");
         let active_id = project.nodes.first().map(|n| n.id);
+        let prefs = load_prefs();
         Self {
             screen: Screen::Welcome,
             project,
@@ -57,7 +65,9 @@ impl Default for LoreCraftApp {
             canvas: CanvasState::default(),
             sprint: SprintTimer::default(),
             status_msg: "Готово".to_string(),
-            current_font: AppFont::JetBrainsMono,
+            current_font: prefs.font,
+            lang: prefs.lang,
+            show_preferences: false,
             mascot_texture: None,
             saved_nodes: Vec::new(),
             saved_project_name: String::new(),
@@ -161,6 +171,52 @@ impl LoreCraftApp {
             self.pending_action = Some(PendingAction::CloseProject);
         } else {
             self.close_project();
+        }
+    }
+
+    pub fn request_new_project(&mut self) {
+        if self.is_dirty() {
+            self.pending_action = Some(PendingAction::NewProject);
+        } else {
+            self.create_new_project();
+        }
+    }
+
+    pub fn request_open_dialog(&mut self) {
+        if self.is_dirty() {
+            self.pending_action = Some(PendingAction::OpenProjectDialog);
+        } else {
+            self.open_project_dialog();
+        }
+    }
+
+    pub fn request_open_path(&mut self, path: PathBuf) {
+        if self.is_dirty() {
+            self.pending_action = Some(PendingAction::OpenRecent(path));
+        } else {
+            self.open_project_from_path(path);
+        }
+    }
+
+    pub fn request_preset(&mut self, preset: Preset) {
+        if self.is_dirty() {
+            self.pending_action = Some(PendingAction::NewPreset(preset));
+        } else {
+            self.create_preset_project(preset);
+        }
+    }
+
+    pub fn apply_pending(&mut self, action: PendingAction, ctx: &egui::Context) {
+        match action {
+            PendingAction::CloseProject => self.close_project(),
+            PendingAction::ExitApp => {
+                self.allow_close = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            PendingAction::NewProject => self.create_new_project(),
+            PendingAction::OpenProjectDialog => self.open_project_dialog(),
+            PendingAction::OpenRecent(path) => self.open_project_from_path(path),
+            PendingAction::NewPreset(preset) => self.create_preset_project(preset),
         }
     }
 

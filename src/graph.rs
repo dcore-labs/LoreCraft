@@ -22,12 +22,20 @@ impl NodeKind {
         NodeKind::Lore,
     ];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            NodeKind::Scene => "Сцена",
-            NodeKind::Quest => "Квест",
-            NodeKind::Dialogue => "Диалог",
-            NodeKind::Lore => "Лор",
+    pub fn label(self, lang: crate::i18n::Lang) -> &'static str {
+        match lang {
+            crate::i18n::Lang::En => match self {
+                NodeKind::Scene => "Scene",
+                NodeKind::Quest => "Quest",
+                NodeKind::Dialogue => "Dialogue",
+                NodeKind::Lore => "Lore",
+            },
+            crate::i18n::Lang::Ru => match self {
+                NodeKind::Scene => "Сцена",
+                NodeKind::Quest => "Квест",
+                NodeKind::Dialogue => "Диалог",
+                NodeKind::Lore => "Лор",
+            },
         }
     }
 
@@ -132,7 +140,7 @@ impl LoreCraftProject {
             .nodes
             .iter()
             .find(|n| n.id == src)
-            .map(|n| n.outputs.len() as f32 * 40.0)
+            .map(|n| n.outputs.len() as f32 * 300.0)
             .unwrap_or(0.0);
         if let Some(source) = self.nodes.iter_mut().find(|n| n.id == src) {
             let num = source.outputs.len() + 1;
