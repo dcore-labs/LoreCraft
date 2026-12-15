@@ -1,4 +1,7 @@
 mod app;
+mod app_actions;
+mod app_history;
+mod app_projects;
 mod canvas;
 mod canvas_draw;
 mod canvas_nav;
@@ -6,7 +9,9 @@ mod export;
 mod focus;
 mod fonts;
 mod graph;
+mod history;
 mod i18n;
+mod menu_ui;
 mod node_ui;
 mod playtest;
 mod properties_ui;

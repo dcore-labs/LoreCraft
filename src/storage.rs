@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const RECENT_FILE: &str = "lorecraft_recent.json";
+pub const AUTOSAVE_FILE: &str = "lorecraft_autosave.lorecraft";
 
 pub fn pick_new_project_path() -> Option<PathBuf> {
     rfd::FileDialog::new()
@@ -21,6 +22,49 @@ pub fn save_project(path: &Path, project: &LoreCraftProject) -> Result<(), Strin
     let json =
         serde_json::to_string_pretty(project).map_err(|e| format!("Ошибка сериализации: {}", e))?;
     fs::write(path, json).map_err(|e| format!("Ошибка записи: {}", e))
+}
+
+pub fn write_autosave(project: &LoreCraftProject) -> Result<(), String> {
+    let path = Path::new(AUTOSAVE_FILE);
+    let temporary = Path::new("lorecraft_autosave.tmp");
+    let backup = Path::new("lorecraft_autosave.bak");
+    let json =
+        serde_json::to_string_pretty(project).map_err(|e| format!("Ошибка сериализации: {}", e))?;
+    fs::write(temporary, json).map_err(|e| format!("Ошибка записи автосохранения: {}", e))?;
+    if path.exists() {
+        if backup.exists() {
+            fs::remove_file(backup)
+                .map_err(|e| format!("Ошибка очистки резервной копии: {}", e))?;
+        }
+        fs::rename(path, backup).map_err(|e| format!("Ошибка подготовки автосохранения: {}", e))?;
+    }
+    if let Err(error) = fs::rename(temporary, path) {
+        if backup.exists() {
+            let _ = fs::rename(backup, path);
+        }
+        return Err(format!("Ошибка замены автосохранения: {}", error));
+    }
+    let _ = fs::remove_file(backup);
+    Ok(())
+}
+
+pub fn autosave_exists() -> bool {
+    Path::new(AUTOSAVE_FILE).is_file() || Path::new("lorecraft_autosave.bak").is_file()
+}
+
+pub fn remove_autosave() {
+    let _ = fs::remove_file(AUTOSAVE_FILE);
+    let _ = fs::remove_file("lorecraft_autosave.tmp");
+    let _ = fs::remove_file("lorecraft_autosave.bak");
+}
+
+pub fn load_autosave() -> Result<LoreCraftProject, String> {
+    let path = if Path::new(AUTOSAVE_FILE).is_file() {
+        Path::new(AUTOSAVE_FILE)
+    } else {
+        Path::new("lorecraft_autosave.bak")
+    };
+    load_project(path)
 }
 
 pub fn load_project(path: &Path) -> Result<LoreCraftProject, String> {

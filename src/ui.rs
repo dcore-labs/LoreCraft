@@ -2,102 +2,40 @@ use crate::app::{LoreCraftApp, Screen};
 use crate::canvas;
 use crate::i18n::t;
 use crate::templates;
-use crate::theme;
 
 use crate::welcome;
 use eframe::egui;
+use std::time::{Duration, Instant};
 
 pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
-    if ctx.input(|i| i.viewport().close_requested()) && app.is_dirty() && !app.allow_close {
+    let wants_keyboard_input = ctx.wants_keyboard_input();
+    let (close_requested, save, undo, redo) = ctx.input(|i| {
+        let ctrl = i.modifiers.ctrl;
+        (
+            i.viewport().close_requested(),
+            i.key_pressed(egui::Key::S) && ctrl,
+            i.key_pressed(egui::Key::Z) && ctrl && !i.modifiers.shift,
+            i.key_pressed(egui::Key::Y) && ctrl
+                || i.key_pressed(egui::Key::Z) && ctrl && i.modifiers.shift,
+        )
+    });
+    if close_requested && app.is_dirty() && !app.allow_close {
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         app.pending_action = Some(crate::app::PendingAction::ExitApp);
     }
 
-    if app.screen == Screen::Editor
-        && ctx.input(|i| i.key_pressed(egui::Key::S) && i.modifiers.ctrl)
-    {
+    if app.screen == Screen::Editor && save {
         app.save_current_project();
     }
+    if app.screen == Screen::Editor && !wants_keyboard_input {
+        if undo && app.history.can_undo() {
+            app.undo();
+        } else if redo && app.history.can_redo() {
+            app.redo();
+        }
+    }
 
-    egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
-        ui.horizontal(|ui| {
-            ui.menu_button(t(app.lang, "menu.file"), |ui| {
-                if ui.button(t(app.lang, "project.new")).clicked() {
-                    app.request_new_project();
-                    ui.close_menu();
-                }
-                if ui.button(t(app.lang, "file.open")).clicked() {
-                    app.request_open_dialog();
-                    ui.close_menu();
-                }
-                if ui.button(t(app.lang, "file.save")).clicked() {
-                    app.save_current_project();
-                    ui.close_menu();
-                }
-                if ui.button(t(app.lang, "file.close")).clicked() {
-                    app.request_close_project();
-                    ui.close_menu();
-                }
-                if ui
-                    .add_enabled(
-                        app.has_open_project,
-                        egui::Button::new(t(app.lang, "file.export")),
-                    )
-                    .clicked()
-                {
-                    if let Some(res) = crate::export::export_project_dialog(&app.project) {
-                        match res {
-                            Ok(name) => {
-                                app.status_msg =
-                                    format!("{}: {}", t(app.lang, "file.exported"), name)
-                            }
-                            Err(err) => app.status_msg = err,
-                        }
-                    }
-                    ui.close_menu();
-                }
-                if ui.button(t(app.lang, "file.exit")).clicked() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-            });
-            ui.menu_button(t(app.lang, "menu.edit"), |ui| {
-                if ui
-                    .button(crate::i18n::t(app.lang, "preferences..."))
-                    .clicked()
-                {
-                    app.show_preferences = !app.show_preferences;
-                    ui.close_menu();
-                }
-            });
-            ui.menu_button(crate::i18n::t(app.lang, "menu.view"), |ui| {
-                if ui.button(t(app.lang, "view.reset_camera")).clicked() {
-                    app.center_active();
-                    ui.close_menu();
-                }
-                if ui.button(t(app.lang, "view.toggle_font")).clicked() {
-                    app.cycle_font(ctx);
-                    ui.close_menu();
-                }
-                if ui.button(crate::i18n::t(app.lang, "menu.focus")).clicked() {
-                    app.focus_mode = !app.focus_mode;
-                    ui.close_menu();
-                }
-            });
-            ui.menu_button(crate::i18n::t(app.lang, "menu.help"), |ui| {
-                ui.label(crate::i18n::t(app.lang, "help.pan"));
-                ui.label(crate::i18n::t(app.lang, "help.zoom"));
-                ui.label(crate::i18n::t(app.lang, "help.save"));
-                ui.label(crate::i18n::t(app.lang, "help.esc"));
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let btn = egui::Button::new(crate::i18n::t(app.lang, "menu.community"))
-                    .stroke(egui::Stroke::new(1.0_f32, theme::ACCENT));
-                if ui.add(btn).clicked() {
-                    app.status_msg = crate::i18n::t(app.lang, "status.community_soon").to_string();
-                }
-            });
-        });
-    });
+    crate::menu_ui::render(app, ctx);
 
     crate::properties_ui::render_preferences(app, ctx);
 
@@ -142,10 +80,44 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             .width_range(200.0..=300.0)
             .show(ctx, |ui| {
                 ui.add_space(6.0);
+                ui.heading(t(app.lang, "tree.title"));
+                ui.separator();
+                ui.label(
+                    egui::RichText::new(&app.project.project_name)
+                        .small()
+                        .weak(),
+                );
                 if ui.button(crate::i18n::t(app.lang, "tree.add")).clicked() {
-                    // TODO: add node logic
+                    app.canvas.pending_add = true;
                 }
-                crate::tree::show(ui, &app.project, app.active_id, app.lang);
+                if let Some(action) = crate::tree::show(ui, &app.project, app.active_id, app.lang) {
+                    match action {
+                        crate::tree::TreeAction::Select(id)
+                        | crate::tree::TreeAction::Center(id) => app.select_and_center(id),
+                        crate::tree::TreeAction::Branch(id) => {
+                            let below = app
+                                .canvas
+                                .node_rects
+                                .get(&id)
+                                .map(|rect| rect.height() / app.project.zoom.max(0.01) + 50.0)
+                                .unwrap_or(300.0);
+                            let branch_word = t(app.lang, "node.branch");
+                            let scene_word = t(app.lang, "node.scene");
+                            if let Some(new_id) = app.project.add_branch_with_labels(
+                                id,
+                                below,
+                                branch_word,
+                                scene_word,
+                            ) {
+                                app.select_and_center(new_id);
+                            }
+                        }
+                        crate::tree::TreeAction::Delete(id) => {
+                            app.active_id = Some(id);
+                            app.delete_active_node();
+                        }
+                    }
+                }
             });
     }
 
@@ -238,4 +210,26 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     }
 
     crate::properties_ui::render_pending_action(app, ctx);
+    crate::properties_ui::render_autosave_recovery(app, ctx);
+
+    let pointer_down = ctx.input(|i| i.pointer.any_down());
+    let now = Instant::now();
+    app.history.observe(
+        &app.project.nodes,
+        app.active_id,
+        app.project.next_id,
+        pointer_down,
+        now,
+    );
+    app.autosave_if_due(now);
+    if app.has_open_project {
+        let until_autosave =
+            Duration::from_secs(30).saturating_sub(now.duration_since(app.last_autosave));
+        let next_tick = if app.history.has_debounced_change() {
+            until_autosave.min(Duration::from_millis(500))
+        } else {
+            until_autosave
+        };
+        ctx.request_repaint_after(next_tick);
+    }
 }

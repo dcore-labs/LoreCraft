@@ -1,0 +1,106 @@
+use crate::app::LoreCraftApp;
+use crate::i18n::t;
+use crate::theme;
+use eframe::egui;
+
+pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
+    egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
+        ui.horizontal(|ui| {
+            ui.menu_button(t(app.lang, "menu.file"), |ui| {
+                if ui.button(t(app.lang, "project.new")).clicked() {
+                    app.request_new_project();
+                    ui.close_menu();
+                }
+                if ui.button(t(app.lang, "file.open")).clicked() {
+                    app.request_open_dialog();
+                    ui.close_menu();
+                }
+                if ui.button(t(app.lang, "file.save")).clicked() {
+                    app.save_current_project();
+                    ui.close_menu();
+                }
+                if ui.button(t(app.lang, "file.close")).clicked() {
+                    app.request_close_project();
+                    ui.close_menu();
+                }
+                if ui
+                    .add_enabled(
+                        app.has_open_project,
+                        egui::Button::new(t(app.lang, "file.export")),
+                    )
+                    .clicked()
+                {
+                    if let Some(res) = crate::export::export_project_dialog(&app.project) {
+                        match res {
+                            Ok(name) => {
+                                app.status_msg =
+                                    format!("{}: {}", t(app.lang, "file.exported"), name)
+                            }
+                            Err(err) => app.status_msg = err,
+                        }
+                    }
+                    ui.close_menu();
+                }
+                if ui.button(t(app.lang, "file.exit")).clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+            ui.menu_button(t(app.lang, "menu.edit"), |ui| {
+                if ui
+                    .add_enabled(
+                        app.history.can_undo(),
+                        egui::Button::new(t(app.lang, "edit.undo")),
+                    )
+                    .clicked()
+                {
+                    app.undo();
+                    ui.close_menu();
+                }
+                if ui
+                    .add_enabled(
+                        app.history.can_redo(),
+                        egui::Button::new(t(app.lang, "edit.redo")),
+                    )
+                    .clicked()
+                {
+                    app.redo();
+                    ui.close_menu();
+                }
+                if ui
+                    .button(crate::i18n::t(app.lang, "preferences..."))
+                    .clicked()
+                {
+                    app.show_preferences = !app.show_preferences;
+                    ui.close_menu();
+                }
+            });
+            ui.menu_button(crate::i18n::t(app.lang, "menu.view"), |ui| {
+                if ui.button(t(app.lang, "view.reset_camera")).clicked() {
+                    app.center_active();
+                    ui.close_menu();
+                }
+                if ui.button(t(app.lang, "view.toggle_font")).clicked() {
+                    app.cycle_font(ctx);
+                    ui.close_menu();
+                }
+                if ui.button(crate::i18n::t(app.lang, "menu.focus")).clicked() {
+                    app.focus_mode = !app.focus_mode;
+                    ui.close_menu();
+                }
+            });
+            ui.menu_button(crate::i18n::t(app.lang, "menu.help"), |ui| {
+                ui.label(crate::i18n::t(app.lang, "help.pan"));
+                ui.label(crate::i18n::t(app.lang, "help.zoom"));
+                ui.label(crate::i18n::t(app.lang, "help.save"));
+                ui.label(crate::i18n::t(app.lang, "help.esc"));
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let btn = egui::Button::new(crate::i18n::t(app.lang, "menu.community"))
+                    .stroke(egui::Stroke::new(1.0_f32, theme::ACCENT));
+                if ui.add(btn).clicked() {
+                    app.status_msg = crate::i18n::t(app.lang, "status.community_soon").to_string();
+                }
+            });
+        });
+    });
+}

@@ -1,78 +1,67 @@
 use crate::graph::LoreCraftProject;
 use eframe::egui;
 use std::collections::HashSet;
-/// Левая панель: иерархическое дерево узлов сверху вниз.
-/// Возвращает id узла, по которому кликнули (если был клик в этом кадре).
-#[allow(dead_code)]
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TreeAction {
+    Select(u64),
+    Center(u64),
+    Branch(u64),
+    Delete(u64),
+}
+
+/// Draws the node hierarchy and returns the action requested by the user.
 pub fn show(
     ui: &mut egui::Ui,
     project: &LoreCraftProject,
     active_id: Option<u64>,
     lang: crate::i18n::Lang,
-) -> Option<u64> {
-    let mut clicked: Option<u64> = None;
+) -> Option<TreeAction> {
+    let mut action = None;
     egui::ScrollArea::vertical().show(ui, |ui| {
-        // Корни: узлы без входящих связей.
         let targeted: HashSet<u64> = project
             .nodes
             .iter()
-            .flat_map(|n| n.outputs.iter().filter_map(|p| p.target))
+            .flat_map(|node| node.outputs.iter().filter_map(|port| port.target))
             .collect();
         let roots: Vec<u64> = project
             .nodes
             .iter()
-            .filter(|n| !targeted.contains(&n.id))
-            .map(|n| n.id)
+            .filter(|node| !targeted.contains(&node.id))
+            .map(|node| node.id)
             .collect();
-        let mut visited: HashSet<u64> = HashSet::new();
-        if roots.is_empty() {
-            // Все узлы в циклах — начинаем со всех подряд, visited не даст зациклиться.
-            for n in &project.nodes {
+        let mut visited = HashSet::new();
+        for id in roots {
+            visit(
+                ui,
+                project,
+                id,
+                &mut visited,
+                0,
+                active_id,
+                &mut action,
+                lang,
+            );
+        }
+        // Include disconnected components and cycles after traversing roots.
+        for node in &project.nodes {
+            if !visited.contains(&node.id) {
                 visit(
                     ui,
                     project,
-                    n.id,
+                    node.id,
                     &mut visited,
                     0,
                     active_id,
-                    &mut clicked,
+                    &mut action,
                     lang,
                 );
-            }
-        } else {
-            for id in roots {
-                visit(
-                    ui,
-                    project,
-                    id,
-                    &mut visited,
-                    0,
-                    active_id,
-                    &mut clicked,
-                    lang,
-                );
-            }
-            // Узлы, недостижимые из корней (циклы), добавляем в конце.
-            for n in &project.nodes {
-                if !visited.contains(&n.id) {
-                    visit(
-                        ui,
-                        project,
-                        n.id,
-                        &mut visited,
-                        0,
-                        active_id,
-                        &mut clicked,
-                        lang,
-                    );
-                }
             }
         }
     });
-    clicked
+    action
 }
 
-#[allow(dead_code)]
 fn visit(
     ui: &mut egui::Ui,
     project: &LoreCraftProject,
@@ -80,11 +69,11 @@ fn visit(
     visited: &mut HashSet<u64>,
     depth: usize,
     active_id: Option<u64>,
-    clicked: &mut Option<u64>,
+    action: &mut Option<TreeAction>,
     lang: crate::i18n::Lang,
 ) {
     if !visited.insert(id) {
-        return; // уже был — защита от циклов
+        return;
     }
     let Some(node) = project.node(id) else {
         return;
@@ -95,9 +84,24 @@ fn visit(
         ui.painter()
             .circle_filled(dot_rect.center(), 4.0, node.kind.clone().color());
         let label = format!("{} ({})", node.title, node.kind.clone().label(lang));
-        if ui.selectable_label(active_id == Some(id), label).clicked() {
-            *clicked = Some(id);
+        let response = ui.selectable_label(active_id == Some(id), label);
+        if response.clicked() {
+            *action = Some(TreeAction::Select(id));
         }
+        response.context_menu(|ui| {
+            if ui.button(crate::i18n::t(lang, "tree.center")).clicked() {
+                *action = Some(TreeAction::Center(id));
+                ui.close_menu();
+            }
+            if ui.button(crate::i18n::t(lang, "tree.branch")).clicked() {
+                *action = Some(TreeAction::Branch(id));
+                ui.close_menu();
+            }
+            if project.nodes.len() > 1 && ui.button(crate::i18n::t(lang, "tree.delete")).clicked() {
+                *action = Some(TreeAction::Delete(id));
+                ui.close_menu();
+            }
+        });
     });
     for port in &node.outputs {
         if let Some(target) = port.target {
@@ -105,9 +109,13 @@ fn visit(
                 ui.horizontal(|ui| {
                     ui.add_space((depth + 1) as f32 * 14.0);
                     ui.label(
-                        egui::RichText::new(format!("-> {} (уже выше)", port.label))
-                            .small()
-                            .color(egui::Color32::GRAY),
+                        egui::RichText::new(format!(
+                            "-> {} ({})",
+                            port.label,
+                            crate::i18n::t(lang, "tree.already_above")
+                        ))
+                        .small()
+                        .color(egui::Color32::GRAY),
                     );
                 });
             } else {
@@ -122,7 +130,7 @@ fn visit(
                     visited,
                     depth + 1,
                     active_id,
-                    clicked,
+                    action,
                     lang,
                 );
             }

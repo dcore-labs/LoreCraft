@@ -81,6 +81,27 @@ pub fn render_pending_action(app: &mut LoreCraftApp, ctx: &egui::Context) {
     }
 }
 
+pub fn render_autosave_recovery(app: &mut LoreCraftApp, ctx: &egui::Context) {
+    if !app.show_recovery_prompt {
+        return;
+    }
+    egui::Window::new(t(app.lang, "autosave.title"))
+        .id(egui::Id::new("autosave_recovery"))
+        .collapsible(false)
+        .resizable(false)
+        .show(ctx, |ui| {
+            ui.label(t(app.lang, "autosave.prompt"));
+            ui.horizontal(|ui| {
+                if ui.button(t(app.lang, "autosave.restore")).clicked() {
+                    app.recover_autosave();
+                }
+                if ui.button(t(app.lang, "autosave.discard")).clicked() {
+                    app.discard_autosave();
+                }
+            });
+        });
+}
+
 pub fn block_sprint_keys(app: &mut LoreCraftApp, ctx: &egui::Context) -> bool {
     let active = app.sprint.is_active();
     if active {

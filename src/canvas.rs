@@ -49,12 +49,14 @@ pub fn show(
         let local_center = rect.center() - rect.min.to_vec2();
         let wx = (local_center.x - project.pan[0]) / project.zoom - NODE_W * 0.5;
         let wy = (local_center.y - project.pan[1]) / project.zoom - 120.0;
-        let id = project.add_node(
-            crate::graph::NodeKind::Scene,
-            &format!("{}", crate::i18n::t(lang, "node.scene")),
-            [wx, wy],
+        let title = format!(
+            "{} {}",
+            crate::i18n::t(lang, "node.scene"),
+            project.nodes.len() + 1
         );
+        let id = project.add_node(crate::graph::NodeKind::Scene, &title, [wx, wy]);
         *active_id = Some(id);
+        state.pending_center_id = Some(id);
     }
     if state.pending_center_active {
         state.pending_center_active = false;

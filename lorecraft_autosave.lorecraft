@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "project_name": "2",
+  "nodes": [
+    {
+      "id": 1,
+      "kind": "Scene",
+      "title": "Сцена 1",
+      "content": "",
+      "pos": [
+        -20.00003,
+        4.8000183
+      ],
+      "outputs": [
+        {
+          "id": 2,
+          "label": "Ветка 1",
+          "target": 3
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "Scene",
+      "title": "Сцена 2",
+      "content": "",
+      "pos": [
+        171.99997,
+        348.38
+      ],
+      "outputs": []
+    },
+    {
+      "id": 4,
+      "kind": "Scene",
+      "title": "Scene 3",
+      "content": "Hello world",
+      "pos": [
+        -36.17471,
+        561.51013
+      ],
+      "outputs": []
+    }
+  ],
+  "next_id": 5,
+  "pan": [
+    435.56534,
+    -86.741425
+  ],
+  "zoom": 0.6839831
+}

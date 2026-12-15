@@ -1,11 +1,13 @@
 use crate::canvas::CanvasState;
 use crate::fonts::{self, AppFont};
-use crate::graph::{GraphNode, LoreCraftProject, NodeKind};
+use crate::graph::{GraphNode, LoreCraftProject};
+use crate::history::HistoryState;
 use crate::i18n::{load_prefs, Lang};
 use crate::storage;
 use crate::timer::SprintTimer;
 use eframe::egui;
 use std::path::PathBuf;
+use std::time::Instant;
 
 #[derive(PartialEq, Eq)]
 pub enum Screen {
@@ -51,6 +53,9 @@ pub struct LoreCraftApp {
     pub has_open_project: bool,
     pub focus_mode: bool,
     pub playtest: crate::playtest::PlaytestState,
+    pub history: HistoryState,
+    pub last_autosave: Instant,
+    pub show_recovery_prompt: bool,
 }
 
 impl Default for LoreCraftApp {
@@ -59,6 +64,7 @@ impl Default for LoreCraftApp {
         let lang = prefs.lang;
         let project = LoreCraftProject::new_empty(crate::i18n::t(lang, "node.scene"));
         let active_id = project.nodes.first().map(|n| n.id);
+        let history = HistoryState::new(&project.nodes, active_id, project.next_id);
         Self {
             screen: Screen::Welcome,
             project,
@@ -79,184 +85,16 @@ impl Default for LoreCraftApp {
             has_open_project: false,
             focus_mode: false,
             playtest: Default::default(),
+            history,
+            last_autosave: Instant::now(),
+            show_recovery_prompt: storage::autosave_exists(),
         }
     }
 }
 
 impl LoreCraftApp {
-    fn activate_first_node(&mut self) {
+    pub(crate) fn activate_first_node(&mut self) {
         self.active_id = self.project.nodes.first().map(|n| n.id);
-    }
-
-    pub fn create_new_project(&mut self) {
-        self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "tab.untitled"));
-        self.project_path = None;
-        self.canvas = CanvasState::default();
-        self.activate_first_node();
-        self.project.nodes.get_mut(0).map(|n| {
-            n.title = if self.lang == crate::i18n::Lang::En {
-                "Scene 1"
-            } else {
-                "Сцена 1"
-            }
-            .to_string();
-        });
-        self.screen = Screen::Editor;
-        self.status_msg = crate::i18n::t(self.lang, "status.new_unsaved").to_string();
-        self.mark_saved_snapshot();
-        self.has_open_project = true;
-        self.focus_mode = false;
-        self.playtest.open = false;
-    }
-
-    pub fn open_project_dialog(&mut self) {
-        if let Some(path) = storage::pick_open_project_path() {
-            self.open_project_from_path(path);
-        }
-    }
-
-    pub fn open_project_from_path(&mut self, path: PathBuf) {
-        match storage::load_project(&path) {
-            Ok(project) => {
-                storage::add_recent(&path);
-                self.recent_files = storage::load_recent();
-                self.project = project;
-                self.project_path = Some(path);
-                self.canvas = CanvasState::default();
-                self.activate_first_node();
-                self.screen = Screen::Editor;
-                self.status_msg = crate::i18n::t(self.lang, "status.opened").to_string();
-                self.mark_saved_snapshot();
-                self.has_open_project = true;
-                self.focus_mode = false;
-                self.playtest.open = false;
-            }
-            Err(err) => self.status_msg = err,
-        }
-    }
-
-    pub fn save_current_project(&mut self) -> bool {
-        let (path, is_new) = match &self.project_path {
-            Some(p) => (p.clone(), false),
-            None => match storage::pick_new_project_path() {
-                Some(p) => (p, true),
-                None => return false,
-            },
-        };
-        if is_new {
-            self.project.project_name = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("Проект")
-                .to_string();
-        }
-        match storage::save_project(&path, &self.project) {
-            Ok(()) => {
-                if is_new {
-                    storage::add_recent(&path);
-                    self.recent_files = storage::load_recent();
-                    self.project_path = Some(path.clone());
-                }
-                let name = path
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("проект.lorecraft");
-                self.status_msg =
-                    format!("{}: {}", crate::i18n::t(self.lang, "status.saved"), name);
-                self.mark_saved_snapshot();
-                true
-            }
-            Err(err) => {
-                self.status_msg = err;
-                false
-            }
-        }
-    }
-
-    pub fn mark_saved_snapshot(&mut self) {
-        self.saved_nodes = self.project.nodes.clone();
-        self.saved_project_name = self.project.project_name.clone();
-    }
-
-    pub fn is_dirty(&self) -> bool {
-        self.has_open_project
-            && (self.project.nodes != self.saved_nodes
-                || self.project.project_name != self.saved_project_name)
-    }
-
-    pub fn request_close_project(&mut self) {
-        if self.is_dirty() {
-            self.pending_action = Some(PendingAction::CloseProject);
-        } else {
-            self.close_project();
-        }
-    }
-
-    pub fn request_new_project(&mut self) {
-        if self.is_dirty() {
-            self.pending_action = Some(PendingAction::NewProject);
-        } else {
-            self.create_new_project();
-        }
-    }
-
-    pub fn request_open_dialog(&mut self) {
-        if self.is_dirty() {
-            self.pending_action = Some(PendingAction::OpenProjectDialog);
-        } else {
-            self.open_project_dialog();
-        }
-    }
-
-    pub fn request_open_path(&mut self, path: PathBuf) {
-        if self.is_dirty() {
-            self.pending_action = Some(PendingAction::OpenRecent(path));
-        } else {
-            self.open_project_from_path(path);
-        }
-    }
-
-    pub fn request_preset(&mut self, preset: Preset) {
-        if self.is_dirty() {
-            self.pending_action = Some(PendingAction::NewPreset(preset));
-        } else {
-            self.create_preset_project(preset);
-        }
-    }
-
-    pub fn apply_pending(&mut self, action: PendingAction, ctx: &egui::Context) {
-        match action {
-            PendingAction::CloseProject => self.close_project(),
-            PendingAction::ExitApp => {
-                self.allow_close = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-            PendingAction::NewProject => self.create_new_project(),
-            PendingAction::OpenProjectDialog => self.open_project_dialog(),
-            PendingAction::OpenRecent(path) => self.open_project_from_path(path),
-            PendingAction::NewPreset(preset) => self.create_preset_project(preset),
-        }
-    }
-
-    pub fn back_to_welcome(&mut self) {
-        self.sprint.stop();
-        self.focus_mode = false;
-        self.playtest.open = false;
-        self.recent_files = storage::load_recent();
-        self.screen = Screen::Welcome;
-    }
-
-    pub fn close_project(&mut self) {
-        self.pending_action = None;
-        self.project_path = None;
-        self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "node.scene"));
-        self.canvas = CanvasState::default();
-        self.activate_first_node();
-        self.status_msg = crate::i18n::t(self.lang, "status.closed").to_string();
-        self.screen = Screen::Welcome;
-        self.has_open_project = false;
-        self.focus_mode = false;
-        self.playtest.open = false;
     }
 
     pub fn delete_active_node(&mut self) {
@@ -275,68 +113,6 @@ impl LoreCraftApp {
             }
         }
         self.active_id = self.project.nodes.first().map(|n| n.id);
-    }
-
-    pub fn create_preset_project(&mut self, preset: Preset) {
-        let mut project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "tab.untitled"));
-        if let Some(n) = project.nodes.get_mut(0) {
-            match preset {
-                Preset::Scene => {
-                    n.title = if self.lang == crate::i18n::Lang::En {
-                        "Scene 1"
-                    } else {
-                        "Сцена 1"
-                    }
-                    .to_string()
-                }
-                Preset::QuestBranch => {
-                    n.title = crate::i18n::t(self.lang, "node.scene").to_string()
-                }
-                Preset::Dialogue => {
-                    n.kind = NodeKind::Dialogue;
-                    n.title = crate::i18n::t(self.lang, "node.dialogue").to_string();
-                }
-                Preset::LoreWorld => {
-                    n.kind = NodeKind::Lore;
-                    n.title = crate::i18n::t(self.lang, "node.lore").to_string();
-                }
-            }
-        }
-        if matches!(preset, Preset::QuestBranch | Preset::Dialogue) {
-            let src = project.nodes[0].id;
-            if let Some(new_id) = project.add_branch(
-                src,
-                300.0,
-                if self.lang == crate::i18n::Lang::En {
-                    "Branch"
-                } else {
-                    "Ветка"
-                },
-                crate::i18n::t(self.lang, "node.scene"),
-            ) {
-                if let Some(n) = project.node_mut(new_id) {
-                    match preset {
-                        Preset::QuestBranch => {
-                            n.kind = NodeKind::Quest;
-                            n.title = crate::i18n::t(self.lang, "node.quest").to_string();
-                        }
-                        Preset::Dialogue => {
-                            n.kind = NodeKind::Dialogue;
-                            n.title = crate::i18n::t(self.lang, "node.dialogue").to_string();
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
-        self.project = project;
-        self.project_path = None;
-        self.canvas = CanvasState::default();
-        self.activate_first_node();
-        self.screen = Screen::Editor;
-        self.status_msg = crate::i18n::t(self.lang, "status.new_unsaved").to_string();
-        self.mark_saved_snapshot();
-        self.has_open_project = true;
     }
 
     pub fn active_node(&self) -> Option<&GraphNode> {

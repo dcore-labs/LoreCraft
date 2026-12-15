@@ -1,0 +1,110 @@
+use crate::app::{LoreCraftApp, Screen};
+use crate::canvas::CanvasState;
+use crate::graph::LoreCraftProject;
+use crate::storage;
+use std::path::PathBuf;
+
+impl LoreCraftApp {
+    pub fn create_new_project(&mut self) {
+        self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "tab.untitled"));
+        self.project_path = None;
+        self.canvas = CanvasState::default();
+        self.activate_first_node();
+        self.project.nodes.get_mut(0).map(|n| {
+            n.title = if self.lang == crate::i18n::Lang::En {
+                "Scene 1"
+            } else {
+                "Сцена 1"
+            }
+            .to_string();
+        });
+        self.reset_history();
+        storage::remove_autosave();
+        self.last_autosave = std::time::Instant::now();
+        self.screen = Screen::Editor;
+        self.status_msg = crate::i18n::t(self.lang, "status.new_unsaved").to_string();
+        self.mark_saved_snapshot();
+        self.has_open_project = true;
+        self.focus_mode = false;
+        self.playtest.open = false;
+    }
+
+    pub fn open_project_dialog(&mut self) {
+        if let Some(path) = storage::pick_open_project_path() {
+            self.open_project_from_path(path);
+        }
+    }
+
+    pub fn open_project_from_path(&mut self, path: PathBuf) {
+        match storage::load_project(&path) {
+            Ok(project) => {
+                storage::add_recent(&path);
+                self.recent_files = storage::load_recent();
+                self.project = project;
+                self.project_path = Some(path);
+                self.canvas = CanvasState::default();
+                self.activate_first_node();
+                self.screen = Screen::Editor;
+                self.status_msg = crate::i18n::t(self.lang, "status.opened").to_string();
+                self.mark_saved_snapshot();
+                self.reset_history();
+                self.last_autosave = std::time::Instant::now();
+                storage::remove_autosave();
+                self.has_open_project = true;
+                self.focus_mode = false;
+                self.playtest.open = false;
+            }
+            Err(err) => self.status_msg = err,
+        }
+    }
+
+    pub fn save_current_project(&mut self) -> bool {
+        let (path, is_new) = match &self.project_path {
+            Some(p) => (p.clone(), false),
+            None => match storage::pick_new_project_path() {
+                Some(p) => (p, true),
+                None => return false,
+            },
+        };
+        if is_new {
+            self.project.project_name = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Проект")
+                .to_string();
+        }
+        match storage::save_project(&path, &self.project) {
+            Ok(()) => {
+                if is_new {
+                    storage::add_recent(&path);
+                    self.recent_files = storage::load_recent();
+                    self.project_path = Some(path.clone());
+                }
+                let name = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("проект.lorecraft");
+                self.status_msg =
+                    format!("{}: {}", crate::i18n::t(self.lang, "status.saved"), name);
+                self.mark_saved_snapshot();
+                storage::remove_autosave();
+                true
+            }
+            Err(err) => {
+                self.status_msg = err;
+                false
+            }
+        }
+    }
+
+    pub fn mark_saved_snapshot(&mut self) {
+        self.saved_nodes = self.project.nodes.clone();
+        self.saved_project_name = self.project.project_name.clone();
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.has_open_project
+            && (self.project.nodes != self.saved_nodes
+                || self.project.project_name != self.saved_project_name)
+    }
+}
