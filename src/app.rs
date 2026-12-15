@@ -50,6 +50,7 @@ pub struct LoreCraftApp {
     pub allow_close: bool,
     pub has_open_project: bool,
     pub focus_mode: bool,
+    pub playtest: crate::playtest::PlaytestState,
 }
 
 impl Default for LoreCraftApp {
@@ -76,6 +77,7 @@ impl Default for LoreCraftApp {
             allow_close: false,
             has_open_project: false,
             focus_mode: false,
+            playtest: Default::default(),
         }
     }
 }
@@ -95,6 +97,7 @@ impl LoreCraftApp {
         self.mark_saved_snapshot();
         self.has_open_project = true;
         self.focus_mode = false;
+        self.playtest.open = false;
     }
 
     pub fn open_project_dialog(&mut self) {
@@ -117,6 +120,7 @@ impl LoreCraftApp {
                 self.mark_saved_snapshot();
                 self.has_open_project = true;
                 self.focus_mode = false;
+                self.playtest.open = false;
             }
             Err(err) => self.status_msg = err,
         }
@@ -227,6 +231,7 @@ impl LoreCraftApp {
     pub fn back_to_welcome(&mut self) {
         self.sprint.stop();
         self.focus_mode = false;
+        self.playtest.open = false;
         self.recent_files = storage::load_recent();
         self.screen = Screen::Welcome;
     }
@@ -241,6 +246,7 @@ impl LoreCraftApp {
         self.screen = Screen::Welcome;
         self.has_open_project = false;
         self.focus_mode = false;
+        self.playtest.open = false;
     }
 
     pub fn delete_active_node(&mut self) {

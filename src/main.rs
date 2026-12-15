@@ -1,4 +1,5 @@
 mod app;
+mod playtest;
 mod canvas;
 mod canvas_draw;
 mod canvas_nav;

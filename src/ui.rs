@@ -258,7 +258,13 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
         }
     });
 
-    if let Some(action) = app.pending_action.clone() {
+    if app.screen == Screen::Editor && app.playtest.open {
+    if let Some(jump_id) = crate::playtest::show(ctx, &app.project, &mut app.playtest) {
+        app.select_and_center(jump_id);
+    }
+}
+
+if let Some(action) = app.pending_action.clone() {
         egui::Window::new("Unsaved Changes")
             .collapsible(false)
             .resizable(false)
@@ -340,6 +346,12 @@ fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     let (words, minutes) = app.word_count_and_read_time();
     ui.label(format!("{}: {}  |  {}: ~{} мин", tr(app.lang, "Words", "Слов"), words, tr(app.lang, "Reading time", "Чтение"), minutes));
     ui.add_space(8.0);
+        if ui.button(tr(app.lang, "Playtest", "Плейтест")).clicked() {
+            let id = app.active_id.or_else(|| app.project.nodes.first().map(|n| n.id));
+            if let Some(id) = id {
+                app.playtest.start(id);
+            }
+        }
     if ui.button(tr(app.lang, "Skeleton", "Каркас")).clicked() {
         let lang = app.lang;
         if let Some(node) = app.active_node_mut() {
