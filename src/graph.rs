@@ -132,7 +132,11 @@ impl LoreCraftProject {
         id
     }
 
-    pub fn add_branch(&mut self, src: u64, below: f32) -> Option<u64> {
+    pub fn add_branch(&mut self, src: u64, below: f32, branch_word: &str, scene_word: &str) -> Option<u64> {
+        self.add_branch_with_labels(src, below, branch_word, scene_word)
+    }
+
+    pub fn add_branch_with_labels(&mut self, src: u64, below: f32, branch_word: &str, scene_word: &str) -> Option<u64> {
         let pos = self.nodes.iter().find(|n| n.id == src)?.pos;
         let new_id = self.alloc_id();
         let port_id = self.alloc_id();
@@ -146,14 +150,14 @@ impl LoreCraftProject {
             let num = source.outputs.len() + 1;
             source.outputs.push(OutputPort {
                 id: port_id,
-                label: format!("Ветка {}", num),
+                label: format!("{} {}", branch_word, num),
                 target: Some(new_id),
             });
         }
         self.nodes.push(GraphNode {
             id: new_id,
             kind: NodeKind::Scene,
-            title: format!("Сцена {}", new_id),
+            title: format!("{} {}", scene_word, new_id),
             content: String::new(),
             pos: [pos[0] + offset_x, pos[1] + below],
             outputs: Vec::new(),

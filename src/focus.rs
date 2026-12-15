@@ -1,5 +1,5 @@
 use crate::graph::GraphNode;
-use crate::i18n::Lang;
+use crate::i18n::{t, Lang};
 use crate::theme;
 use crate::timer::SprintTimer;
 use eframe::egui;
@@ -34,19 +34,27 @@ pub fn show(
             egui::Grid::new("focus_header").show(ui, |ui| {
                 ui.label(egui::RichText::new(node.kind.clone().label(lang)).color(node.kind.clone().color()));
                 ui.label(egui::RichText::new(&node.title).strong());
-                ui.label(egui::RichText::new("Каркас").strong());
+                ui.label(egui::RichText::new(t(lang, "props.skeleton")).strong());
                 ui.add_enabled_ui(!sprint.is_active(), |ui| {
-                    if ui.button("Каркас").clicked() {
+                    if ui.button(t(lang, "props.skeleton")).clicked() {
                         out.insert_skeleton = true;
                     }
                 });
-                ui.label(egui::RichText::new("Спринт").strong());
+                ui.label(egui::RichText::new(t(lang, "focus.sprint")).strong());
                 ui.add_enabled_ui(!sprint.is_active(), |ui| {
-                    let _ = ui.selectable_label(sprint.is_active(), "5 мин");
+                    if ui.button(t(lang, "focus.sprint")).clicked() {
+                        out.toggle_sprint = true;
+                    }
                 });
-                ui.label(egui::RichText::new("Выйти [F11]").strong());
+                ui.add_enabled_ui(sprint.is_active(), |ui| {
+                    let (m, s) = sprint.remaining_mm_ss();
+                    if ui.button(format!("{} ({:02}:{:02})", t(lang, "focus.stop"), m, s)).clicked() {
+                        out.toggle_sprint = true;
+                    }
+                });
+                ui.label(egui::RichText::new(t(lang, "focus.exit")).strong());
                 ui.add_enabled_ui(!sprint.is_active(), |ui| {
-                    if ui.button("Стоп").clicked() {
+                    if ui.button(t(lang, "focus.exit")).clicked() {
                         out.toggle_sprint = true;
                     }
                 });
@@ -55,9 +63,9 @@ pub fn show(
             // Статистика
             ui.add_space(4.0);
             let sprint_status = if sprint.is_active() {
-                egui::RichText::new("Backspace и Delete отключены").color(theme::ACCENT)
+                egui::RichText::new(t(lang, "props.sprint_lock")).color(theme::ACCENT)
             } else {
-                egui::RichText::new(format!("Слов: {}  |  Чтение: ~{} мин", words, minutes))
+                egui::RichText::new(format!("{}: {}  |  {}: ~{} {}", t(lang, "props.read"), minutes, t(lang, "props.words"), words, t(lang, "props.min")))
             };
             ui.label(sprint_status);
 

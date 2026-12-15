@@ -2,7 +2,7 @@ use crate::app::{LoreCraftApp, Screen};
 use crate::canvas;
 use crate::fonts::{self, AppFont};
 use crate::graph::NodeKind;
-use crate::i18n::{load_prefs, save_prefs, Lang, tr};
+use crate::i18n::{load_prefs, save_prefs, Lang, t};
 use crate::templates;
 use crate::theme;
 
@@ -24,67 +24,67 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
 
     egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
         ui.horizontal(|ui| {
-            ui.menu_button(tr(app.lang, "File", "Файл"), |ui| {
-                if ui.button(tr(app.lang, "New Project", "Новый проект")).clicked() {
+            ui.menu_button(t(app.lang, "menu.file"), |ui| {
+                if ui.button(t(app.lang, "project.new")).clicked() {
                     app.request_new_project();
                     ui.close_menu();
                 }
-                if ui.button(tr(app.lang, "Open...", "Открыть...")).clicked() {
+                if ui.button(t(app.lang, "file.open")).clicked() {
                     app.request_open_dialog();
                     ui.close_menu();
                 }
-                if ui.button(tr(app.lang, "Save [Ctrl+S]", "Сохранить [Ctrl+S]")).clicked() {
+                if ui.button(t(app.lang, "file.save")).clicked() {
                     app.save_current_project();
                     ui.close_menu();
                 }
-                if ui.button(tr(app.lang, "Close Project", "Закрыть проект")).clicked() {
+                if ui.button(t(app.lang, "file.close")).clicked() {
                     app.request_close_project();
                     ui.close_menu();
                 }
-                if ui.add_enabled(app.has_open_project, egui::Button::new(tr(app.lang, "Export...", "Экспорт..."))).clicked() {
+                if ui.add_enabled(app.has_open_project, egui::Button::new(t(app.lang, "file.export"))).clicked() {
                     if let Some(res) = crate::export::export_project_dialog(&app.project) {
                         match res {
-                            Ok(name) => app.status_msg = format!("{}: {}", tr(app.lang, "Exported", "Экспортировано"), name),
+                            Ok(name) => app.status_msg = format!("{}: {}", t(app.lang, "file.exported"), name),
                             Err(err) => app.status_msg = err,
                         }
                     }
                     ui.close_menu();
                 }
-                if ui.button(tr(app.lang, "Exit", "Выход")).clicked() {
+                if ui.button(t(app.lang, "file.exit")).clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
-            ui.menu_button(tr(app.lang, "Edit", "Правка"), |ui| {
-                if ui.button(tr(app.lang, "Preferences...", "Настройки...")).clicked() {
+            ui.menu_button(t(app.lang, "menu.edit"), |ui| {
+                if ui.button(crate::i18n::t(app.lang, "preferences...")).clicked() {
                     app.show_preferences = !app.show_preferences;
                     ui.close_menu();
                 }
             });
-            ui.menu_button(tr(app.lang, "View", "Вид"), |ui| {
-                if ui.button(tr(app.lang, "Reset Camera 100%", "Сбросить камеру 100%")).clicked() {
+            ui.menu_button(crate::i18n::t(app.lang, "menu.view"), |ui| {
+                if ui.button(t(app.lang, "view.reset_camera")).clicked() {
                     app.center_active();
                     ui.close_menu();
                 }
-                if ui.button(tr(app.lang, "Toggle Font", "Переключить шрифт")).clicked() {
+                if ui.button(t(app.lang, "view.toggle_font")).clicked() {
                     app.cycle_font(ctx);
                     ui.close_menu();
                 }
-                if ui.button(tr(app.lang, "Focus [F11]", "Фокус [F11]")).clicked() {
+                if ui.button(crate::i18n::t(app.lang, "menu.focus")).clicked() {
                     app.focus_mode = !app.focus_mode;
                     ui.close_menu();
                 }
             });
-            ui.menu_button(tr(app.lang, "Help", "Справка"), |ui| {
-                ui.label(tr(app.lang, "Space + LMB: move canvas", "Пробел + ЛКМ: двигать холст"));
-                ui.label(tr(app.lang, "Wheel: zoom", "Колёсико: зум"));
-                ui.label(tr(app.lang, "Ctrl+S: save", "Ctrl+S: сохранить"));
-                ui.label(tr(app.lang, "Esc: cancel drag", "Esc: отменить провод"));
+            ui.menu_button(crate::i18n::t(app.lang, "menu.help"), |ui| {
+                ui.label(crate::i18n::t(app.lang, "help.pan"));
+                ui.label(crate::i18n::t(app.lang, "help.zoom"));
+                ui.label(crate::i18n::t(app.lang, "help.save"));
+                ui.label(crate::i18n::t(app.lang, "help.esc"));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let btn = egui::Button::new("Сообщество")
+                let btn = egui::Button::new(crate::i18n::t(app.lang, "menu.community"))
                     .stroke(egui::Stroke::new(1.0_f32, theme::ACCENT));
                 if ui.add(btn).clicked() {
-                    app.status_msg = tr(app.lang, "Community link will appear later", "Ссылка на сообщество появится позже").to_string();
+                    app.status_msg = crate::i18n::t(app.lang, "status.community_soon").to_string();
                 }
             });
         });
@@ -93,17 +93,17 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     // Preferences window
     if app.show_preferences {
         let mut open = app.show_preferences;
-        egui::Window::new(tr(app.lang, "Preferences", "Настройки"))
+        egui::Window::new(crate::i18n::t(app.lang, "prefs.title"))
             .id(egui::Id::new("preferences_window"))
             .collapsible(false)
             .resizable(false)
             .fixed_size(egui::vec2(300.0, 200.0))
             .open(&mut open)
             .show(ctx, |ui| {
-                ui.label(tr(app.lang, "Appearance", "Внешний вид"));
+                ui.label(crate::i18n::t(app.lang, "prefs.appearance"));
                 ui.separator();
                 ui.horizontal(|ui| {
-                    ui.label(tr(app.lang, "Language", "Язык"));
+                    ui.label(crate::i18n::t(app.lang, "prefs.lang"));
                     if ui.selectable_label(app.lang == Lang::En, "English").clicked() {
                         app.lang = Lang::En;
                         let mut prefs = load_prefs();
@@ -118,8 +118,8 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     }
                 });
                 ui.separator();
-                ui.label(tr(app.lang, "Font", "Шрифт"));
-                if ui.button(tr(app.lang, "JetBrains Mono", "JetBrains Mono")).clicked() {
+                ui.label(crate::i18n::t(app.lang, "prefs.font"));
+                if ui.button(crate::i18n::t(app.lang, "font.jetbrains_mono")).clicked() {
                     app.current_font = AppFont::JetBrainsMono;
                     fonts::apply_font(ctx, app.current_font);
                     let mut prefs = load_prefs();
@@ -127,7 +127,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     save_prefs(&prefs);
                     app.current_font = AppFont::JetBrainsMono;
                 }
-                if ui.button(tr(app.lang, "PT Mono", "PT Mono")).clicked() {
+                if ui.button(crate::i18n::t(app.lang, "font.pt_mono")).clicked() {
                     app.current_font = AppFont::PtMono;
                     fonts::apply_font(ctx, app.current_font);
                     let mut prefs = load_prefs();
@@ -135,7 +135,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     save_prefs(&prefs);
                     app.current_font = AppFont::PtMono;
                 }
-                if ui.button(tr(app.lang, "Courier Prime", "Courier Prime")).clicked() {
+                if ui.button(crate::i18n::t(app.lang, "font.courier_prime")).clicked() {
                     app.current_font = AppFont::CourierPrime;
                     fonts::apply_font(ctx, app.current_font);
                     let mut prefs = load_prefs();
@@ -150,7 +150,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     egui::TopBottomPanel::top("tabs_bar").show(ctx, |ui| {
         ui.horizontal(|ui| {
             let home_sel = app.screen == Screen::Welcome;
-            if ui.selectable_label(home_sel, tr(app.lang, "Home", "Главная")).clicked() && app.screen != Screen::Welcome {
+            if ui.selectable_label(home_sel, crate::i18n::t(app.lang, "tab.home")).clicked() && app.screen != Screen::Welcome {
                 app.back_to_welcome();
             }
             if app.has_open_project {
@@ -159,7 +159,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     .as_ref()
                     .and_then(|p| p.file_name())
                     .and_then(|s| s.to_str())
-                    .unwrap_or("Без имени");
+                    .unwrap_or(crate::i18n::t(app.lang, "tab.untitled"));
                 let _tab_id = "project_tab";
                 let is_selected = app.screen == Screen::Editor;
                 let tab_name = if app.is_dirty() {
@@ -184,7 +184,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             .width_range(200.0..=300.0)
             .show(ctx, |ui| {
                 ui.add_space(6.0);
-                if ui.button(tr(app.lang, "Add Node", "Добавить узел")).clicked() {
+                if ui.button(crate::i18n::t(app.lang, "tree.add")).clicked() {
                     // TODO: add node logic
                 }
                 crate::tree::show(ui, &app.project, app.active_id, app.lang);
@@ -203,12 +203,12 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
 
     egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
         ui.horizontal(|ui| {
-            ui.label(tr(app.lang, "Space + LMB: move canvas  | Wheel: zoom  | Ctrl+S: save", "Пробел + ЛКМ: двигать холст  |  Колёсико: зум  |  Ctrl+S: сохранить"));
+            ui.label(crate::i18n::t(app.lang, "status.bar"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if app.screen == Screen::Editor {
                     let zoom = (app.project.zoom * 100.0) as i32;
                     ui.label(format!("{}%", zoom));
-                    ui.label(format!("Узлов: {}", app.project.nodes.len()));
+                    ui.label(format!("{} {}", crate::i18n::t(app.lang, "status.nodes"), app.project.nodes.len()));
                 }
                 ui.label(app.status_msg.clone());
             });
@@ -259,7 +259,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     });
 
     if app.screen == Screen::Editor && app.playtest.open {
-    if let Some(jump_id) = crate::playtest::show(ctx, &app.project, &mut app.playtest) {
+    if let Some(jump_id) = crate::playtest::show(ctx, &app.project, &mut app.playtest, app.lang) {
         app.select_and_center(jump_id);
     }
 }
@@ -270,9 +270,9 @@ if let Some(action) = app.pending_action.clone() {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
-                ui.label(tr(app.lang, "Unsaved changes. Save before closing?", "В проекте есть несохранённые изменения. Сохранить перед закрытием?"));
+                ui.label(crate::i18n::t(app.lang, "modal.unsaved_body"));
                 ui.horizontal(|ui| {
-                    if ui.button(tr(app.lang, "Save", "Сохранить")).clicked() {
+                    if ui.button(crate::i18n::t(app.lang, "modal.save")).clicked() {
                         if app.save_current_project() {
                             app.pending_action = None;
                             let action_to_apply = action.clone();
@@ -280,13 +280,13 @@ if let Some(action) = app.pending_action.clone() {
                         }
                     }
                     ui.add_space(8.0);
-                    if ui.button(tr(app.lang, "Don't Save", "Не сохранять")).clicked() {
+                    if ui.button(crate::i18n::t(app.lang, "modal.dont_save")).clicked() {
                         app.pending_action = None;
                         let action_to_apply = action.clone();
                         app.apply_pending(action_to_apply, ctx);
                     }
                     ui.add_space(8.0);
-                    if ui.button(tr(app.lang, "Cancel", "Отмена")).clicked() {
+                    if ui.button(crate::i18n::t(app.lang, "modal.cancel")).clicked() {
                         app.pending_action = None;
                     }
                 });
@@ -316,22 +316,22 @@ fn block_sprint_keys(app: &mut LoreCraftApp, ctx: &egui::Context) -> bool {
 fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     if app.screen != Screen::Editor {
-        ui.heading(tr(app.lang, "Properties", "Свойства"));
+        ui.heading(crate::i18n::t(app.lang, "props.title"));
         ui.separator();
-        ui.label(tr(app.lang, "No document open", "Нет открытого документа"));
+        ui.label(if app.lang == crate::i18n::Lang::En { "No document open" } else { "Нет открытого документа" });
         ui.label(
-            egui::RichText::new("Создайте или откройте .lorecraft")
+            egui::RichText::new(if app.lang == crate::i18n::Lang::En { "Create or open .lorecraft" } else { "Создайте или откройте .lorecraft" })
                 .small()
                 .weak(),
         );
         return;
     }
-    ui.heading(tr(app.lang, "Node Properties", "Свойства узла"));
+    ui.heading(crate::i18n::t(app.lang, "props.title"));
     ui.separator();
     let active_id = app.active_id;
     if let Some(id) = active_id {
         if let Some(node) = app.project.node_mut(id) {
-            ui.label(tr(app.lang, "Type", "Тип"));
+            ui.label(crate::i18n::t(app.lang, "props.type"));
             egui::ComboBox::from_id_salt(("inspector_kind", id))
                 .selected_text(node.kind.clone().label(app.lang))
                 .show_ui(ui, |ui| {
@@ -339,36 +339,43 @@ fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         ui.selectable_value(&mut node.kind, kind.clone(), kind.label(app.lang));
                     }
                 });
-            ui.label(tr(app.lang, "Title", "Заголовок"));
+            ui.label(crate::i18n::t(app.lang, "props.name"));
             ui.text_edit_singleline(&mut node.title);
         }
     }
     let (words, minutes) = app.word_count_and_read_time();
-    ui.label(format!("{}: {}  |  {}: ~{} мин", tr(app.lang, "Words", "Слов"), words, tr(app.lang, "Reading time", "Чтение"), minutes));
-    ui.add_space(8.0);
-        if ui.button(tr(app.lang, "Playtest", "Плейтест")).clicked() {
-            let id = app.active_id.or_else(|| app.project.nodes.first().map(|n| n.id));
-            if let Some(id) = id {
-                app.playtest.start(id);
-            }
+    ui.label(format!("{}: {}  |  {}: ~{} {}", crate::i18n::t(app.lang, "props.words"), words, crate::i18n::t(app.lang, "props.read"), minutes, crate::i18n::t(app.lang, "props.min")));
+    ui.add_space(6.0);
+    if ui.add_sized([ui.available_width(), 26.0], egui::Button::new(crate::i18n::t(app.lang, "props.playtest"))).clicked() {
+        let id = app.active_id.or_else(|| app.project.nodes.first().map(|n| n.id));
+        if let Some(id) = id {
+            app.playtest.start(id);
         }
-    if ui.button(tr(app.lang, "Skeleton", "Каркас")).clicked() {
+    }
+    ui.add_space(4.0);
+    if ui.add_sized([ui.available_width(), 26.0], egui::Button::new(crate::i18n::t(app.lang, "props.skeleton"))).clicked() {
         let lang = app.lang;
         if let Some(node) = app.active_node_mut() {
             let kind = node.kind.clone();
             templates::insert_skeleton_for(kind, &mut node.content, lang);
         }
     }
+    ui.add_space(4.0);
     if app.sprint.is_active() {
         let (m, s) = app.sprint.remaining_mm_ss();
-        if ui.button(format!("{} ({:02}:{:02})", tr(app.lang, "Stop Sprint", "Стоп спринт"), m, s)).clicked() {
+        if ui.add_sized([ui.available_width(), 26.0], egui::Button::new(format!("{} ({:02}:{:02})", crate::i18n::t(app.lang, "props.sprint_stop"), m, s))).clicked() {
             app.sprint.stop();
         }
-        ui.colored_label(theme::ACCENT, tr(app.lang, "Backspace and Delete disabled", "Backspace и Delete отключены"));
-    } else if ui.button(format!("{} 5 min", tr(app.lang, "Start Sprint", "Спринт 5 мин"))).clicked() {
+        ui.colored_label(theme::ACCENT, crate::i18n::t(app.lang, "props.sprint_lock"));
+    } else if ui.add_sized([ui.available_width(), 26.0], egui::Button::new(crate::i18n::t(app.lang, "props.sprint_start"))).clicked() {
         app.sprint.start();
     }
-    if app.project.nodes.len() > 1 && ui.button(tr(app.lang, "Delete Node", "Удалить узел")).clicked() {
-        app.delete_active_node();
+    if app.project.nodes.len() > 1 {
+        ui.add_space(6.0);
+        ui.separator();
+        ui.add_space(4.0);
+        if ui.add_sized([ui.available_width(), 26.0], egui::Button::new(crate::i18n::t(app.lang, "props.delete"))).clicked() {
+            app.delete_active_node();
+        }
     }
 }

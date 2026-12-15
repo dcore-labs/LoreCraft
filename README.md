@@ -72,6 +72,7 @@
 | Zoom | `Mouse wheel` |
 | Save project | `Ctrl + S` |
 | Cancel wire drag | `Esc` |
+| Focus mode (fullscreen node) | `F11` |
 
 ## Quick Start
 
@@ -91,7 +92,7 @@ cargo build --release
 
 - [x] **Phase 1:** Basic editor, fonts, "Skeleton", "Sprint 5 min", word counter
 - [x] **Phase 2:** ArtCraft / VectorCraft shell, `.lorecraft` format, vertical graph, and unsaved-work protection
-- [ ] **Phase 3:** Focus mode (node fullscreen), smart "Skeleton" for 4 types, export to `.md` / `.txt` / `.fountain`, and branch mini-playtesting
+- [x] **Phase 3:** Focus mode (node fullscreen), smart "Skeleton" for 4 types, export to `.md` / `.txt` / `.fountain`, and branch mini-playtesting
 
 ## Fonts & Stack
 

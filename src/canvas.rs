@@ -51,7 +51,7 @@ pub fn show(
         let wy = (local_center.y - project.pan[1]) / project.zoom - 120.0;
         let num = project.nodes.len() + 1;
         let id =
-            project.add_node(crate::graph::NodeKind::Scene, &format!("Сцена {}", num), [wx, wy]);
+            project.add_node(crate::graph::NodeKind::Scene, &format!("{}", crate::i18n::t(lang, "node.scene")), [wx, wy]);
         *active_id = Some(id);
     }
     if state.pending_center_active {
@@ -135,7 +135,7 @@ pub fn show(
                     .get(&src)
                     .map(|r| r.height() / zoom + 50.0)
                     .unwrap_or(300.0);
-                if let Some(new_id) = project.add_branch(src, below) {
+                if let Some(new_id) = project.add_branch(src, below, if lang == crate::i18n::Lang::En { "Branch" } else { "Ветка" }, crate::i18n::t(lang, "node.scene")) {
                     *active_id = Some(new_id);
                 }
             }

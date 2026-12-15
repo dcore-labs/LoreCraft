@@ -55,9 +55,10 @@ pub struct LoreCraftApp {
 
 impl Default for LoreCraftApp {
     fn default() -> Self {
-        let project = LoreCraftProject::new_empty("Новый мир");
-        let active_id = project.nodes.first().map(|n| n.id);
         let prefs = load_prefs();
+        let lang = prefs.lang;
+        let project = LoreCraftProject::new_empty(crate::i18n::t(lang, "node.scene"));
+        let active_id = project.nodes.first().map(|n| n.id);
         Self {
             screen: Screen::Welcome,
             project,
@@ -66,7 +67,7 @@ impl Default for LoreCraftApp {
             active_id,
             canvas: CanvasState::default(),
             sprint: SprintTimer::default(),
-            status_msg: "Готово".to_string(),
+            status_msg: crate::i18n::t(lang, "status.ready").to_string(),
             current_font: prefs.font,
             lang: prefs.lang,
             show_preferences: false,
@@ -88,12 +89,15 @@ impl LoreCraftApp {
     }
 
     pub fn create_new_project(&mut self) {
-        self.project = LoreCraftProject::new_empty("Без имени");
+        self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "tab.untitled"));
         self.project_path = None;
         self.canvas = CanvasState::default();
         self.activate_first_node();
+        self.project.nodes.get_mut(0).map(|n| {
+            n.title = if self.lang == crate::i18n::Lang::En { "Scene 1" } else { "Сцена 1" }.to_string();
+        });
         self.screen = Screen::Editor;
-        self.status_msg = "Новый проект (не сохранён)".to_string();
+        self.status_msg = crate::i18n::t(self.lang, "status.new_unsaved").to_string();
         self.mark_saved_snapshot();
         self.has_open_project = true;
         self.focus_mode = false;
@@ -116,7 +120,7 @@ impl LoreCraftApp {
                 self.canvas = CanvasState::default();
                 self.activate_first_node();
                 self.screen = Screen::Editor;
-                self.status_msg = "Проект открыт".to_string();
+                self.status_msg = crate::i18n::t(self.lang, "status.opened").to_string();
                 self.mark_saved_snapshot();
                 self.has_open_project = true;
                 self.focus_mode = false;
@@ -152,7 +156,7 @@ impl LoreCraftApp {
                     .file_name()
                     .and_then(|s| s.to_str())
                     .unwrap_or("проект.lorecraft");
-                self.status_msg = format!("Сохранено: {}", name);
+                self.status_msg = format!("{}: {}", crate::i18n::t(self.lang, "status.saved"), name);
                 self.mark_saved_snapshot();
                 true
             }
@@ -239,10 +243,10 @@ impl LoreCraftApp {
     pub fn close_project(&mut self) {
         self.pending_action = None;
         self.project_path = None;
-        self.project = LoreCraftProject::new_empty("Новый мир");
+        self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "node.scene"));
         self.canvas = CanvasState::default();
         self.activate_first_node();
-        self.status_msg = "Проект закрыт".to_string();
+        self.status_msg = crate::i18n::t(self.lang, "status.closed").to_string();
         self.screen = Screen::Welcome;
         self.has_open_project = false;
         self.focus_mode = false;
@@ -266,33 +270,33 @@ impl LoreCraftApp {
     }
 
     pub fn create_preset_project(&mut self, preset: Preset) {
-        let mut project = LoreCraftProject::new_empty("Без имени");
+        let mut project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "tab.untitled"));
         if let Some(n) = project.nodes.get_mut(0) {
             match preset {
-                Preset::Scene => n.title = "Сцена 1".to_string(),
-                Preset::QuestBranch => n.title = "Сцена".to_string(),
+                Preset::Scene => n.title = if self.lang == crate::i18n::Lang::En { "Scene 1" } else { "Сцена 1" }.to_string(),
+                Preset::QuestBranch => n.title = crate::i18n::t(self.lang, "node.scene").to_string(),
                 Preset::Dialogue => {
                     n.kind = NodeKind::Dialogue;
-                    n.title = "Диалог 1".to_string();
+                    n.title = crate::i18n::t(self.lang, "node.dialogue").to_string();
                 }
                 Preset::LoreWorld => {
                     n.kind = NodeKind::Lore;
-                    n.title = "Лор-мир".to_string();
+                    n.title = crate::i18n::t(self.lang, "node.lore").to_string();
                 }
             }
         }
         if matches!(preset, Preset::QuestBranch | Preset::Dialogue) {
             let src = project.nodes[0].id;
-            if let Some(new_id) = project.add_branch(src, 300.0) {
+            if let Some(new_id) = project.add_branch(src, 300.0, if self.lang == crate::i18n::Lang::En { "Branch" } else { "Ветка" }, crate::i18n::t(self.lang, "node.scene")) {
                 if let Some(n) = project.node_mut(new_id) {
                     match preset {
                         Preset::QuestBranch => {
                             n.kind = NodeKind::Quest;
-                            n.title = "Квест".to_string();
+                            n.title = crate::i18n::t(self.lang, "node.quest").to_string();
                         }
                         Preset::Dialogue => {
                             n.kind = NodeKind::Dialogue;
-                            n.title = "Диалог 2".to_string();
+                            n.title = crate::i18n::t(self.lang, "node.dialogue").to_string();
                         }
                         _ => {}
                     }
@@ -304,7 +308,7 @@ impl LoreCraftApp {
         self.canvas = CanvasState::default();
         self.activate_first_node();
         self.screen = Screen::Editor;
-        self.status_msg = "Проект создан (не сохранён)".to_string();
+        self.status_msg = crate::i18n::t(self.lang, "status.new_unsaved").to_string();
         self.mark_saved_snapshot();
         self.has_open_project = true;
     }

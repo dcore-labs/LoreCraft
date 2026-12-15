@@ -1,4 +1,5 @@
 use crate::graph::LoreCraftProject;
+use crate::i18n::{t, Lang};
 use eframe::egui;
 
 #[derive(Default)]
@@ -18,7 +19,7 @@ impl PlaytestState {
     }
 }
 
-pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut PlaytestState) -> Option<u64> {
+pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut PlaytestState, lang: Lang) -> Option<u64> {
     if !state.open {
         return None;
     }
@@ -26,7 +27,7 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
     let mut open = state.open;
     let mut jump_to: Option<u64> = None;
 
-    egui::Window::new("Плейтест веток")
+    egui::Window::new(t(lang, "playtest.title"))
         .id(egui::Id::new("playtest_window"))
         .open(&mut open)
         .default_size([640.0, 500.0])
@@ -35,19 +36,19 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
             let node = state.current_id.and_then(|id| project.node(id));
             match &node {
                 Some(n) => {
-                    ui.label(format!("Шаг {}", state.history.len() + 1));
+                    ui.label(format!("{}: {}", t(lang, "playtest.step"), state.history.len() + 1));
 
                     ui.horizontal(|ui| {
-                        if ui.add_enabled(!state.history.is_empty(), egui::Button::new("Назад")).clicked() {
+                        if ui.add_enabled(!state.history.is_empty(), egui::Button::new(t(lang, "playtest.back"))).clicked() {
                             if let Some(prev_id) = state.history.pop() {
                                 state.current_id = Some(prev_id);
                             }
                         }
-                        if ui.button("Сначала").clicked() {
+                        if ui.button(t(lang, "playtest.restart")).clicked() {
                             state.current_id = state.start_id;
                             state.history.clear();
                         }
-                        if ui.button("Открыть в редакторе").clicked() {
+                        if ui.button(t(lang, "playtest.open_editor")).clicked() {
                             jump_to = Some(n.id);
                         }
                     });
@@ -82,11 +83,11 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                     });
 
                     if n.outputs.iter().all(|o| o.target.is_none()) {
-                        ui.weak("Конец ветки");
+                        ui.weak(t(lang, "playtest.end"));
                     }
                 }
                 None => {
-                    ui.label("Узел не найден");
+                    ui.label(t(lang, "playtest.missing"));
                 }
             }
         });
