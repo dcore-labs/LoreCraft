@@ -3,6 +3,7 @@ mod canvas;
 mod canvas_draw;
 mod canvas_nav;
 mod export;
+mod focus;
 mod fonts;
 mod graph;
 mod i18n;

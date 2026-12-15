@@ -3,6 +3,7 @@ use eframe::egui;
 use std::collections::HashSet;
 /// Левая панель: иерархическое дерево узлов сверху вниз.
 /// Возвращает id узла, по которому кликнули (если был клик в этом кадре).
+#[allow(dead_code)]
 pub fn show(ui: &mut egui::Ui, project: &LoreCraftProject, active_id: Option<u64>, lang: crate::i18n::Lang) -> Option<u64> {
     let mut clicked: Option<u64> = None;
     egui::ScrollArea::vertical().show(ui, |ui| {
@@ -39,6 +40,7 @@ pub fn show(ui: &mut egui::Ui, project: &LoreCraftProject, active_id: Option<u64
     clicked
 }
 
+#[allow(dead_code)]
 fn visit(
     ui: &mut egui::Ui,
     project: &LoreCraftProject,

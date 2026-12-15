@@ -49,6 +49,7 @@ pub struct LoreCraftApp {
     pub pending_action: Option<PendingAction>,
     pub allow_close: bool,
     pub has_open_project: bool,
+    pub focus_mode: bool,
 }
 
 impl Default for LoreCraftApp {
@@ -74,6 +75,7 @@ impl Default for LoreCraftApp {
             pending_action: None,
             allow_close: false,
             has_open_project: false,
+            focus_mode: false,
         }
     }
 }
@@ -92,6 +94,7 @@ impl LoreCraftApp {
         self.status_msg = "Новый проект (не сохранён)".to_string();
         self.mark_saved_snapshot();
         self.has_open_project = true;
+        self.focus_mode = false;
     }
 
     pub fn open_project_dialog(&mut self) {
@@ -113,6 +116,7 @@ impl LoreCraftApp {
                 self.status_msg = "Проект открыт".to_string();
                 self.mark_saved_snapshot();
                 self.has_open_project = true;
+                self.focus_mode = false;
             }
             Err(err) => self.status_msg = err,
         }
@@ -222,6 +226,7 @@ impl LoreCraftApp {
 
     pub fn back_to_welcome(&mut self) {
         self.sprint.stop();
+        self.focus_mode = false;
         self.recent_files = storage::load_recent();
         self.screen = Screen::Welcome;
     }
@@ -235,6 +240,7 @@ impl LoreCraftApp {
         self.status_msg = "Проект закрыт".to_string();
         self.screen = Screen::Welcome;
         self.has_open_project = false;
+        self.focus_mode = false;
     }
 
     pub fn delete_active_node(&mut self) {
@@ -306,6 +312,7 @@ impl LoreCraftApp {
         self.project.node_mut(id)
     }
 
+    #[allow(dead_code)]
     pub fn select_and_center(&mut self, id: u64) {
         self.active_id = Some(id);
         self.canvas.pending_center_id = Some(id);

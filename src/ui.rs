@@ -5,7 +5,7 @@ use crate::graph::NodeKind;
 use crate::i18n::{load_prefs, save_prefs, Lang, tr};
 use crate::templates;
 use crate::theme;
-use crate::tree;
+
 use crate::welcome;
 use eframe::egui;
 use std::time::Duration;
@@ -67,6 +67,10 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 }
                 if ui.button(tr(app.lang, "Toggle Font", "Переключить шрифт")).clicked() {
                     app.cycle_font(ctx);
+                    ui.close_menu();
+                }
+                if ui.button(tr(app.lang, "Focus [F11]", "Фокус [F11]")).clicked() {
+                    app.focus_mode = !app.focus_mode;
                     ui.close_menu();
                 }
             });
@@ -173,12 +177,29 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
         });
     });
 
-    egui::SidePanel::right("properties_panel")
-        .default_width(250.0)
-        .width_range(220.0..=320.0)
-        .show(ctx, |ui| {
-            render_properties(app, ui);
-        });
+    // Tree panel: only show in Editor mode, not in focus_mode
+    if app.screen == Screen::Editor && !app.focus_mode {
+        egui::SidePanel::left("tree_panel")
+            .default_width(250.0)
+            .width_range(200.0..=300.0)
+            .show(ctx, |ui| {
+                ui.add_space(6.0);
+                if ui.button(tr(app.lang, "Add Node", "Добавить узел")).clicked() {
+                    // TODO: add node logic
+                }
+                crate::tree::show(ui, &app.project, app.active_id, app.lang);
+            });
+    }
+
+    // Properties panel: show except when in Editor + focus_mode
+    if !(app.screen == Screen::Editor && app.focus_mode) {
+        egui::SidePanel::right("properties_panel")
+            .default_width(250.0)
+            .width_range(220.0..=320.0)
+            .show(ctx, |ui| {
+                render_properties(app, ui);
+            });
+    }
 
     egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
         ui.horizontal(|ui| {
@@ -194,29 +215,44 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
         });
     });
 
-    if app.screen == Screen::Editor {
-        let mut tree_clicked: Option<u64> = None;
-        egui::SidePanel::left("tree_panel")
-            .default_width(220.0)
-            .show(ctx, |ui| {
-                ui.add_space(6.0);
-                ui.heading(&app.project.project_name);
-                if ui.button(tr(app.lang, "+ Node", "+ Узел")).clicked() {
-                    app.canvas.pending_add = true;
-                }
-                ui.separator();
-                tree_clicked = tree::show(ui, &app.project, app.active_id, app.lang);
-            });
-        if let Some(id) = tree_clicked {
-            app.select_and_center(id);
-        }
-    }
-
     egui::CentralPanel::default().show(ctx, |ui| {
+        if app.screen == Screen::Editor && app.focus_mode {
+            let (words, minutes) = app.word_count_and_read_time();
+            let lang = app.lang;
+            if let Some(node) = app.active_id.and_then(|id| app.project.node_mut(id)) {
+                let output = crate::focus::show(ui, node, lang, &mut app.sprint, words, minutes);
+                match output {
+                    crate::focus::FocusOutput { exit, toggle_sprint, insert_skeleton } => {
+                        if exit {
+                            app.focus_mode = false;
+                        }
+                        if toggle_sprint {
+                            if app.sprint.is_active() {
+                                app.sprint.stop();
+                            } else {
+                                app.sprint.start();
+                            }
+                        }
+                        if insert_skeleton {
+                            let lang = app.lang;
+                            if let Some(node) = app.active_node_mut() {
+                                let kind = node.kind.clone();
+                                templates::insert_skeleton_for(kind, &mut node.content, lang);
+                            }
+                        }
+                    }
+                }
+            } else {
+                app.focus_mode = false;
+            }
+        }
         match app.screen {
             Screen::Welcome => welcome::show(app, ui),
             Screen::Editor => {
                 let _ = block_sprint_keys(app, ctx);
+                if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+                    app.focus_mode = !app.focus_mode;
+                }
                 canvas::show(ui, &mut app.project, &mut app.canvas, &mut app.active_id, app.lang);
             }
         }
