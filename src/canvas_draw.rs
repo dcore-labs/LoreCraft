@@ -26,7 +26,7 @@ pub fn draw_grid(painter: &egui::Painter, rect: egui::Rect, pan: [f32; 2], zoom:
 }
 
 /// Плавная вертикальная кривая Безье сверху вниз + стрелка у входа.
-pub fn draw_curve(painter: &egui::Painter, from: egui::Pos2, to: egui::Pos2, color: egui::Color32) {
+pub fn draw_curve(painter: &egui::Painter, from: egui::Pos2, to: egui::Pos2, color: egui::Color32, thickness: f32) {
     let dy = ((to.y - from.y).abs() * 0.5).clamp(30.0, 160.0);
     let pts = [
         from,
@@ -38,12 +38,13 @@ pub fn draw_curve(painter: &egui::Painter, from: egui::Pos2, to: egui::Pos2, col
         pts,
         false,
         egui::Color32::TRANSPARENT,
-        egui::Stroke::new(2.0_f32, color),
+        egui::Stroke::new(thickness, color),
     );
     painter.add(shape);
     let tip = to;
-    let left = tip + egui::vec2(-5.0, -8.0);
-    let right = tip + egui::vec2(5.0, -8.0);
-    painter.line_segment([tip, left], egui::Stroke::new(2.0_f32, color));
-    painter.line_segment([tip, right], egui::Stroke::new(2.0_f32, color));
+    let arrow_scale = thickness / 2.0;
+    let left = tip + egui::vec2(-5.0 * arrow_scale, -8.0 * arrow_scale);
+    let right = tip + egui::vec2(5.0 * arrow_scale, -8.0 * arrow_scale);
+    painter.line_segment([tip, left], egui::Stroke::new(thickness, color));
+    painter.line_segment([tip, right], egui::Stroke::new(thickness, color));
 }

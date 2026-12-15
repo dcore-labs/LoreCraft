@@ -6,9 +6,9 @@
       "id": 1,
       "kind": "Scene",
       "title": "Scene 1",
-      "content": "Hello world!Hello world!\nHello world!\nHello world!\nHello world!\nHello world!\nHello world!\nHello world!Hello world!\nHello world!\nHello world!\nHello world!\nHello world!\nHello world!",
+      "content": "QWEqeqwweq\nqweqeqw\nqeq\nwe\nqwe\nqw\neqweqwe",
       "pos": [
-        0.0,
+        288.0,
         0.0
       ],
       "outputs": [
@@ -16,6 +16,11 @@
           "id": 3,
           "label": "Branch 1",
           "target": 2
+        },
+        {
+          "id": 11,
+          "label": "Branch 2",
+          "target": 10
         }
       ]
     },
@@ -23,10 +28,10 @@
       "id": 2,
       "kind": "Scene",
       "title": "Scene 2",
-      "content": "How we wording?",
+      "content": "",
       "pos": [
         0.0,
-        230.0
+        230.15343
       ],
       "outputs": [
         {
@@ -43,18 +48,24 @@
       "content": "",
       "pos": [
         0.0,
-        460.0
+        424.15344
       ],
-      "outputs": []
+      "outputs": [
+        {
+          "id": 7,
+          "label": "Branch 1",
+          "target": 6
+        }
+      ]
     },
     {
       "id": 6,
       "kind": "Scene",
-      "title": "Scene 4",
+      "title": "Scene 6",
       "content": "",
       "pos": [
-        288.0,
-        0.0
+        0.0,
+        618.15344
       ],
       "outputs": [
         {
@@ -65,41 +76,24 @@
       ]
     },
     {
-      "id": 7,
-      "kind": "Scene",
-      "title": "Scene 5",
-      "content": "",
-      "pos": [
-        576.0,
-        0.0
-      ],
-      "outputs": []
-    },
-    {
       "id": 8,
       "kind": "Scene",
       "title": "Scene 8",
       "content": "",
       "pos": [
-        288.0,
-        230.0
+        0.0,
+        812.15344
       ],
-      "outputs": [
-        {
-          "id": 11,
-          "label": "Branch 1",
-          "target": 10
-        }
-      ]
+      "outputs": []
     },
     {
       "id": 10,
-      "kind": "Quest",
+      "kind": "Scene",
       "title": "Scene 10",
-      "content": "",
+      "content": "QWEqweqweqwe",
       "pos": [
-        288.0,
-        460.0
+        432.0,
+        230.15343
       ],
       "outputs": [
         {
@@ -113,29 +107,170 @@
       "id": 12,
       "kind": "Scene",
       "title": "Scene 12",
-      "content": "",
+      "content": "qweqe",
       "pos": [
-        288.0,
-        690.0
+        432.0,
+        424.15344
       ],
-      "outputs": []
+      "outputs": [
+        {
+          "id": 15,
+          "label": "Branch 1",
+          "target": 14
+        },
+        {
+          "id": 31,
+          "label": "Branch 2",
+          "target": 30
+        }
+      ]
     },
     {
       "id": 14,
       "kind": "Scene",
-      "title": "Scene 9",
+      "title": "Scene 14",
       "content": "",
       "pos": [
-        864.0,
-        0.0
+        288.0,
+        618.15344
+      ],
+      "outputs": [
+        {
+          "id": 17,
+          "label": "Branch 1",
+          "target": 16
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "kind": "Scene",
+      "title": "Scene 16",
+      "content": "",
+      "pos": [
+        288.0,
+        812.15344
+      ],
+      "outputs": [
+        {
+          "id": 19,
+          "label": "Branch 1",
+          "target": 18
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "kind": "Scene",
+      "title": "Scene 18",
+      "content": "",
+      "pos": [
+        288.0,
+        1006.15344
+      ],
+      "outputs": [
+        {
+          "id": 21,
+          "label": "Branch 1",
+          "target": 20
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "kind": "Scene",
+      "title": "Scene 20",
+      "content": "",
+      "pos": [
+        288.0,
+        1200.1534
+      ],
+      "outputs": [
+        {
+          "id": 23,
+          "label": "Branch 1",
+          "target": 22
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "kind": "Scene",
+      "title": "Scene 22",
+      "content": "",
+      "pos": [
+        288.0,
+        1394.1534
+      ],
+      "outputs": [
+        {
+          "id": 25,
+          "label": "Branch 1",
+          "target": 24
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "kind": "Scene",
+      "title": "Scene 24",
+      "content": "",
+      "pos": [
+        288.0,
+        1588.1534
+      ],
+      "outputs": [
+        {
+          "id": 27,
+          "label": "Branch 1",
+          "target": 26
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "kind": "Scene",
+      "title": "Scene 26",
+      "content": "",
+      "pos": [
+        288.0,
+        1782.1534
+      ],
+      "outputs": [
+        {
+          "id": 29,
+          "label": "Branch 1",
+          "target": 28
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "kind": "Scene",
+      "title": "Scene 28",
+      "content": "",
+      "pos": [
+        288.0,
+        1976.1534
+      ],
+      "outputs": []
+    },
+    {
+      "id": 30,
+      "kind": "Scene",
+      "title": "Scene 30",
+      "content": "",
+      "pos": [
+        576.0,
+        618.15344
       ],
       "outputs": []
     }
   ],
-  "next_id": 15,
+  "next_id": 32,
   "pan": [
-    176.755,
-    208.68228
+    294.5865,
+    139.30466
   ],
-  "zoom": 0.5873032
+  "zoom": 0.6
 }

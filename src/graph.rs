@@ -132,6 +132,18 @@ impl LoreCraftProject {
         id
     }
 
+    pub fn next_node_title(&self, scene_word: &str) -> String {
+        let prefix = format!("{} ", scene_word);
+        let next = self
+            .nodes
+            .iter()
+            .filter_map(|node| node.title.strip_prefix(&prefix)?.parse::<u64>().ok())
+            .max()
+            .unwrap_or(0)
+            + 1;
+        format!("{} {}", scene_word, next)
+    }
+
     pub fn add_branch(
         &mut self,
         src: u64,

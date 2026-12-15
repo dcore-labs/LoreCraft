@@ -3,9 +3,6 @@ use crate::graph::LoreCraftProject;
 use crate::node_ui::NODE_W;
 use eframe::egui;
 
-const MIN_ZOOM: f32 = 0.4;
-const MAX_ZOOM: f32 = 1.8;
-
 pub fn center_on(
     project: &mut LoreCraftProject,
     state: &CanvasState,
@@ -15,16 +12,8 @@ pub fn center_on(
     let Some(node) = project.node(node_id) else {
         return;
     };
-    let (w, h) = state
-        .node_rects
-        .get(&node_id)
-        .map(|r| {
-            (
-                r.width() / project.zoom.max(0.01),
-                r.height() / project.zoom.max(0.01),
-            )
-        })
-        .unwrap_or((NODE_W, 240.0));
+    let w = NODE_W;
+    let h = state.node_heights.get(&node_id).copied().unwrap_or(240.0);
     let local_center = rect.center() - rect.min.to_vec2();
     project.pan = [
         local_center.x - (node.pos[0] + w * 0.5) * project.zoom,
@@ -33,23 +22,36 @@ pub fn center_on(
 }
 
 /// Колесо мыши вокруг курсора; точка мира под курсором остаётся на месте.
-pub fn handle_zoom(project: &mut LoreCraftProject, ctx: &egui::Context, rect: egui::Rect) {
+pub fn handle_zoom(project: &mut LoreCraftProject, state: &mut CanvasState, ctx: &egui::Context, rect: egui::Rect) {
     let Some(pointer) = ctx.input(|i| i.pointer.latest_pos()) else {
         return;
     };
     if !rect.contains(pointer) {
         return;
     }
-    let scroll = ctx.input(|i| i.smooth_scroll_delta.y);
+    let scroll = ctx.input(|i| {
+        let raw = i.raw_scroll_delta.y;
+        if raw != 0.0 { raw } else { i.smooth_scroll_delta.y }
+    });
     if scroll == 0.0 {
         return;
     }
-    let factor = (scroll * 0.002).exp();
-    let old_zoom = project.zoom;
-    let new_zoom = (old_zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
-    if (new_zoom - old_zoom).abs() < f32::EPSILON {
+    state.zoom_accum += scroll;
+    const STEPS: [f32; 11] = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0];
+    const THRESHOLD: f32 = 40.0;
+    if state.zoom_accum.abs() < THRESHOLD {
         return;
     }
+    let direction = state.zoom_accum.signum();
+    state.zoom_accum = 0.0;
+    let old_zoom = project.zoom;
+    let next = if direction > 0.0 {
+        STEPS.iter().copied().find(|step| *step > old_zoom + 0.001).unwrap_or(*STEPS.last().unwrap())
+    } else {
+        STEPS.iter().rev().copied().find(|step| *step < old_zoom - 0.001).unwrap_or(STEPS[0])
+    };
+    let new_zoom = next;
+    if (new_zoom - old_zoom).abs() < f32::EPSILON { return; }
     let local = pointer - rect.min.to_vec2();
     let world = [
         (local.x - project.pan[0]) / old_zoom,

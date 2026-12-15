@@ -13,9 +13,15 @@ pub struct CanvasState {
     pub port_pos: HashMap<(u64, u64), egui::Pos2>,
     /// Прямоугольники узлов прошлого кадра.
     pub node_rects: HashMap<u64, egui::Rect>,
+    /// Измеренные экранные высоты карточек в координатах мира.
+    pub node_heights: HashMap<u64, f32>,
     pub pending_add: bool,
     pub pending_center_active: bool,
     pub pending_center_id: Option<u64>,
+    /// Изменение содержимого или структуры, требующее перерасчёта раскладки.
+    layout_signature: Option<u64>,
+    /// Накопленная прокрутка до следующего шага масштаба.
+    pub zoom_accum: f32,
 }
 
 fn world_to_screen(origin: egui::Pos2, pan: [f32; 2], zoom: f32, pos: [f32; 2]) -> egui::Pos2 {
@@ -49,13 +55,9 @@ pub fn show(
         let local_center = rect.center() - rect.min.to_vec2();
         let wx = (local_center.x - project.pan[0]) / project.zoom - NODE_W * 0.5;
         let wy = (local_center.y - project.pan[1]) / project.zoom - 120.0;
-        let title = format!(
-            "{} {}",
-            crate::i18n::t(lang, "node.scene"),
-            project.nodes.len() + 1
-        );
+        let title = project.next_node_title(crate::i18n::t(lang, "node.scene"));
         let id = project.add_node(crate::graph::NodeKind::Scene, &title, [wx, wy]);
-        crate::layout::auto_layout(project);
+        crate::layout::auto_layout_with_heights(project, &state.node_heights);
         *active_id = Some(id);
         state.pending_center_id = Some(id);
     }
@@ -70,33 +72,43 @@ pub fn show(
         center_on(project, state, rect, id);
     }
 
-    handle_zoom(project, &ctx, rect);
+    handle_zoom(project, state, &ctx, rect);
     handle_pan(project, &ctx, rect, state);
+
+    // Учитываем высоты, измеренные на предыдущем кадре, и применяем раскладку
+    // до создания Area, чтобы новые позиции использовались сразу.
+    use std::hash::{Hash, Hasher};
+    let mut signature = std::collections::hash_map::DefaultHasher::new();
+    for node in &project.nodes {
+        node.id.hash(&mut signature);
+        node.title.hash(&mut signature);
+        node.content.hash(&mut signature);
+        for output in &node.outputs {
+            output.id.hash(&mut signature);
+            output.label.hash(&mut signature);
+            output.target.hash(&mut signature);
+        }
+    }
+    let signature = signature.finish();
+    let layout_changed = state.layout_signature != Some(signature);
+    state.layout_signature = Some(signature);
+    state.node_heights.retain(|id, _| project.nodes.iter().any(|node| node.id == *id));
+    if layout_changed {
+        crate::layout::auto_layout_with_heights(project, &state.node_heights);
+    }
 
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         state.pending_wire = None;
     }
 
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, theme::CANVAS_BG);
-    draw_grid(&painter, rect, project.pan, project.zoom);
-
-    // --- Связи прошлого кадра (позиции ручек ещё не известны до рендера узлов) ---
-    let mut connections: Vec<(egui::Pos2, egui::Pos2, egui::Color32)> = Vec::new();
-    for n in &project.nodes {
-        for p in &n.outputs {
-            let (Some(from), Some(to_id)) = (state.port_pos.get(&(n.id, p.id)), p.target) else {
-                continue;
-            };
-            if let Some(target_rect) = state.node_rects.get(&to_id) {
-                connections.push((*from, input_pos(target_rect), n.kind.clone().color()));
-            }
-        }
-    }
-    for (from, to, color) in connections {
-        draw_curve(&painter, from, to, color);
-    }
-
+    let background_painter = ctx
+        .layer_painter(egui::LayerId::new(
+            egui::Order::Background,
+            egui::Id::new("canvas_background"),
+        ))
+        .with_clip_rect(rect);
+    background_painter.rect_filled(rect, 0.0, theme::CANVAS_BG);
+    draw_grid(&background_painter, rect, project.pan, project.zoom);
     // --- Узлы ---
     let mut fresh_ports: HashMap<(u64, u64), egui::Pos2> = HashMap::new();
     let mut fresh_rects: HashMap<u64, egui::Rect> = HashMap::new();
@@ -106,7 +118,7 @@ pub fn show(
         let screen_pos = world_to_screen(origin, project.pan, zoom, project.nodes[idx].pos);
         let is_active = *active_id == Some(node_id);
         let area = egui::Area::new(egui::Id::new(("node", node_id)))
-            .fixed_pos(screen_pos)
+            .fixed_pos(screen_pos.round())
             .movable(false)
             .constrain(false)
             .order(egui::Order::Middle)
@@ -125,9 +137,6 @@ pub fn show(
                 );
             });
         fresh_rects.insert(node_id, area.response.rect);
-        for ((id, _), pos) in fresh_ports.iter_mut() {
-            if *id == node_id { pos.y = area.response.rect.bottom() - 9.0 * zoom; }
-        }
         if area.response.clicked() {
             *active_id = Some(node_id);
         }
@@ -135,6 +144,30 @@ pub fn show(
 
     state.port_pos = fresh_ports;
     state.node_rects = fresh_rects;
+    // Провода находятся в фоне: поверх сетки, под карточками узлов.
+    for node in &project.nodes {
+        for output in &node.outputs {
+            let (Some(from), Some(target_id)) =
+                (state.port_pos.get(&(node.id, output.id)), output.target)
+            else {
+                continue;
+            };
+            if let Some(target_rect) = state.node_rects.get(&target_id) {
+                draw_curve(
+                    &background_painter,
+                    *from,
+                    input_pos(target_rect),
+                    node.kind.clone().color(),
+                    2.0 * zoom,
+                );
+            }
+        }
+    }
+    for node in &project.nodes {
+        if let Some(rect) = state.node_rects.get(&node.id) {
+            state.node_heights.insert(node.id, rect.height() / zoom);
+        }
+    }
 
     // --- Завершение перетаскивания провода ---
     let released = ctx.input(|i| i.pointer.primary_released());
@@ -150,24 +183,24 @@ pub fn show(
                 }
                 if let Some(tid) = found {
                     project.connect(src_id, port_id, tid);
-                    crate::layout::auto_layout(project);
+                    crate::layout::auto_layout_with_heights(project, &state.node_heights);
                 }
             }
         }
     }
 
     // --- Маркеры входов и превью провода (поверх всего) ---
-    let fg = ctx
+    let ports_painter = ctx
         .layer_painter(egui::LayerId::new(
-            egui::Order::Foreground,
-            egui::Id::new("canvas_overlay"),
+            egui::Order::Middle,
+            egui::Id::new("canvas_ports"),
         ))
         .with_clip_rect(rect);
     for n in &project.nodes {
         if let Some(r) = state.node_rects.get(&n.id) {
             let c = input_pos(r);
-            fg.circle_filled(c, 6.0, egui::Color32::from_rgb(20, 22, 27));
-            fg.circle_stroke(c, 6.0, egui::Stroke::new(2.0_f32, n.kind.clone().color()));
+            ports_painter.circle_filled(c, 6.0 * zoom, egui::Color32::from_rgb(20, 22, 27));
+            ports_painter.circle_stroke(c, 6.0 * zoom, egui::Stroke::new(2.0 * zoom, n.kind.clone().color()));
         }
     }
     if let Some((src_id, port_id)) = state.pending_wire {
@@ -175,7 +208,7 @@ pub fn show(
             state.port_pos.get(&(src_id, port_id)).copied(),
             ctx.input(|i| i.pointer.latest_pos()),
         ) {
-            draw_curve(&fg, from, pointer, egui::Color32::WHITE);
+            draw_curve(&ports_painter, from, pointer, egui::Color32::WHITE, 2.0 * zoom);
         }
     }
 }

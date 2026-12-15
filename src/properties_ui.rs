@@ -13,6 +13,7 @@ pub fn render_preferences(app: &mut LoreCraftApp, ctx: &egui::Context) {
     let mut open = app.show_preferences;
     egui::Window::new(t(app.lang, "prefs.title"))
         .id(egui::Id::new("preferences_window"))
+        .order(egui::Order::Foreground)
         .collapsible(false)
         .resizable(false)
         .fixed_size(egui::vec2(300.0, 200.0))
@@ -56,6 +57,7 @@ pub fn render_preferences(app: &mut LoreCraftApp, ctx: &egui::Context) {
 pub fn render_pending_action(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if let Some(action) = app.pending_action.clone() {
         egui::Window::new("Unsaved Changes")
+            .order(egui::Order::Foreground)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
@@ -87,6 +89,7 @@ pub fn render_autosave_recovery(app: &mut LoreCraftApp, ctx: &egui::Context) {
     }
     egui::Window::new(t(app.lang, "autosave.title"))
         .id(egui::Id::new("autosave_recovery"))
+        .order(egui::Order::Foreground)
         .collapsible(false)
         .resizable(false)
         .show(ctx, |ui| {

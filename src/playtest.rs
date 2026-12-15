@@ -34,6 +34,7 @@ pub fn show(
 
     egui::Window::new(t(lang, "playtest.title"))
         .id(egui::Id::new("playtest_window"))
+        .order(egui::Order::Foreground)
         .open(&mut open)
         .default_size([640.0, 500.0])
         .collapsible(false)
