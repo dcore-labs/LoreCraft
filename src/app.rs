@@ -94,7 +94,12 @@ impl LoreCraftApp {
         self.canvas = CanvasState::default();
         self.activate_first_node();
         self.project.nodes.get_mut(0).map(|n| {
-            n.title = if self.lang == crate::i18n::Lang::En { "Scene 1" } else { "Сцена 1" }.to_string();
+            n.title = if self.lang == crate::i18n::Lang::En {
+                "Scene 1"
+            } else {
+                "Сцена 1"
+            }
+            .to_string();
         });
         self.screen = Screen::Editor;
         self.status_msg = crate::i18n::t(self.lang, "status.new_unsaved").to_string();
@@ -156,7 +161,8 @@ impl LoreCraftApp {
                     .file_name()
                     .and_then(|s| s.to_str())
                     .unwrap_or("проект.lorecraft");
-                self.status_msg = format!("{}: {}", crate::i18n::t(self.lang, "status.saved"), name);
+                self.status_msg =
+                    format!("{}: {}", crate::i18n::t(self.lang, "status.saved"), name);
                 self.mark_saved_snapshot();
                 true
             }
@@ -254,7 +260,9 @@ impl LoreCraftApp {
     }
 
     pub fn delete_active_node(&mut self) {
-        let Some(id) = self.active_id else { return; };
+        let Some(id) = self.active_id else {
+            return;
+        };
         if self.project.nodes.len() <= 1 {
             return;
         }
@@ -273,8 +281,17 @@ impl LoreCraftApp {
         let mut project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "tab.untitled"));
         if let Some(n) = project.nodes.get_mut(0) {
             match preset {
-                Preset::Scene => n.title = if self.lang == crate::i18n::Lang::En { "Scene 1" } else { "Сцена 1" }.to_string(),
-                Preset::QuestBranch => n.title = crate::i18n::t(self.lang, "node.scene").to_string(),
+                Preset::Scene => {
+                    n.title = if self.lang == crate::i18n::Lang::En {
+                        "Scene 1"
+                    } else {
+                        "Сцена 1"
+                    }
+                    .to_string()
+                }
+                Preset::QuestBranch => {
+                    n.title = crate::i18n::t(self.lang, "node.scene").to_string()
+                }
                 Preset::Dialogue => {
                     n.kind = NodeKind::Dialogue;
                     n.title = crate::i18n::t(self.lang, "node.dialogue").to_string();
@@ -287,7 +304,16 @@ impl LoreCraftApp {
         }
         if matches!(preset, Preset::QuestBranch | Preset::Dialogue) {
             let src = project.nodes[0].id;
-            if let Some(new_id) = project.add_branch(src, 300.0, if self.lang == crate::i18n::Lang::En { "Branch" } else { "Ветка" }, crate::i18n::t(self.lang, "node.scene")) {
+            if let Some(new_id) = project.add_branch(
+                src,
+                300.0,
+                if self.lang == crate::i18n::Lang::En {
+                    "Branch"
+                } else {
+                    "Ветка"
+                },
+                crate::i18n::t(self.lang, "node.scene"),
+            ) {
                 if let Some(n) = project.node_mut(new_id) {
                     match preset {
                         Preset::QuestBranch => {

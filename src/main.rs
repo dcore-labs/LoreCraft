@@ -1,5 +1,4 @@
 mod app;
-mod playtest;
 mod canvas;
 mod canvas_draw;
 mod canvas_nav;
@@ -9,6 +8,8 @@ mod fonts;
 mod graph;
 mod i18n;
 mod node_ui;
+mod playtest;
+mod properties_ui;
 mod storage;
 mod templates;
 mod theme;
@@ -41,10 +42,10 @@ fn main() -> eframe::Result<()> {
             let prefs = i18n::load_prefs();
             theme::configure_dark_theme(&cc.egui_ctx);
             fonts::apply_font(&cc.egui_ctx, prefs.font);
-            
+
             // Инициализация карт локалей
             i18n::_init_maps();
-            
+
             Ok(Box::new(LoreCraftApp::default()))
         }),
     )

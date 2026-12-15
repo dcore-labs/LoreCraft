@@ -1,8 +1,10 @@
+use rfd::FileDialog;
 use std::collections::HashSet;
 use std::fs::write;
-use rfd::FileDialog;
 
-pub fn export_project_dialog(project: &crate::graph::LoreCraftProject) -> Option<Result<String, String>> {
+pub fn export_project_dialog(
+    project: &crate::graph::LoreCraftProject,
+) -> Option<Result<String, String>> {
     let file_dialog = FileDialog::new()
         .set_title("Сохранить проект")
         .add_filter("Markdown", &["md"])
@@ -26,18 +28,26 @@ pub fn export_project_dialog(project: &crate::graph::LoreCraftProject) -> Option
     }
 }
 
-fn generate_export_text(project: &crate::graph::LoreCraftProject, extension: &str) -> Option<String> {
+fn generate_export_text(
+    project: &crate::graph::LoreCraftProject,
+    extension: &str,
+) -> Option<String> {
     let mut visited = HashSet::new();
     let mut order = Vec::new();
 
     // Найти корневые узлы (без входящих связей)
-    let roots: Vec<u64> = project.nodes.iter()
+    let roots: Vec<u64> = project
+        .nodes
+        .iter()
         .filter(|node| {
             !project.nodes.iter().any(|other| {
                 if other.id == node.id {
                     return false;
                 }
-                other.outputs.iter().any(|port| port.target == Some(node.id))
+                other
+                    .outputs
+                    .iter()
+                    .any(|port| port.target == Some(node.id))
             })
         })
         .map(|n| n.id)
@@ -93,7 +103,8 @@ fn generate_export_text(project: &crate::graph::LoreCraftProject, extension: &st
                     }
                     lines.push("### Выходы:".to_string());
                     for port in &node.outputs {
-                        let target_desc = port.target
+                        let target_desc = port
+                            .target
                             .and_then(|tid| project.node(tid))
                             .map(|n| n.title.clone())
                             .unwrap_or_else(|| "неизвестно".to_string());
@@ -106,7 +117,11 @@ fn generate_export_text(project: &crate::graph::LoreCraftProject, extension: &st
         "fountain" => {
             for &node_id in &order {
                 if let Some(node) = project.node(node_id) {
-                    lines.push(format!(":: {} [{}] ::", node.kind.clone().label(crate::i18n::Lang::En), node.title));
+                    lines.push(format!(
+                        ":: {} [{}] ::",
+                        node.kind.clone().label(crate::i18n::Lang::En),
+                        node.title
+                    ));
                     if !node.content.is_empty() {
                         lines.push(format!(":: {} ::", node.content));
                     }
@@ -115,7 +130,8 @@ fn generate_export_text(project: &crate::graph::LoreCraftProject, extension: &st
 
                     lines.push(":: scene ::".to_string());
                     for port in &node.outputs {
-                        let target_desc = port.target
+                        let target_desc = port
+                            .target
                             .and_then(|tid| project.node(tid))
                             .map(|n| n.title.clone())
                             .unwrap_or_else(|| "неизвестно".to_string());
@@ -136,7 +152,8 @@ fn generate_export_text(project: &crate::graph::LoreCraftProject, extension: &st
                     lines.push("---".to_string());
                     lines.push("Выходы:".to_string());
                     for port in &node.outputs {
-                        let target_desc = port.target
+                        let target_desc = port
+                            .target
                             .and_then(|tid| project.node(tid))
                             .map(|n| n.title.clone())
                             .unwrap_or_else(|| "неизвестно".to_string());

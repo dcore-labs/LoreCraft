@@ -32,7 +32,10 @@ pub fn show(
         ui.allocate_ui(egui::vec2(width, available_height), |ui| {
             // Шапка
             egui::Grid::new("focus_header").show(ui, |ui| {
-                ui.label(egui::RichText::new(node.kind.clone().label(lang)).color(node.kind.clone().color()));
+                ui.label(
+                    egui::RichText::new(node.kind.clone().label(lang))
+                        .color(node.kind.clone().color()),
+                );
                 ui.label(egui::RichText::new(&node.title).strong());
                 ui.label(egui::RichText::new(t(lang, "props.skeleton")).strong());
                 ui.add_enabled_ui(!sprint.is_active(), |ui| {
@@ -48,7 +51,10 @@ pub fn show(
                 });
                 ui.add_enabled_ui(sprint.is_active(), |ui| {
                     let (m, s) = sprint.remaining_mm_ss();
-                    if ui.button(format!("{} ({:02}:{:02})", t(lang, "focus.stop"), m, s)).clicked() {
+                    if ui
+                        .button(format!("{} ({:02}:{:02})", t(lang, "focus.stop"), m, s))
+                        .clicked()
+                    {
                         out.toggle_sprint = true;
                     }
                 });
@@ -65,7 +71,14 @@ pub fn show(
             let sprint_status = if sprint.is_active() {
                 egui::RichText::new(t(lang, "props.sprint_lock")).color(theme::ACCENT)
             } else {
-                egui::RichText::new(format!("{}: {}  |  {}: ~{} {}", t(lang, "props.read"), minutes, t(lang, "props.words"), words, t(lang, "props.min")))
+                egui::RichText::new(format!(
+                    "{}: {}  |  {}: ~{} {}",
+                    t(lang, "props.read"),
+                    minutes,
+                    t(lang, "props.words"),
+                    words,
+                    t(lang, "props.min")
+                ))
             };
             ui.label(sprint_status);
 

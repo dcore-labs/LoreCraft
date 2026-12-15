@@ -19,7 +19,12 @@ impl PlaytestState {
     }
 }
 
-pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut PlaytestState, lang: Lang) -> Option<u64> {
+pub fn show(
+    ctx: &egui::Context,
+    project: &LoreCraftProject,
+    state: &mut PlaytestState,
+    lang: Lang,
+) -> Option<u64> {
     if !state.open {
         return None;
     }
@@ -36,10 +41,20 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
             let node = state.current_id.and_then(|id| project.node(id));
             match &node {
                 Some(n) => {
-                    ui.label(format!("{}: {}", t(lang, "playtest.step"), state.history.len() + 1));
+                    ui.label(format!(
+                        "{}: {}",
+                        t(lang, "playtest.step"),
+                        state.history.len() + 1
+                    ));
 
                     ui.horizontal(|ui| {
-                        if ui.add_enabled(!state.history.is_empty(), egui::Button::new(t(lang, "playtest.back"))).clicked() {
+                        if ui
+                            .add_enabled(
+                                !state.history.is_empty(),
+                                egui::Button::new(t(lang, "playtest.back")),
+                            )
+                            .clicked()
+                        {
                             if let Some(prev_id) = state.history.pop() {
                                 state.current_id = Some(prev_id);
                             }
@@ -55,11 +70,13 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
 
                     ui.separator();
 
-                    egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
-                        ui.colored_label(n.kind.clone().color(), "●");
-                        ui.heading(&n.title);
-                        ui.add(egui::Label::new(&n.content).wrap());
-                    });
+                    egui::ScrollArea::vertical()
+                        .max_height(280.0)
+                        .show(ui, |ui| {
+                            ui.colored_label(n.kind.clone().color(), "●");
+                            ui.heading(&n.title);
+                            ui.add(egui::Label::new(&n.content).wrap());
+                        });
 
                     ui.separator();
 
@@ -67,7 +84,8 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                         for output in &n.outputs {
                             if let Some(tid) = output.target {
                                 let target = project.node(tid);
-                                let target_title = target.as_ref().map(|n| n.title.as_str()).unwrap_or("...");
+                                let target_title =
+                                    target.as_ref().map(|n| n.title.as_str()).unwrap_or("...");
                                 let label = if output.label.trim().is_empty() {
                                     target_title.to_string()
                                 } else {

@@ -55,10 +55,7 @@ pub fn handle_zoom(project: &mut LoreCraftProject, ctx: &egui::Context, rect: eg
         (local.x - project.pan[0]) / old_zoom,
         (local.y - project.pan[1]) / old_zoom,
     ];
-    project.pan = [
-        local.x - world[0] * new_zoom,
-        local.y - world[1] * new_zoom,
-    ];
+    project.pan = [local.x - world[0] * new_zoom, local.y - world[1] * new_zoom];
     project.zoom = new_zoom;
 }
 
@@ -93,8 +90,7 @@ pub fn handle_pan(
         .map(|p| state.node_rects.values().any(|r| r.contains(p)))
         .unwrap_or(false);
     let pan_by_space = space_down && primary && !wants_input && !over_node;
-    let pan_by_button =
-        (middle || right) && pointer_pos.map(|p| rect.contains(p)).unwrap_or(false);
+    let pan_by_button = (middle || right) && pointer_pos.map(|p| rect.contains(p)).unwrap_or(false);
     if pan_by_space || pan_by_button {
         project.pan[0] += delta.x;
         project.pan[1] += delta.y;

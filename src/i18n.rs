@@ -1,19 +1,13 @@
 use serde::{Deserialize, Serialize};
-use std::sync::OnceLock;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 #[allow(dead_code)]
-
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Lang {
     #[default]
     En,
     Ru,
-}
-
-#[allow(dead_code)]
-pub fn tr(lang: Lang, en: &'static str, ru: &'static str) -> &'static str {
-    if lang == Lang::Ru { ru } else { en }
 }
 
 // Загрузчики JSON-локалей
@@ -22,8 +16,10 @@ static RU_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
 
 // Инициализация карт локалей
 pub fn _init_maps() {
-    let en_map = serde_json::from_str(include_str!("../assets/locales/en.json")).unwrap_or_default();
-    let ru_map = serde_json::from_str(include_str!("../assets/locales/ru.json")).unwrap_or_default();
+    let en_map =
+        serde_json::from_str(include_str!("../assets/locales/en.json")).unwrap_or_default();
+    let ru_map =
+        serde_json::from_str(include_str!("../assets/locales/ru.json")).unwrap_or_default();
     EN_MAP.set(en_map).ok();
     RU_MAP.set(ru_map).ok();
 }
@@ -43,25 +39,12 @@ impl Default for Prefs {
     }
 }
 
-// Загрузчики JSON-локалей (используются внутри _init_maps)
-const EN_JSON: &str = include_str!("../assets/locales/en.json");
-const RU_JSON: &str = include_str!("../assets/locales/ru.json");
-
-// Функции инициализации (теперь вызывается _init_maps, но функции оставлены для возможного использования)
-fn init_en_map() -> HashMap<String, String> {
-    serde_json::from_str(EN_JSON).unwrap_or_default()
-}
-
-fn init_ru_map() -> HashMap<String, String> {
-    serde_json::from_str(RU_JSON).unwrap_or_default()
-}
-
 pub fn t(lang: Lang, key: &'static str) -> &'static str {
     let map = match lang {
         Lang::En => EN_MAP.get(),
         Lang::Ru => RU_MAP.get(),
     };
-    
+
     let value = map.and_then(|m| m.get(key).map(|s| s.as_str()));
     value.unwrap_or(key)
 }
@@ -83,5 +66,29 @@ pub fn save_prefs(prefs: &Prefs) {
     let path = "lorecraft_prefs.json";
     if let Ok(json) = serde_json::to_string_pretty(prefs) {
         std::fs::write(path, json).ok();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    #[test]
+    fn locale_files_have_matching_keys_and_valid_json() {
+        let en: serde_json::Value = serde_json::from_str(include_str!("../assets/locales/en.json"))
+            .expect("en.json must be valid JSON");
+        let ru: serde_json::Value = serde_json::from_str(include_str!("../assets/locales/ru.json"))
+            .expect("ru.json must be valid JSON");
+        let en_keys: HashSet<_> = en
+            .as_object()
+            .expect("en.json must be an object")
+            .keys()
+            .collect();
+        let ru_keys: HashSet<_> = ru
+            .as_object()
+            .expect("ru.json must be an object")
+            .keys()
+            .collect();
+        assert_eq!(en_keys, ru_keys, "locale files must contain identical keys");
     }
 }

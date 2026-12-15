@@ -1,8 +1,8 @@
 use crate::canvas_draw::{draw_curve, draw_grid, input_pos};
 use crate::canvas_nav::{center_on, handle_pan, handle_zoom};
 use crate::graph::LoreCraftProject;
-use crate::theme;
 use crate::node_ui::{show_node_content, NodeAction, PendingWire, NODE_W};
+use crate::theme;
 use eframe::egui;
 use std::collections::HashMap;
 
@@ -49,9 +49,11 @@ pub fn show(
         let local_center = rect.center() - rect.min.to_vec2();
         let wx = (local_center.x - project.pan[0]) / project.zoom - NODE_W * 0.5;
         let wy = (local_center.y - project.pan[1]) / project.zoom - 120.0;
-        let num = project.nodes.len() + 1;
-        let id =
-            project.add_node(crate::graph::NodeKind::Scene, &format!("{}", crate::i18n::t(lang, "node.scene")), [wx, wy]);
+        let id = project.add_node(
+            crate::graph::NodeKind::Scene,
+            &format!("{}", crate::i18n::t(lang, "node.scene")),
+            [wx, wy],
+        );
         *active_id = Some(id);
     }
     if state.pending_center_active {
@@ -135,7 +137,16 @@ pub fn show(
                     .get(&src)
                     .map(|r| r.height() / zoom + 50.0)
                     .unwrap_or(300.0);
-                if let Some(new_id) = project.add_branch(src, below, if lang == crate::i18n::Lang::En { "Branch" } else { "Ветка" }, crate::i18n::t(lang, "node.scene")) {
+                if let Some(new_id) = project.add_branch(
+                    src,
+                    below,
+                    if lang == crate::i18n::Lang::En {
+                        "Branch"
+                    } else {
+                        "Ветка"
+                    },
+                    crate::i18n::t(lang, "node.scene"),
+                ) {
                     *active_id = Some(new_id);
                 }
             }
@@ -168,10 +179,12 @@ pub fn show(
     }
 
     // --- Маркеры входов и превью провода (поверх всего) ---
-    let fg = ctx.layer_painter(egui::LayerId::new(
-        egui::Order::Foreground,
-        egui::Id::new("canvas_overlay"),
-    )).with_clip_rect(rect);
+    let fg = ctx
+        .layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("canvas_overlay"),
+        ))
+        .with_clip_rect(rect);
     for n in &project.nodes {
         if let Some(r) = state.node_rects.get(&n.id) {
             let c = input_pos(r);

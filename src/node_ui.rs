@@ -1,5 +1,5 @@
 use crate::graph::{GraphNode, NodeKind};
-use crate::i18n::tr;
+use crate::i18n::t;
 use eframe::egui;
 use std::collections::HashMap;
 
@@ -83,7 +83,11 @@ pub fn show_node_content(
                             .width(72.0 * zoom)
                             .show_ui(ui, |ui| {
                                 for kind in NodeKind::ALL {
-                                    ui.selectable_value(&mut node.kind, kind.clone(), kind.label(lang));
+                                    ui.selectable_value(
+                                        &mut node.kind,
+                                        kind.clone(),
+                                        kind.label(lang),
+                                    );
                                 }
                             });
                         if combo.response.clicked() {
@@ -110,7 +114,7 @@ pub fn show_node_content(
                     let content = ui.add(
                         egui::TextEdit::multiline(&mut node.content)
                             .font(egui::FontId::monospace(13.0 * zoom))
-                            .hint_text(tr(lang, "Scene text, quest or dialogue...", "Текст сцены, квеста или диалога..."))
+                            .hint_text(t(lang, "node.content_hint"))
                             .desired_width(width - 2.0 * pad(zoom))
                             .desired_rows(5)
                             .frame(false),
@@ -127,13 +131,11 @@ pub fn show_node_content(
                     let mut remove_idx: Option<usize> = None;
                     for (i, port) in node.outputs.iter_mut().enumerate() {
                         ui.horizontal(|ui| {
-                            let handle = ui.add(
-                                egui::Button::new("")
-                                    .small()
-                                    .sense(egui::Sense::drag()),
-                            );
+                            let handle =
+                                ui.add(egui::Button::new("").small().sense(egui::Sense::drag()));
                             port_pos.insert((node.id, port.id), handle.rect.center());
-                            ui.painter().circle_filled(handle.rect.center(), 4.0 * zoom, color);
+                            ui.painter()
+                                .circle_filled(handle.rect.center(), 4.0 * zoom, color);
                             ui.painter().circle_stroke(
                                 handle.rect.center(),
                                 4.0 * zoom,
@@ -172,13 +174,13 @@ pub fn show_node_content(
                     }
                     ui.horizontal(|ui| {
                         if ui
-                            .button(egui::RichText::new(tr(lang, "+ Branch", "+ Ветку")).strong())
+                            .button(egui::RichText::new(t(lang, "node.add_branch")).strong())
                             .clicked()
                         {
                             *active_id = Some(node_id);
                             actions.push(NodeAction::Branch(node.id));
                         }
-                        if ui.small_button(tr(lang, "+ Port", "+ Порт")).clicked() {
+                        if ui.small_button(t(lang, "node.add_port")).clicked() {
                             *active_id = Some(node_id);
                             actions.push(NodeAction::AddOutput(node.id));
                         }

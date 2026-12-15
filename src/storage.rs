@@ -18,8 +18,8 @@ pub fn pick_open_project_path() -> Option<PathBuf> {
 }
 
 pub fn save_project(path: &Path, project: &LoreCraftProject) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(project)
-        .map_err(|e| format!("Ошибка сериализации: {}", e))?;
+    let json =
+        serde_json::to_string_pretty(project).map_err(|e| format!("Ошибка сериализации: {}", e))?;
     fs::write(path, json).map_err(|e| format!("Ошибка записи: {}", e))
 }
 

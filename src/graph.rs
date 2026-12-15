@@ -132,11 +132,23 @@ impl LoreCraftProject {
         id
     }
 
-    pub fn add_branch(&mut self, src: u64, below: f32, branch_word: &str, scene_word: &str) -> Option<u64> {
+    pub fn add_branch(
+        &mut self,
+        src: u64,
+        below: f32,
+        branch_word: &str,
+        scene_word: &str,
+    ) -> Option<u64> {
         self.add_branch_with_labels(src, below, branch_word, scene_word)
     }
 
-    pub fn add_branch_with_labels(&mut self, src: u64, below: f32, branch_word: &str, scene_word: &str) -> Option<u64> {
+    pub fn add_branch_with_labels(
+        &mut self,
+        src: u64,
+        below: f32,
+        branch_word: &str,
+        scene_word: &str,
+    ) -> Option<u64> {
         let pos = self.nodes.iter().find(|n| n.id == src)?.pos;
         let new_id = self.alloc_id();
         let port_id = self.alloc_id();
@@ -189,7 +201,8 @@ impl LoreCraftProject {
         let ids: Vec<u64> = self.nodes.iter().map(|n| n.id).collect();
         // Remove outputs targeting non-existent nodes
         for node in &mut self.nodes {
-            node.outputs.retain(|p| p.target.map_or(false, |t| ids.contains(&t)));
+            node.outputs
+                .retain(|p| p.target.map_or(false, |t| ids.contains(&t)));
         }
         // Ensure next_id is greater than all node ids
         if self.nodes.is_empty() {
