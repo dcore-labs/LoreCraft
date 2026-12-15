@@ -76,21 +76,31 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     // Tree panel: only show in Editor mode, not in focus_mode
     if app.screen == Screen::Editor && !app.focus_mode {
         egui::SidePanel::left("tree_panel")
-            .default_width(250.0)
-            .width_range(200.0..=300.0)
+            .default_width(220.0)
+            .width_range(180.0..=300.0)
             .show(ctx, |ui| {
                 ui.add_space(6.0);
                 ui.heading(t(app.lang, "tree.title"));
                 ui.separator();
-                ui.label(
-                    egui::RichText::new(&app.project.project_name)
-                        .small()
-                        .weak(),
+                ui.add_sized(
+                    [ui.available_width(), 18.0],
+                    egui::Label::new(
+                        egui::RichText::new(&app.project.project_name)
+                            .small()
+                            .weak(),
+                    )
+                    .truncate(),
                 );
                 if ui.button(crate::i18n::t(app.lang, "tree.add")).clicked() {
                     app.canvas.pending_add = true;
                 }
-                if let Some(action) = crate::tree::show(ui, &app.project, app.active_id, app.lang) {
+                if let Some(action) = crate::tree::show(
+                    ui,
+                    &app.project,
+                    app.active_id,
+                    app.lang,
+                    &mut app.collapsed_nodes,
+                ) {
                     match action {
                         crate::tree::TreeAction::Select(id)
                         | crate::tree::TreeAction::Center(id) => app.select_and_center(id),
@@ -109,6 +119,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                                 branch_word,
                                 scene_word,
                             ) {
+                                crate::layout::auto_layout(&mut app.project);
                                 app.select_and_center(new_id);
                             }
                         }
@@ -116,6 +127,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                             app.active_id = Some(id);
                             app.delete_active_node();
                         }
+                        crate::tree::TreeAction::ToggleCollapse => {}
                     }
                 }
             });

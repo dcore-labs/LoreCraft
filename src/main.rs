@@ -11,6 +11,7 @@ mod fonts;
 mod graph;
 mod history;
 mod i18n;
+mod layout;
 mod menu_ui;
 mod node_ui;
 mod playtest;

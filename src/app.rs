@@ -6,6 +6,7 @@ use crate::i18n::{load_prefs, Lang};
 use crate::storage;
 use crate::timer::SprintTimer;
 use eframe::egui;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -39,6 +40,7 @@ pub struct LoreCraftApp {
     pub project_path: Option<PathBuf>,
     pub recent_files: Vec<PathBuf>,
     pub active_id: Option<u64>,
+    pub collapsed_nodes: HashSet<u64>,
     pub canvas: CanvasState,
     pub sprint: SprintTimer,
     pub status_msg: String,
@@ -71,6 +73,7 @@ impl Default for LoreCraftApp {
             project_path: None,
             recent_files: storage::load_recent(),
             active_id,
+            collapsed_nodes: HashSet::new(),
             canvas: CanvasState::default(),
             sprint: SprintTimer::default(),
             status_msg: crate::i18n::t(lang, "status.ready").to_string(),
@@ -95,6 +98,7 @@ impl Default for LoreCraftApp {
 impl LoreCraftApp {
     pub(crate) fn activate_first_node(&mut self) {
         self.active_id = self.project.nodes.first().map(|n| n.id);
+        crate::layout::auto_layout(&mut self.project);
     }
 
     pub fn delete_active_node(&mut self) {
@@ -112,6 +116,7 @@ impl LoreCraftApp {
                 }
             }
         }
+        crate::layout::auto_layout(&mut self.project);
         self.active_id = self.project.nodes.first().map(|n| n.id);
     }
 

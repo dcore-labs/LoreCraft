@@ -136,6 +136,7 @@ impl LoreCraftApp {
             }
         }
         self.project = project;
+        crate::layout::auto_layout(&mut self.project);
         self.project_path = None;
         self.canvas = CanvasState::default();
         self.activate_first_node();

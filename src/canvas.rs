@@ -1,7 +1,7 @@
 use crate::canvas_draw::{draw_curve, draw_grid, input_pos};
 use crate::canvas_nav::{center_on, handle_pan, handle_zoom};
 use crate::graph::LoreCraftProject;
-use crate::node_ui::{show_node_content, NodeAction, PendingWire, NODE_W};
+use crate::node_ui::{show_node_content, PendingWire, NODE_W};
 use crate::theme;
 use eframe::egui;
 use std::collections::HashMap;
@@ -55,6 +55,7 @@ pub fn show(
             project.nodes.len() + 1
         );
         let id = project.add_node(crate::graph::NodeKind::Scene, &title, [wx, wy]);
+        crate::layout::auto_layout(project);
         *active_id = Some(id);
         state.pending_center_id = Some(id);
     }
@@ -99,7 +100,6 @@ pub fn show(
     // --- Узлы ---
     let mut fresh_ports: HashMap<(u64, u64), egui::Pos2> = HashMap::new();
     let mut fresh_rects: HashMap<u64, egui::Rect> = HashMap::new();
-    let mut actions: Vec<NodeAction> = Vec::new();
     let zoom = project.zoom;
     for idx in 0..project.nodes.len() {
         let node_id = project.nodes[idx].id;
@@ -113,7 +113,7 @@ pub fn show(
             .show(ui.ctx(), |ui| {
                 ui.set_clip_rect(rect);
                 let node = &mut project.nodes[idx];
-                let acts = show_node_content(
+                show_node_content(
                     ui,
                     node,
                     zoom,
@@ -123,38 +123,13 @@ pub fn show(
                     &mut fresh_ports,
                     lang,
                 );
-                actions.extend(acts);
             });
         fresh_rects.insert(node_id, area.response.rect);
-        if area.response.clicked() || area.response.dragged() {
-            *active_id = Some(node_id);
+        for ((id, _), pos) in fresh_ports.iter_mut() {
+            if *id == node_id { pos.y = area.response.rect.bottom() - 9.0 * zoom; }
         }
-    }
-
-    // --- Применить действия узлов ---
-    for action in actions {
-        match action {
-            NodeAction::Branch(src) => {
-                let below = fresh_rects
-                    .get(&src)
-                    .map(|r| r.height() / zoom + 50.0)
-                    .unwrap_or(300.0);
-                if let Some(new_id) = project.add_branch(
-                    src,
-                    below,
-                    if lang == crate::i18n::Lang::En {
-                        "Branch"
-                    } else {
-                        "Ветка"
-                    },
-                    crate::i18n::t(lang, "node.scene"),
-                ) {
-                    *active_id = Some(new_id);
-                }
-            }
-            NodeAction::AddOutput(src) => {
-                project.add_output(src);
-            }
+        if area.response.clicked() {
+            *active_id = Some(node_id);
         }
     }
 
@@ -175,6 +150,7 @@ pub fn show(
                 }
                 if let Some(tid) = found {
                     project.connect(src_id, port_id, tid);
+                    crate::layout::auto_layout(project);
                 }
             }
         }

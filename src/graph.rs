@@ -177,6 +177,7 @@ impl LoreCraftProject {
         Some(new_id)
     }
 
+    #[allow(dead_code)]
     pub fn add_output(&mut self, src: u64) {
         let id = self.alloc_id();
         if let Some(node) = self.nodes.iter_mut().find(|n| n.id == src) {

@@ -56,6 +56,7 @@
   "props.read": "Read",
   "props.min": "min",
   "props.playtest": "Playtest",
+  "props.add_branch": "+ Branch",
   "props.skeleton": "Skeleton",
   "props.sprint_start": "Start Sprint 5 min",
   "props.sprint_stop": "Stop Sprint",

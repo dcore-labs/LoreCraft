@@ -86,10 +86,7 @@ pub fn handle_pan(
     if delta == egui::Vec2::ZERO {
         return;
     }
-    let over_node = pointer_pos
-        .map(|p| state.node_rects.values().any(|r| r.contains(p)))
-        .unwrap_or(false);
-    let pan_by_space = space_down && primary && !wants_input && !over_node;
+    let pan_by_space = space_down && primary && !wants_input;
     let pan_by_button = (middle || right) && pointer_pos.map(|p| rect.contains(p)).unwrap_or(false);
     if pan_by_space || pan_by_button {
         project.pan[0] += delta.x;

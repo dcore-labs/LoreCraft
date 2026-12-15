@@ -1,51 +1,141 @@
 {
   "version": 1,
-  "project_name": "2",
+  "project_name": "Untitled",
   "nodes": [
     {
       "id": 1,
       "kind": "Scene",
-      "title": "Сцена 1",
-      "content": "",
+      "title": "Scene 1",
+      "content": "Hello world!Hello world!\nHello world!\nHello world!\nHello world!\nHello world!\nHello world!\nHello world!Hello world!\nHello world!\nHello world!\nHello world!\nHello world!\nHello world!",
       "pos": [
-        -20.00003,
-        4.8000183
+        0.0,
+        0.0
       ],
       "outputs": [
         {
-          "id": 2,
-          "label": "Ветка 1",
-          "target": 3
+          "id": 3,
+          "label": "Branch 1",
+          "target": 2
         }
       ]
     },
     {
-      "id": 3,
+      "id": 2,
       "kind": "Scene",
-      "title": "Сцена 2",
-      "content": "",
+      "title": "Scene 2",
+      "content": "How we wording?",
       "pos": [
-        171.99997,
-        348.38
+        0.0,
+        230.0
       ],
-      "outputs": []
+      "outputs": [
+        {
+          "id": 5,
+          "label": "Branch 1",
+          "target": 4
+        }
+      ]
     },
     {
       "id": 4,
       "kind": "Scene",
-      "title": "Scene 3",
-      "content": "Hello world",
+      "title": "Scene 4",
+      "content": "",
       "pos": [
-        -36.17471,
-        561.51013
+        0.0,
+        460.0
+      ],
+      "outputs": []
+    },
+    {
+      "id": 6,
+      "kind": "Scene",
+      "title": "Scene 4",
+      "content": "",
+      "pos": [
+        288.0,
+        0.0
+      ],
+      "outputs": [
+        {
+          "id": 9,
+          "label": "Branch 1",
+          "target": 8
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "kind": "Scene",
+      "title": "Scene 5",
+      "content": "",
+      "pos": [
+        576.0,
+        0.0
+      ],
+      "outputs": []
+    },
+    {
+      "id": 8,
+      "kind": "Scene",
+      "title": "Scene 8",
+      "content": "",
+      "pos": [
+        288.0,
+        230.0
+      ],
+      "outputs": [
+        {
+          "id": 11,
+          "label": "Branch 1",
+          "target": 10
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "kind": "Quest",
+      "title": "Scene 10",
+      "content": "",
+      "pos": [
+        288.0,
+        460.0
+      ],
+      "outputs": [
+        {
+          "id": 13,
+          "label": "Branch 1",
+          "target": 12
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "kind": "Scene",
+      "title": "Scene 12",
+      "content": "",
+      "pos": [
+        288.0,
+        690.0
+      ],
+      "outputs": []
+    },
+    {
+      "id": 14,
+      "kind": "Scene",
+      "title": "Scene 9",
+      "content": "",
+      "pos": [
+        864.0,
+        0.0
       ],
       "outputs": []
     }
   ],
-  "next_id": 5,
+  "next_id": 15,
   "pan": [
-    435.56534,
-    -86.741425
+    176.755,
+    208.68228
   ],
-  "zoom": 0.6839831
+  "zoom": 0.5873032
 }

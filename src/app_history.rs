@@ -14,6 +14,7 @@ impl LoreCraftApp {
             self.project.nodes = nodes;
             self.active_id = active_id;
             self.project.next_id = next_id;
+            crate::layout::auto_layout(&mut self.project);
             self.canvas.node_rects.clear();
             self.canvas.pending_center_id = active_id;
         }
@@ -24,6 +25,7 @@ impl LoreCraftApp {
             self.project.nodes = nodes;
             self.active_id = active_id;
             self.project.next_id = next_id;
+            crate::layout::auto_layout(&mut self.project);
             self.canvas.node_rects.clear();
             self.canvas.pending_center_id = active_id;
         }
@@ -45,6 +47,7 @@ impl LoreCraftApp {
         match storage::load_autosave() {
             Ok(project) => {
                 self.project = project;
+                crate::layout::auto_layout(&mut self.project);
                 self.project_path = None;
                 self.canvas = CanvasState::default();
                 self.activate_first_node();

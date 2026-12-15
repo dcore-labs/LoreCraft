@@ -7,6 +7,7 @@ use std::path::PathBuf;
 impl LoreCraftApp {
     pub fn create_new_project(&mut self) {
         self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "tab.untitled"));
+        crate::layout::auto_layout(&mut self.project);
         self.project_path = None;
         self.canvas = CanvasState::default();
         self.activate_first_node();
@@ -41,6 +42,7 @@ impl LoreCraftApp {
                 storage::add_recent(&path);
                 self.recent_files = storage::load_recent();
                 self.project = project;
+                crate::layout::auto_layout(&mut self.project);
                 self.project_path = Some(path);
                 self.canvas = CanvasState::default();
                 self.activate_first_node();

@@ -56,6 +56,7 @@
   "props.read": "Чтение",
   "props.min": "мин",
   "props.playtest": "Плейтест",
+  "props.add_branch": "+ Ветка",
   "props.skeleton": "Каркас",
   "props.sprint_start": "Спринт 5 мин",
   "props.sprint_stop": "Стоп спринт",

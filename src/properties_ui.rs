@@ -161,6 +161,14 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         t(app.lang, "props.min")
     ));
     ui.add_space(6.0);
+    if ui.add_sized([ui.available_width(), 26.0], egui::Button::new(t(app.lang, "props.add_branch"))).clicked() {
+        if let Some(src) = app.active_id {
+            let below = app.canvas.node_rects.get(&src).map(|r| r.height() / app.project.zoom + 50.0).unwrap_or(300.0);
+            let label = if app.lang == crate::i18n::Lang::En { "Branch" } else { "Ветка" };
+            if let Some(id) = app.project.add_branch(src, below, label, t(app.lang, "node.scene")) { crate::layout::auto_layout(&mut app.project); app.active_id = Some(id); }
+        }
+    }
+    ui.add_space(4.0);
     if ui
         .add_sized(
             [ui.available_width(), 26.0],
