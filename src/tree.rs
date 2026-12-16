@@ -316,10 +316,6 @@ fn visit(
         *action = Some(TreeAction::StartRename(id));
     }
     row_resp.context_menu(|ui| {
-        if ui.button(crate::i18n::t(lang, "tree.rename")).clicked() {
-            *action = Some(TreeAction::StartRename(id));
-            ui.close_menu();
-        }
         ui.menu_button(crate::i18n::t(lang, "tree.branch"), |ui| {
             for kind in NodeKind::CREATABLE {
                 if ui.button(kind.label(lang)).clicked() {
@@ -328,6 +324,10 @@ fn visit(
                 }
             }
         });
+        if ui.button(crate::i18n::t(lang, "tree.rename")).clicked() {
+            *action = Some(TreeAction::StartRename(id));
+            ui.close_menu();
+        }
         if project.nodes.len() > 1 && ui.button(crate::i18n::t(lang, "tree.delete")).clicked() {
             *action = Some(TreeAction::Delete(id));
             ui.close_menu();
