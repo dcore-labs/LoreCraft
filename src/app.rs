@@ -54,10 +54,12 @@ pub struct LoreCraftApp {
     pub allow_close: bool,
     pub has_open_project: bool,
     pub focus_mode: bool,
+    pub reading_mode: bool,
     pub playtest: crate::playtest::PlaytestState,
     pub history: HistoryState,
     pub last_autosave: Instant,
     pub show_recovery_prompt: bool,
+    pub recovery_info: Option<(String, usize)>,
 }
 
 impl Default for LoreCraftApp {
@@ -87,10 +89,19 @@ impl Default for LoreCraftApp {
             allow_close: false,
             has_open_project: false,
             focus_mode: false,
+            reading_mode: false,
             playtest: Default::default(),
             history,
             last_autosave: Instant::now(),
             show_recovery_prompt: storage::autosave_exists(),
+            recovery_info: storage::autosave_info().map(|(name, count)| {
+                let name = if name == "tab.untitled" {
+                    crate::i18n::t(lang, "tab.untitled").to_string()
+                } else {
+                    name
+                };
+                (name, count)
+            }),
         }
     }
 }
@@ -98,7 +109,8 @@ impl Default for LoreCraftApp {
 impl LoreCraftApp {
     pub(crate) fn activate_first_node(&mut self) {
         self.active_id = self.project.nodes.first().map(|n| n.id);
-        crate::layout::auto_layout(&mut self.project);
+        self.canvas.reset_layout_cache();
+        crate::layout::auto_layout_with_heights(&mut self.project, &self.canvas.node_heights);
     }
 
     pub fn delete_active_node(&mut self) {
@@ -107,6 +119,47 @@ impl LoreCraftApp {
         };
         if self.project.nodes.len() <= 1 {
             return;
+        }
+        // Preserve a plot continuation when removing an intermediate spine node.
+        let continuation = self.project.node(id).and_then(|node| {
+            if !matches!(
+                node.kind,
+                crate::graph::NodeKind::Scene | crate::graph::NodeKind::End
+            ) {
+                return None;
+            }
+            let parent = self.project.nodes.iter().find_map(|candidate| {
+                if candidate.kind != crate::graph::NodeKind::Scene {
+                    return None;
+                }
+                candidate
+                    .outputs
+                    .iter()
+                    .any(|p| p.target == Some(id))
+                    .then_some(candidate.id)
+            })?;
+            let next = node
+                .outputs
+                .iter()
+                .filter_map(|p| p.target)
+                .find(|target| {
+                    self.project.node(*target).is_some_and(|n| {
+                        matches!(
+                            n.kind,
+                            crate::graph::NodeKind::Scene | crate::graph::NodeKind::End
+                        )
+                    })
+                })?;
+            Some((parent, next))
+        });
+        if let Some((parent, next)) = continuation {
+            if let Some(port) = self
+                .project
+                .node_mut(parent)
+                .and_then(|n| n.outputs.iter_mut().find(|p| p.target == Some(id)))
+            {
+                port.target = Some(next);
+            }
         }
         self.project.nodes.retain(|n| n.id != id);
         for n in &mut self.project.nodes {

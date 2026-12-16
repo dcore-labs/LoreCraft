@@ -75,6 +75,13 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 }
             });
             ui.menu_button(crate::i18n::t(app.lang, "menu.view"), |ui| {
+                if ui
+                    .selectable_label(app.reading_mode, t(app.lang, "view.reading_mode"))
+                    .clicked()
+                {
+                    app.reading_mode = !app.reading_mode;
+                    ui.close_menu();
+                }
                 if ui.button(t(app.lang, "view.reset_camera")).clicked() {
                     app.center_active();
                     ui.close_menu();

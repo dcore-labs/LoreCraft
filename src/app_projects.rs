@@ -1,10 +1,53 @@
 use crate::app::{LoreCraftApp, Screen};
 use crate::canvas::CanvasState;
-use crate::graph::LoreCraftProject;
+use crate::graph::{LoreCraftProject, NodeKind};
 use crate::storage;
 use std::path::PathBuf;
 
 impl LoreCraftApp {
+    pub fn add_branch(&mut self, src: u64, kind: NodeKind) -> Option<u64> {
+        let below = self
+            .canvas
+            .node_rects
+            .get(&src)
+            .map(|rect| rect.height() / self.project.zoom.max(0.01) + 50.0)
+            .unwrap_or(300.0);
+        let branch = crate::i18n::t(self.lang, "node.branch");
+        let title = kind.label(self.lang);
+        let spine_child = self.project.node(src).and_then(|node| {
+            node.outputs
+                .iter()
+                .filter_map(|port| port.target)
+                .filter_map(|id| self.project.node(id))
+                .find(|child| matches!(child.kind, NodeKind::Scene | NodeKind::End))
+                .map(|child| (child.id, child.kind))
+        });
+        let created = if kind == NodeKind::Scene && spine_child.is_some() {
+            let (next_id, _) = spine_child.unwrap();
+            self.project
+                .insert_scene_between(src, next_id, below, branch, title)
+        } else {
+            let plot_child = self.project.node(src).is_some_and(|node| {
+                node.outputs
+                    .iter()
+                    .filter_map(|port| port.target)
+                    .filter_map(|id| self.project.node(id))
+                    .any(|child| matches!(child.kind, NodeKind::Scene | NodeKind::End))
+            });
+            if kind != NodeKind::Scene || !plot_child {
+                self.project
+                    .add_typed_branch(src, kind, below, branch, title)
+            } else {
+                None
+            }
+        };
+        if created.is_some() {
+            self.canvas.reset_layout_cache();
+            crate::layout::auto_layout_with_heights(&mut self.project, &self.canvas.node_heights);
+        }
+        created
+    }
+
     pub fn create_new_project(&mut self) {
         self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "tab.untitled"));
         crate::layout::auto_layout(&mut self.project);

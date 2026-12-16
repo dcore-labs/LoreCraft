@@ -59,6 +59,7 @@ impl LoreCraftApp {
                 self.saved_project_name.clear();
                 self.reset_history();
                 self.show_recovery_prompt = false;
+                self.recovery_info = None;
                 self.last_autosave = Instant::now();
                 self.status_msg = crate::i18n::t(self.lang, "autosave.restored").to_string();
             }
@@ -69,5 +70,6 @@ impl LoreCraftApp {
     pub fn discard_autosave(&mut self) {
         storage::remove_autosave();
         self.show_recovery_prompt = false;
+        self.recovery_info = None;
     }
 }

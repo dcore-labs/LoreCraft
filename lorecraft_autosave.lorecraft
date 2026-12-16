@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "project_name": "Untitled",
+  "project_name": "test",
   "nodes": [
     {
       "id": 1,
@@ -11,6 +11,7 @@
         0.0,
         0.0
       ],
+      "width": 240.0,
       "outputs": [
         {
           "id": 3,
@@ -31,8 +32,9 @@
       "content": "[LOCATION & MOOD]\nWhere does the scene happen, and what does the player feel?\n\n[EVENT]\nWhat happens here?\n\n[HOOKS]\nWhere does this lead next?\n",
       "pos": [
         0.0,
-        549.0
+        446.40625
       ],
+      "width": 240.0,
       "outputs": [
         {
           "id": 5,
@@ -63,8 +65,9 @@
       "content": "[LOCATION & MOOD]\nWhere does the scene happen, and what does the player feel?\n\n[EVENT]\nWhat happens here?\n\n[HOOKS]\nWhere does this lead next?\n",
       "pos": [
         0.0,
-        2160.0
+        1663.4219
       ],
+      "width": 240.0,
       "outputs": [
         {
           "id": 13,
@@ -80,8 +83,9 @@
       "content": "[HOOK]\nWho gives the quest and what is the problem?\n\n[OBJECTIVE]\nWhat must the player do?\n\n[CHOICES]\nWhat paths or twists are possible?\n\n[REWARD / OUTCOME]\nHow does it end?\n",
       "pos": [
         288.0,
-        904.0
+        686.3125
       ],
+      "width": 240.0,
       "outputs": []
     },
     {
@@ -91,8 +95,9 @@
       "content": "[HOOK]\nWho gives the quest and what is the problem?\n\n[OBJECTIVE]\nWhat must the player do?\n\n[CHOICES]\nWhat paths or twists are possible?\n\n[REWARD / OUTCOME]\nHow does it end?\n\n[HOOK]\nWho gives the quest and what is the problem?\n\n[OBJECTIVE]\nWhat must the player do?\n\n[CHOICES]\nWhat paths or twists are possible?\n\n[REWARD / OUTCOME]\nHow does it end?\n",
       "pos": [
         576.0,
-        904.0
+        686.3125
       ],
+      "width": 240.0,
       "outputs": [
         {
           "id": 15,
@@ -108,8 +113,9 @@
       "content": "[HOOK]\nWho gives the quest and what is the problem?\n\n[OBJECTIVE]\nWhat must the player do?\n\n[CHOICES]\nWhat paths or twists are possible?\n\n[REWARD / OUTCOME]\nHow does it end?\n",
       "pos": [
         864.0,
-        904.0
+        686.3125
       ],
+      "width": 240.0,
       "outputs": []
     },
     {
@@ -119,8 +125,9 @@
       "content": "[ENDING]\nHow does the story conclude?\n",
       "pos": [
         0.0,
-        2539.0
+        1927.3281
       ],
+      "width": 240.0,
       "outputs": []
     },
     {
@@ -130,19 +137,10 @@
       "content": "[LOCATION & MOOD]\nWhere does the scene happen, and what does the player feel?\n\n[EVENT]\nWhat happens here?\n\n[HOOKS]\nWhere does this lead next?\n",
       "pos": [
         576.0,
-        1587.0
+        1195.0156
       ],
+      "width": 240.0,
       "outputs": [
-        {
-          "id": 17,
-          "label": "Branch 1",
-          "target": null
-        },
-        {
-          "id": 19,
-          "label": "Branch 2",
-          "target": null
-        },
         {
           "id": 21,
           "label": "Branch 3",
@@ -157,8 +155,9 @@
       "content": "",
       "pos": [
         576.0,
-        1966.0
+        1458.9219
       ],
+      "width": 240.0,
       "outputs": []
     },
     {
@@ -168,15 +167,16 @@
       "content": "",
       "pos": [
         288.0,
-        355.0
+        241.90625
       ],
+      "width": 240.0,
       "outputs": []
     }
   ],
   "next_id": 24,
   "pan": [
-    370.88422,
-    27.147232
+    358.62283,
+    -5.845749
   ],
-  "zoom": 0.25
+  "zoom": 0.6795691
 }

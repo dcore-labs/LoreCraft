@@ -5,20 +5,15 @@ pub fn input_pos(rect: &egui::Rect) -> egui::Pos2 {
     egui::pos2(rect.center().x, rect.min.y)
 }
 
-pub fn draw_grid(painter: &egui::Painter, rect: egui::Rect, pan: [f32; 2], zoom: f32) {
-    let step = 28.0 * zoom;
-    if step < 6.0 {
-        return;
-    }
-    let off_x = pan[0].rem_euclid(step);
-    let off_y = pan[1].rem_euclid(step);
+pub fn draw_grid(painter: &egui::Painter, rect: egui::Rect, scale: f32, origin: egui::Vec2) {
+    let step = (28.0 * scale).max(7.0);
     let color = egui::Color32::from_rgb(38, 41, 49);
-    let mut x = rect.min.x + off_x;
+    let mut x = origin.x + ((rect.min.x - origin.x) / step).floor() * step;
     while x < rect.max.x {
         painter.vline(x, rect.y_range(), egui::Stroke::new(1.0_f32, color));
         x += step;
     }
-    let mut y = rect.min.y + off_y;
+    let mut y = origin.y + ((rect.min.y - origin.y) / step).floor() * step;
     while y < rect.max.y {
         painter.hline(rect.x_range(), y, egui::Stroke::new(1.0_f32, color));
         y += step;

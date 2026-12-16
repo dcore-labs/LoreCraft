@@ -91,49 +91,20 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     )
                     .truncate(),
                 );
-                if ui.button(crate::i18n::t(app.lang, "tree.add")).clicked() {
-                    app.canvas.pending_add = true;
-                }
                 if let Some(action) = crate::tree::show(
                     ui,
                     &app.project,
                     app.active_id,
                     app.lang,
                     &mut app.collapsed_nodes,
+                    app.reading_mode,
                 ) {
                     match action {
+                        crate::tree::TreeAction::Add => app.canvas.pending_add = true,
                         crate::tree::TreeAction::Select(id)
                         | crate::tree::TreeAction::Center(id) => app.select_and_center(id),
                         crate::tree::TreeAction::Branch(id, kind) => {
-                            let below = app
-                                .canvas
-                                .node_rects
-                                .get(&id)
-                                .map(|rect| rect.height() / app.project.zoom.max(0.01) + 50.0)
-                                .unwrap_or(300.0);
-                            let branch_word = t(app.lang, "node.branch");
-                            let title_word = kind.label(app.lang);
-                            let has_plot_child = app.project.node(id).is_some_and(|node| {
-                                node.outputs
-                                    .iter()
-                                    .filter_map(|p| p.target)
-                                    .filter_map(|target| app.project.node(target))
-                                    .any(|child| {
-                                        matches!(
-                                            child.kind,
-                                            crate::graph::NodeKind::Scene
-                                                | crate::graph::NodeKind::End
-                                        )
-                                    })
-                            });
-                            if (kind != crate::graph::NodeKind::Scene || !has_plot_child)
-                                && app
-                                    .project
-                                    .add_typed_branch(id, kind, below, branch_word, title_word)
-                                    .is_some()
-                            {
-                                let new_id = app.project.next_id - 1;
-                                crate::layout::auto_layout(&mut app.project);
+                            if let Some(new_id) = app.add_branch(id, kind) {
                                 app.select_and_center(new_id);
                             }
                         }
@@ -223,6 +194,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     &mut app.canvas,
                     &mut app.active_id,
                     app.lang,
+                    app.reading_mode,
                 );
             }
         }

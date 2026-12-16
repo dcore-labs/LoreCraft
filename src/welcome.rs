@@ -19,7 +19,7 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
             ui.add(
                 egui::Image::new(tex)
                     .max_size(egui::vec2(80.0, 80.0))
-                    .rounding(14.0),
+                    .corner_radius(14.0),
             );
             ui.add_space(8.0);
         }

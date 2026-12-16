@@ -5,7 +5,6 @@ use crate::templates;
 use crate::theme;
 use eframe::egui;
 use std::time::Duration;
-
 pub fn render_preferences(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if !app.show_preferences {
         return;
@@ -53,7 +52,6 @@ pub fn render_preferences(app: &mut LoreCraftApp, ctx: &egui::Context) {
         });
     app.show_preferences = open;
 }
-
 pub fn render_pending_action(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if let Some(action) = app.pending_action.clone() {
         egui::Window::new("Unsaved Changes")
@@ -82,7 +80,6 @@ pub fn render_pending_action(app: &mut LoreCraftApp, ctx: &egui::Context) {
             });
     }
 }
-
 pub fn render_autosave_recovery(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if !app.show_recovery_prompt {
         return;
@@ -94,6 +91,10 @@ pub fn render_autosave_recovery(app: &mut LoreCraftApp, ctx: &egui::Context) {
         .resizable(false)
         .show(ctx, |ui| {
             ui.label(t(app.lang, "autosave.prompt"));
+            if let Some((name, node_count)) = &app.recovery_info {
+                ui.label(format!("{}: {}", t(app.lang, "autosave.project"), name));
+                ui.label(format!("{}: {}", t(app.lang, "autosave.nodes"), node_count));
+            }
             ui.horizontal(|ui| {
                 if ui.button(t(app.lang, "autosave.restore")).clicked() {
                     app.recover_autosave();
@@ -104,7 +105,6 @@ pub fn render_autosave_recovery(app: &mut LoreCraftApp, ctx: &egui::Context) {
             });
         });
 }
-
 pub fn block_sprint_keys(app: &mut LoreCraftApp, ctx: &egui::Context) -> bool {
     let active = app.sprint.is_active();
     if active {
@@ -123,9 +123,7 @@ pub fn block_sprint_keys(app: &mut LoreCraftApp, ctx: &egui::Context) -> bool {
     }
     active
 }
-
 pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
-    ui.add_space(6.0);
     if app.screen != Screen::Editor {
         ui.heading(t(app.lang, "props.title"));
         ui.separator();
@@ -152,6 +150,22 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                 });
             ui.label(t(app.lang, "props.name"));
             ui.text_edit_singleline(&mut node.title);
+            ui.add(
+                egui::Slider::new(&mut node.width, 160.0..=720.0)
+                    .step_by(10.0)
+                    .suffix(" px")
+                    .text(t(app.lang, "props.width")),
+            );
+            ui.label(t(app.lang, "node.content_hint"));
+            egui::ScrollArea::vertical()
+                .max_height(180.0)
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut node.content)
+                            .desired_rows(6)
+                            .desired_width(ui.available_width()),
+                    );
+                });
         }
     }
     let (words, minutes) = app.word_count_and_read_time();
@@ -163,7 +177,6 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         minutes,
         t(app.lang, "props.min")
     ));
-    ui.add_space(6.0);
     let branch_src = app.active_id;
     ui.menu_button(t(app.lang, "props.add_branch"), |ui| {
         for kind in [
@@ -175,28 +188,8 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         ] {
             if ui.button(kind.label(app.lang)).clicked() {
                 if let Some(src) = branch_src {
-                    let has_plot_child = app.project.node(src).is_some_and(|node| {
-                        node.outputs
-                            .iter()
-                            .filter_map(|p| p.target)
-                            .filter_map(|id| app.project.node(id))
-                            .any(|child| matches!(child.kind, NodeKind::Scene | NodeKind::End))
-                    });
-                    if kind != NodeKind::Scene || !has_plot_child {
-                        let below = app
-                            .canvas
-                            .node_rects
-                            .get(&src)
-                            .map(|r| r.height() / app.project.zoom.max(0.01) + 50.0)
-                            .unwrap_or(300.0);
-                        let label = t(app.lang, "node.branch");
-                        let title = kind.label(app.lang);
-                        if let Some(id) =
-                            app.project.add_typed_branch(src, kind, below, label, title)
-                        {
-                            crate::layout::auto_layout(&mut app.project);
-                            app.active_id = Some(id);
-                        }
+                    if let Some(id) = app.add_branch(src, kind) {
+                        app.active_id = Some(id);
                     }
                 }
                 ui.close_menu();

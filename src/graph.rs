@@ -1,4 +1,11 @@
+#[path = "graph_branches.rs"]
+mod branches;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashSet, VecDeque};
+
+pub fn default_node_width() -> f32 {
+    240.0
+}
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NodeKind {
@@ -85,6 +92,8 @@ pub struct GraphNode {
     pub content: String,
     #[serde(default)]
     pub pos: [f32; 2],
+    #[serde(default = "default_node_width")]
+    pub width: f32,
     #[serde(default)]
     pub outputs: Vec<OutputPort>,
 }
@@ -116,6 +125,7 @@ impl LoreCraftProject {
                 title: "Сцена 1".to_string(),
                 content: String::new(),
                 pos: [0.0, 0.0],
+                width: default_node_width(),
                 outputs: Vec::new(),
             }],
             next_id: 2,
@@ -141,6 +151,7 @@ impl LoreCraftProject {
             title: title.to_string(),
             content: String::new(),
             pos,
+            width: default_node_width(),
             outputs: Vec::new(),
         });
         id
@@ -158,67 +169,6 @@ impl LoreCraftProject {
         format!("{} {}", scene_word, next)
     }
 
-    pub fn add_branch(
-        &mut self,
-        src: u64,
-        below: f32,
-        branch_word: &str,
-        scene_word: &str,
-    ) -> Option<u64> {
-        self.add_branch_with_labels(src, below, branch_word, scene_word)
-    }
-
-    pub fn add_branch_with_labels(
-        &mut self,
-        src: u64,
-        below: f32,
-        branch_word: &str,
-        scene_word: &str,
-    ) -> Option<u64> {
-        self.add_typed_branch(src, NodeKind::Scene, below, branch_word, scene_word)
-    }
-
-    pub fn add_typed_branch(
-        &mut self,
-        src: u64,
-        kind: NodeKind,
-        below: f32,
-        branch_word: &str,
-        title_word: &str,
-    ) -> Option<u64> {
-        let pos = self.nodes.iter().find(|n| n.id == src)?.pos;
-        let title = if kind == NodeKind::Scene {
-            self.next_node_title(title_word)
-        } else {
-            format!("{} {}", title_word, self.next_id)
-        };
-        let new_id = self.alloc_id();
-        let port_id = self.alloc_id();
-        let offset_x = self
-            .nodes
-            .iter()
-            .find(|n| n.id == src)
-            .map(|n| n.outputs.len() as f32 * 300.0)
-            .unwrap_or(0.0);
-        if let Some(source) = self.nodes.iter_mut().find(|n| n.id == src) {
-            let num = source.outputs.len() + 1;
-            source.outputs.push(OutputPort {
-                id: port_id,
-                label: format!("{} {}", branch_word, num),
-                target: Some(new_id),
-            });
-        }
-        self.nodes.push(GraphNode {
-            id: new_id,
-            kind,
-            title,
-            content: String::new(),
-            pos: [pos[0] + offset_x, pos[1] + below],
-            outputs: Vec::new(),
-        });
-        Some(new_id)
-    }
-
     #[allow(dead_code)]
     pub fn add_output(&mut self, src: u64) {
         let id = self.alloc_id();
@@ -231,20 +181,18 @@ impl LoreCraftProject {
         }
     }
 
-    pub fn connect(&mut self, src_id: u64, port_id: u64, tid: u64) {
-        if let Some(src) = self.nodes.iter_mut().find(|n| n.id == src_id) {
-            if let Some(port) = src.outputs.iter_mut().find(|p| p.id == port_id) {
-                port.target = Some(tid);
+    pub fn ensure_valid(&mut self) {
+        for node in &mut self.nodes {
+            if !node.width.is_finite() || node.width <= 0.0 {
+                node.width = default_node_width();
             }
         }
-    }
-
-    pub fn ensure_valid(&mut self) {
         // Collect existing node ids
         let ids: Vec<u64> = self.nodes.iter().map(|n| n.id).collect();
         // Remove outputs targeting non-existent nodes
         for node in &mut self.nodes {
-            node.outputs.retain(|p| p.target.is_some_and(|t| ids.contains(&t)));
+            node.outputs
+                .retain(|p| p.target.is_some_and(|t| ids.contains(&t)));
         }
         // Ensure next_id is greater than all node ids
         if self.nodes.is_empty() {
@@ -259,5 +207,37 @@ impl LoreCraftProject {
         let id = self.next_id;
         self.next_id += 1;
         id
+    }
+
+    pub fn hidden_in_reading_mode(&self) -> HashSet<u64> {
+        let mut reachable = HashSet::new();
+        let incoming: HashSet<u64> = self
+            .nodes
+            .iter()
+            .flat_map(|n| n.outputs.iter().filter_map(|p| p.target))
+            .collect();
+        let mut queue: VecDeque<u64> = self
+            .nodes
+            .iter()
+            .filter(|n| n.kind != NodeKind::Quest && !incoming.contains(&n.id))
+            .map(|n| n.id)
+            .collect();
+        while let Some(id) = queue.pop_front() {
+            if !reachable.insert(id) {
+                continue;
+            }
+            if let Some(node) = self.node(id) {
+                for target in node.outputs.iter().filter_map(|p| p.target) {
+                    if self.node(target).is_some_and(|n| n.kind != NodeKind::Quest) {
+                        queue.push_back(target);
+                    }
+                }
+            }
+        }
+        self.nodes
+            .iter()
+            .filter(|n| !reachable.contains(&n.id))
+            .map(|n| n.id)
+            .collect()
     }
 }

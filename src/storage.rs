@@ -67,6 +67,16 @@ pub fn load_autosave() -> Result<LoreCraftProject, String> {
     load_project(path)
 }
 
+pub fn autosave_info() -> Option<(String, usize)> {
+    let project = load_autosave().ok()?;
+    let name = if project.project_name.trim().is_empty() {
+        "tab.untitled".to_string()
+    } else {
+        project.project_name
+    };
+    Some((name, project.nodes.len()))
+}
+
 pub fn load_project(path: &Path) -> Result<LoreCraftProject, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("Ошибка чтения: {}", e))?;
     let mut project: LoreCraftProject =
@@ -118,6 +128,7 @@ fn migrate_old_cards(text: &str) -> Option<LoreCraftProject> {
             title,
             content,
             pos: [0.0, i as f32 * 300.0],
+            width: crate::graph::default_node_width(),
             outputs: vec![crate::graph::OutputPort {
                 id: port_id,
                 label: "Далее".to_string(),
