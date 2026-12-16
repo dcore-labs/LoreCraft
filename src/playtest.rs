@@ -28,6 +28,10 @@ pub fn show(
     if !state.open {
         return None;
     }
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        state.open = false;
+        return None;
+    }
 
     let mut open = state.open;
     let mut jump_to: Option<u64> = None;
@@ -100,7 +104,9 @@ pub fn show(
                         }
                     });
 
-                    if n.outputs.iter().all(|o| o.target.is_none()) {
+                    if n.kind == crate::graph::NodeKind::End
+                        || n.outputs.iter().all(|o| o.target.is_none())
+                    {
                         ui.weak(t(lang, "playtest.end"));
                     }
                 }

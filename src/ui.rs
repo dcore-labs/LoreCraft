@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     let wants_keyboard_input = ctx.wants_keyboard_input();
-    let (close_requested, save, undo, redo) = ctx.input(|i| {
+    let (close_requested, save, undo, redo, f10, f5, f6, f2) = ctx.input(|i| {
         let ctrl = i.modifiers.ctrl;
         (
             i.viewport().close_requested(),
@@ -17,8 +17,47 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             i.key_pressed(egui::Key::Z) && ctrl && !i.modifiers.shift,
             i.key_pressed(egui::Key::Y) && ctrl
                 || i.key_pressed(egui::Key::Z) && ctrl && i.modifiers.shift,
+            i.key_pressed(egui::Key::F10),
+            i.key_pressed(egui::Key::F5),
+            i.key_pressed(egui::Key::F6),
+            i.key_pressed(egui::Key::F2),
         )
     });
+    if app.screen == Screen::Editor && !wants_keyboard_input {
+        if f10 {
+            app.reading_mode = !app.reading_mode;
+        }
+        if f5 {
+            let root = app
+                .project
+                .nodes
+                .iter()
+                .find(|node| {
+                    !app.project
+                        .nodes
+                        .iter()
+                        .any(|src| src.outputs.iter().any(|o| o.target == Some(node.id)))
+                })
+                .map(|n| n.id)
+                .or_else(|| app.project.nodes.first().map(|n| n.id));
+            if let Some(id) = root {
+                app.playtest.start(id);
+            }
+        }
+        if f6 {
+            if let Some(id) = app.active_id {
+                app.playtest.start(id);
+            }
+        }
+        if f2 {
+            if let Some(id) = app.active_id {
+                ctx.data_mut(|d| {
+                    d.insert_temp(egui::Id::new("tree_rename_active"), id);
+                    d.insert_temp(egui::Id::new("tree_rename_focus"), true);
+                });
+            }
+        }
+    }
     if close_requested && app.is_dirty() && !app.allow_close {
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         app.pending_action = Some(crate::app::PendingAction::ExitApp);
@@ -101,9 +140,8 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     app.reading_mode,
                 ) {
                     match action {
-                        crate::tree::TreeAction::Add => app.canvas.pending_add = true,
-                        crate::tree::TreeAction::Select(id)
-                        | crate::tree::TreeAction::Center(id) => app.select_and_center(id),
+                        crate::tree::TreeAction::Add => app.create_node_open = true,
+                        crate::tree::TreeAction::Select(id) => app.select_and_center(id),
                         crate::tree::TreeAction::Branch(id, kind) => {
                             if let Some(new_id) = app.add_branch(id, kind) {
                                 app.select_and_center(new_id);
@@ -114,6 +152,15 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                             app.delete_active_node();
                         }
                         crate::tree::TreeAction::ToggleCollapse => {}
+                        crate::tree::TreeAction::StartRename(id) => ctx.data_mut(|d| {
+                            d.insert_temp(egui::Id::new("tree_rename_active"), id);
+                            d.insert_temp(egui::Id::new("tree_rename_focus"), true);
+                        }),
+                        crate::tree::TreeAction::Rename(id, title) => {
+                            if let Some(node) = app.project.node_mut(id) {
+                                node.title = title;
+                            }
+                        }
                     }
                 }
             });
@@ -208,6 +255,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     }
 
     crate::properties_ui::render_pending_action(app, ctx);
+    crate::properties_ui::render_create_node(app, ctx);
     crate::properties_ui::render_autosave_recovery(app, ctx);
 
     let pointer_down = ctx.input(|i| i.pointer.any_down());

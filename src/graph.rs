@@ -23,14 +23,12 @@ impl Default for NodeKind {
 }
 
 impl NodeKind {
-    pub const ALL: [NodeKind; 5] = [
+    pub const CREATABLE: [NodeKind; 4] = [
         NodeKind::Scene,
         NodeKind::Quest,
         NodeKind::Dialogue,
-        NodeKind::Lore,
         NodeKind::End,
     ];
-
     pub fn label(self, lang: crate::i18n::Lang) -> &'static str {
         match lang {
             crate::i18n::Lang::En => match self {

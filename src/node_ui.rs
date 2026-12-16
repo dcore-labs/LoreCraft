@@ -19,10 +19,7 @@ pub fn show_wing(
     kind_tag: &'static str,
     double_clicked: &mut Option<u64>,
 ) -> egui::Rect {
-    let wing_stroke = egui::Stroke::new(
-        RENDER_SCALE,
-        egui::Color32::from_rgb(70, 74, 84),
-    );
+    let wing_stroke = egui::Stroke::new(RENDER_SCALE, egui::Color32::from_rgb(70, 74, 84));
     let response = ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
         egui::Frame::NONE
             .fill(egui::Color32::from_rgb(28, 30, 36))

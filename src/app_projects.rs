@@ -153,7 +153,42 @@ impl LoreCraftApp {
 
     pub fn is_dirty(&self) -> bool {
         self.has_open_project
-            && (self.project.nodes != self.saved_nodes
+            && (!nodes_match_ignoring_position(&self.project.nodes, &self.saved_nodes)
                 || self.project.project_name != self.saved_project_name)
+    }
+}
+
+fn nodes_match_ignoring_position(
+    a: &[crate::graph::GraphNode],
+    b: &[crate::graph::GraphNode],
+) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(a, b)| {
+            a.id == b.id
+                && a.kind == b.kind
+                && a.title == b.title
+                && a.content == b.content
+                && a.width == b.width
+                && a.outputs == b.outputs
+                && a.lore_note == b.lore_note
+                && a.gameplay_note == b.gameplay_note
+                && a.reference_note == b.reference_note
+                && a.lore_hidden == b.lore_hidden
+                && a.gameplay_hidden == b.gameplay_hidden
+                && a.reference_hidden == b.reference_hidden
+        })
+}
+
+#[cfg(test)]
+mod dirty_tests {
+    use super::*;
+    #[test]
+    fn position_change_does_not_make_project_dirty() {
+        let mut app = LoreCraftApp::default();
+        app.project = LoreCraftProject::new_empty("test");
+        app.has_open_project = true;
+        app.mark_saved_snapshot();
+        app.project.nodes[0].pos = [42.0, 84.0];
+        assert!(!app.is_dirty());
     }
 }

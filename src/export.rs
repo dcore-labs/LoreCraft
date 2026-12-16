@@ -87,6 +87,26 @@ fn generate_export_text(
 
     let mut lines = Vec::new();
 
+    fn components(node: &crate::graph::GraphNode) -> Vec<(&'static str, &str)> {
+        let mut result = Vec::new();
+        if node.is_lore_active() {
+            result.push(("Lore", node.lore_note.as_deref().unwrap_or_default()));
+        }
+        if node.is_gameplay_active() {
+            result.push((
+                "Gameplay",
+                node.gameplay_note.as_deref().unwrap_or_default(),
+            ));
+        }
+        if node.is_reference_active() {
+            result.push((
+                "Reference",
+                node.reference_note.as_deref().unwrap_or_default(),
+            ));
+        }
+        result
+    }
+
     match extension {
         "md" => {
             lines.push("# Проект: ".to_string());
@@ -100,6 +120,14 @@ fn generate_export_text(
                     if !node.content.is_empty() {
                         lines.push(node.content.clone());
                         lines.push("".to_string());
+                    }
+                    let notes = components(node);
+                    if !notes.is_empty() {
+                        lines.push("### Components".to_string());
+                        for (name, text) in notes {
+                            lines.push(format!("#### {name}\n{text}"));
+                        }
+                        lines.push(String::new());
                     }
                     lines.push("### Выходы:".to_string());
                     for port in &node.outputs {
@@ -125,6 +153,9 @@ fn generate_export_text(
                     if !node.content.is_empty() {
                         lines.push(format!(":: {} ::", node.content));
                     }
+                    for (name, text) in components(node) {
+                        lines.push(format!(":: {name} ::\n{text}"));
+                    }
                     lines.push("::".to_string());
                     lines.push("".to_string());
 
@@ -148,6 +179,9 @@ fn generate_export_text(
                     lines.push(format!("[{}]", node.title));
                     if !node.content.is_empty() {
                         lines.push(node.content.clone());
+                    }
+                    for (name, text) in components(node) {
+                        lines.push(format!("{name}:\n{text}"));
                     }
                     lines.push("---".to_string());
                     lines.push("Выходы:".to_string());

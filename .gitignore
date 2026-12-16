@@ -1,9 +1,7 @@
 target/
 lorecraft_notes/
 .harness-reports/
-
+lorecraft_autosave*
 lorecraft_recent.json
-
 lorecraft_prefs.json
-
 lorecraft.zip

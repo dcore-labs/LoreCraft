@@ -60,6 +60,7 @@ pub struct LoreCraftApp {
     pub last_autosave: Instant,
     pub show_recovery_prompt: bool,
     pub recovery_info: Option<(String, usize)>,
+    pub create_node_open: bool,
 }
 
 impl Default for LoreCraftApp {
@@ -102,6 +103,7 @@ impl Default for LoreCraftApp {
                 };
                 (name, count)
             }),
+            create_node_open: false,
         }
     }
 }

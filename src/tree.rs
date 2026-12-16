@@ -2,13 +2,14 @@ use crate::graph::{LoreCraftProject, NodeKind};
 use eframe::egui;
 use std::collections::HashSet;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TreeAction {
     Add,
     Select(u64),
-    Center(u64),
     Branch(u64, NodeKind),
     Delete(u64),
+    Rename(u64, String),
+    StartRename(u64),
     ToggleCollapse,
 }
 
@@ -40,21 +41,29 @@ pub fn show(
             {
                 action = Some(TreeAction::Add);
             }
-            if !filter.is_empty()
-                && ui
-                    .add_sized(egui::vec2(22.0, 22.0), egui::Button::new("×"))
-                    .clicked()
-            {
-                filter.clear();
-            }
             let input_w = (ui.available_width() - 4.0).max(40.0);
-            ui.add_sized(
-                [input_w, 22.0],
+            let (input_rect, _) =
+                ui.allocate_exact_size(egui::vec2(input_w, 22.0), egui::Sense::hover());
+            let clear_w = if filter.is_empty() { 0.0 } else { 20.0 };
+            ui.put(
+                input_rect,
                 egui::TextEdit::singleline(&mut filter)
                     .id(egui::Id::new("tree_filter_input"))
-                    .desired_width(input_w)
+                    .desired_width((input_w - clear_w - 6.0).max(30.0))
                     .hint_text(crate::i18n::t(lang, "tree.filter")),
             );
+            if !filter.is_empty() {
+                let clear_rect = egui::Rect::from_min_size(
+                    egui::pos2(input_rect.right() - 22.0, input_rect.top()),
+                    egui::vec2(20.0, 22.0),
+                );
+                if ui
+                    .put(clear_rect, egui::Button::new("×").frame(false))
+                    .clicked()
+                {
+                    filter.clear();
+                }
+            }
         },
     );
     ui.ctx()
@@ -239,13 +248,60 @@ fn visit(
         egui::pos2(text_x, row_rect.min.y),
         egui::pos2(right_x - badge_width - 8.0, row_rect.max.y),
     );
-    row_painter.with_clip_rect(text_rect).text(
-        egui::pos2(text_x, row_rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        &node.title,
-        egui::FontId::proportional(13.0),
-        egui::Color32::from_rgb(215, 218, 225),
-    );
+    let edit_id = egui::Id::new(("tree_rename", id));
+    let editing = ui
+        .ctx()
+        .data(|d| d.get_temp::<u64>(egui::Id::new("tree_rename_active")))
+        == Some(id);
+    if editing {
+        let mut title = ui
+            .ctx()
+            .data(|d| d.get_temp::<String>(edit_id))
+            .unwrap_or_else(|| node.title.clone());
+        let response = ui.put(
+            text_rect,
+            egui::TextEdit::singleline(&mut title)
+                .id(edit_id)
+                .desired_width(text_rect.width())
+                .font(egui::FontId::proportional(13.0)),
+        );
+        if ui.ctx().data(|d| {
+            d.get_temp::<bool>(egui::Id::new("tree_rename_focus"))
+                .unwrap_or(false)
+        }) {
+            response.request_focus();
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(egui::Id::new("tree_rename_focus"), false));
+        }
+        let (enter, escape) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::Enter),
+                i.key_pressed(egui::Key::Escape),
+            )
+        });
+        let lost_focus = response.lost_focus();
+        ui.ctx().data_mut(|d| d.insert_temp(edit_id, title.clone()));
+        if escape {
+            ui.ctx().data_mut(|d| {
+                d.remove::<u64>(egui::Id::new("tree_rename_active"));
+                d.remove::<String>(edit_id);
+            });
+        } else if (enter || lost_focus) && !title.trim().is_empty() {
+            *action = Some(TreeAction::Rename(id, title.trim().to_string()));
+            ui.ctx().data_mut(|d| {
+                d.remove::<u64>(egui::Id::new("tree_rename_active"));
+                d.remove::<String>(edit_id);
+            });
+        }
+    } else {
+        row_painter.with_clip_rect(text_rect).text(
+            egui::pos2(text_x, row_rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            &node.title,
+            egui::FontId::proportional(13.0),
+            egui::Color32::from_rgb(215, 218, 225),
+        );
+    }
     row_painter.text(
         egui::pos2(right_x, row_rect.center().y),
         egui::Align2::RIGHT_CENTER,
@@ -256,19 +312,16 @@ fn visit(
     if row_resp.clicked() {
         *action = Some(TreeAction::Select(id));
     }
+    if row_resp.double_clicked() {
+        *action = Some(TreeAction::StartRename(id));
+    }
     row_resp.context_menu(|ui| {
-        if ui.button(crate::i18n::t(lang, "tree.center")).clicked() {
-            *action = Some(TreeAction::Center(id));
+        if ui.button(crate::i18n::t(lang, "tree.rename")).clicked() {
+            *action = Some(TreeAction::StartRename(id));
             ui.close_menu();
         }
         ui.menu_button(crate::i18n::t(lang, "tree.branch"), |ui| {
-            for kind in [
-                NodeKind::Scene,
-                NodeKind::Quest,
-                NodeKind::Dialogue,
-                NodeKind::Lore,
-                NodeKind::End,
-            ] {
+            for kind in NodeKind::CREATABLE {
                 if ui.button(kind.label(lang)).clicked() {
                     *action = Some(TreeAction::Branch(id, kind));
                     ui.close_menu();

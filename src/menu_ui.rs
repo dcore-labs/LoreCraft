@@ -134,8 +134,10 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             ui.menu_button(crate::i18n::t(app.lang, "menu.help"), |ui| {
                 ui.label(crate::i18n::t(app.lang, "help.pan"));
                 ui.label(crate::i18n::t(app.lang, "help.zoom"));
+                ui.label(crate::i18n::t(app.lang, "help.edit"));
+                ui.label(crate::i18n::t(app.lang, "help.focus"));
+                ui.label(crate::i18n::t(app.lang, "help.reading"));
                 ui.label(crate::i18n::t(app.lang, "help.save"));
-                ui.label(crate::i18n::t(app.lang, "help.esc"));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let btn = egui::Button::new(crate::i18n::t(app.lang, "menu.community"))

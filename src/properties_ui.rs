@@ -147,7 +147,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     egui::ComboBox::from_id_salt(("inspector_kind", id))
                         .selected_text(node.kind.clone().label(app.lang))
                         .show_ui(ui, |ui| {
-                            for kind in NodeKind::ALL {
+                            for kind in NodeKind::CREATABLE {
                                 ui.selectable_value(
                                     &mut node.kind,
                                     kind.clone(),
@@ -251,26 +251,6 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                 minutes,
                 t(app.lang, "props.min")
             ));
-            let branch_src = app.active_id;
-            ui.menu_button(t(app.lang, "props.add_branch"), |ui| {
-                for kind in [
-                    NodeKind::Scene,
-                    NodeKind::Quest,
-                    NodeKind::Dialogue,
-                    NodeKind::Lore,
-                    NodeKind::End,
-                ] {
-                    if ui.button(kind.label(app.lang)).clicked() {
-                        if let Some(src) = branch_src {
-                            if let Some(id) = app.add_branch(src, kind) {
-                                app.active_id = Some(id);
-                            }
-                        }
-                        ui.close_menu();
-                    }
-                }
-            });
-            ui.add_space(4.0);
             if ui
                 .add_sized(
                     [ui.available_width(), 26.0],
@@ -311,19 +291,55 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
             {
                 app.sprint.start();
             }
-            if app.project.nodes.len() > 1 {
-                ui.add_space(6.0);
-                ui.separator();
-                ui.add_space(4.0);
-                if ui
-                    .add_sized(
-                        [ui.available_width(), 26.0],
-                        egui::Button::new(t(app.lang, "props.delete")),
-                    )
-                    .clicked()
-                {
-                    app.delete_active_node();
-                }
+        });
+}
+
+pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
+    if !app.create_node_open {
+        return;
+    }
+    let mut open = app.create_node_open;
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        open = false;
+    }
+    let source = app
+        .active_id
+        .or_else(|| app.project.nodes.first().map(|n| n.id));
+    let mut selected = None;
+    let mut cancelled = false;
+    egui::Window::new(t(app.lang, "create.title"))
+        .id(egui::Id::new("create_node_window"))
+        .order(egui::Order::Foreground)
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .show(ctx, |ui| {
+            for (kind, key) in [
+                (NodeKind::Scene, "create.scene"),
+                (NodeKind::Quest, "create.quest"),
+                (NodeKind::Dialogue, "create.dialogue"),
+                (NodeKind::End, "create.end"),
+            ] {
+                ui.horizontal(|ui| {
+                    ui.colored_label(kind.color(), "●");
+                    if ui.button(kind.label(app.lang)).clicked() {
+                        selected = Some(kind);
+                    }
+                    ui.label(t(app.lang, key));
+                });
+            }
+            if ui.button(t(app.lang, "modal.cancel")).clicked() {
+                cancelled = true;
             }
         });
+    if let (Some(kind), Some(src)) = (selected, source) {
+        if let Some(id) = app.add_branch(src, kind) {
+            app.select_and_center(id);
+        }
+        open = false;
+    }
+    if cancelled {
+        open = false;
+    }
+    app.create_node_open = open;
 }

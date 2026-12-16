@@ -366,15 +366,14 @@ pub fn show(
         *active_id = Some(id);
         let edit_id = egui::Id::new("inspector_content_edit");
         ctx.memory_mut(|m| m.request_focus(edit_id));
-        if let (Some(node), Some(mut edit_state)) = (
-            project.node(id),
-            egui::TextEdit::load_state(&ctx, edit_id),
-        ) {
-            edit_state.cursor.set_char_range(Some(
-                egui::text::CCursorRange::one(egui::text::CCursor::new(
-                    node.content.chars().count(),
-                )),
-            ));
+        if let (Some(node), Some(mut edit_state)) =
+            (project.node(id), egui::TextEdit::load_state(&ctx, edit_id))
+        {
+            edit_state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::one(
+                    egui::text::CCursor::new(node.content.chars().count()),
+                )));
             edit_state.store(&ctx, edit_id);
         }
     }
