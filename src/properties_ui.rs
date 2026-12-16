@@ -274,21 +274,6 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
             if ui
                 .add_sized(
                     [ui.available_width(), 26.0],
-                    egui::Button::new(t(app.lang, "props.playtest")),
-                )
-                .clicked()
-            {
-                let id = app
-                    .active_id
-                    .or_else(|| app.project.nodes.first().map(|n| n.id));
-                if let Some(id) = id {
-                    app.playtest.start(id);
-                }
-            }
-            ui.add_space(4.0);
-            if ui
-                .add_sized(
-                    [ui.available_width(), 26.0],
                     egui::Button::new(t(app.lang, "props.skeleton")),
                 )
                 .clicked()

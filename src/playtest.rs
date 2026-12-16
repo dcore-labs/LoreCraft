@@ -72,7 +72,8 @@ pub fn show(
                     ui.separator();
 
                     egui::ScrollArea::vertical()
-                        .max_height(280.0)
+                        .auto_shrink([false, false])
+                        .max_height(240.0)
                         .show(ui, |ui| {
                             ui.colored_label(n.kind.clone().color(), "●");
                             ui.heading(&n.title);
@@ -81,21 +82,19 @@ pub fn show(
 
                     ui.separator();
 
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         for output in &n.outputs {
                             if let Some(tid) = output.target {
-                                let target = project.node(tid);
-                                let target_title =
-                                    target.as_ref().map(|n| n.title.as_str()).unwrap_or("...");
-                                let label = if output.label.trim().is_empty() {
-                                    target_title.to_string()
-                                } else {
-                                    format!("{} -> {}", output.label, target_title)
-                                };
-
-                                if ui.button(&label).clicked() {
-                                    state.history.push(n.id);
-                                    state.current_id = Some(tid);
+                                if let Some(target) = project.node(tid) {
+                                    let button = egui::Button::new(
+                                        egui::RichText::new(&target.title)
+                                            .color(target.kind.header_text_color()),
+                                    )
+                                    .fill(target.kind.color());
+                                    if ui.add(button).clicked() {
+                                        state.history.push(n.id);
+                                        state.current_id = Some(tid);
+                                    }
                                 }
                             }
                         }

@@ -1,4 +1,4 @@
-use crate::app::LoreCraftApp;
+use crate::app::{LoreCraftApp, Screen};
 use crate::i18n::t;
 use crate::theme;
 use eframe::egui;
@@ -94,6 +94,42 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     app.focus_mode = !app.focus_mode;
                     ui.close_menu();
                 }
+            });
+            ui.add_enabled_ui(app.screen == Screen::Editor && app.has_open_project, |ui| {
+                ui.menu_button(t(app.lang, "menu.playtest"), |ui| {
+                    let root_id = app
+                        .project
+                        .nodes
+                        .iter()
+                        .find(|node| {
+                            !app.project.nodes.iter().any(|source| {
+                                source
+                                    .outputs
+                                    .iter()
+                                    .any(|output| output.target == Some(node.id))
+                            })
+                        })
+                        .map(|node| node.id)
+                        .or_else(|| app.project.nodes.first().map(|node| node.id));
+                    if ui.button(t(app.lang, "playtest.from_start")).clicked() {
+                        if let Some(id) = root_id {
+                            app.playtest.start(id);
+                        }
+                        ui.close_menu();
+                    }
+                    if ui
+                        .add_enabled(
+                            app.active_id.is_some(),
+                            egui::Button::new(t(app.lang, "playtest.from_selected")),
+                        )
+                        .clicked()
+                    {
+                        if let Some(id) = app.active_id {
+                            app.playtest.start(id);
+                        }
+                        ui.close_menu();
+                    }
+                });
             });
             ui.menu_button(crate::i18n::t(app.lang, "menu.help"), |ui| {
                 ui.label(crate::i18n::t(app.lang, "help.pan"));
