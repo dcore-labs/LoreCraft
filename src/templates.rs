@@ -27,6 +27,8 @@ pub fn insert_skeleton_for(kind: NodeKind, content: &mut String, lang: Lang) {
         (NodeKind::Lore, Lang::Ru) => {
             "[ИСТОЧНИК]\nЗаписка, легенда, надпись на камне или слух.\n\n[СУТЬ]\nЧто узнаёт игрок о мире?\n\n[СВЯЗЬ С СЮЖЕТОМ]\nНа что это намекает?\n"
         }
+        (NodeKind::End, Lang::En) => "[ENDING]\nHow does the story conclude?\n",
+        (NodeKind::End, Lang::Ru) => "[ФИНАЛ]\nЧем заканчивается история?\n",
     };
 
     if !content.is_empty() && !content.ends_with('\n') {

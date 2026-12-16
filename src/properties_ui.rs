@@ -164,13 +164,45 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         t(app.lang, "props.min")
     ));
     ui.add_space(6.0);
-    if ui.add_sized([ui.available_width(), 26.0], egui::Button::new(t(app.lang, "props.add_branch"))).clicked() {
-        if let Some(src) = app.active_id {
-            let below = app.canvas.node_rects.get(&src).map(|r| r.height() / app.project.zoom + 50.0).unwrap_or(300.0);
-            let label = if app.lang == crate::i18n::Lang::En { "Branch" } else { "Ветка" };
-            if let Some(id) = app.project.add_branch(src, below, label, t(app.lang, "node.scene")) { crate::layout::auto_layout(&mut app.project); app.active_id = Some(id); }
+    let branch_src = app.active_id;
+    ui.menu_button(t(app.lang, "props.add_branch"), |ui| {
+        for kind in [
+            NodeKind::Scene,
+            NodeKind::Quest,
+            NodeKind::Dialogue,
+            NodeKind::Lore,
+            NodeKind::End,
+        ] {
+            if ui.button(kind.label(app.lang)).clicked() {
+                if let Some(src) = branch_src {
+                    let has_plot_child = app.project.node(src).is_some_and(|node| {
+                        node.outputs
+                            .iter()
+                            .filter_map(|p| p.target)
+                            .filter_map(|id| app.project.node(id))
+                            .any(|child| matches!(child.kind, NodeKind::Scene | NodeKind::End))
+                    });
+                    if kind != NodeKind::Scene || !has_plot_child {
+                        let below = app
+                            .canvas
+                            .node_rects
+                            .get(&src)
+                            .map(|r| r.height() / app.project.zoom.max(0.01) + 50.0)
+                            .unwrap_or(300.0);
+                        let label = t(app.lang, "node.branch");
+                        let title = kind.label(app.lang);
+                        if let Some(id) =
+                            app.project.add_typed_branch(src, kind, below, label, title)
+                        {
+                            crate::layout::auto_layout(&mut app.project);
+                            app.active_id = Some(id);
+                        }
+                    }
+                }
+                ui.close_menu();
+            }
         }
-    }
+    });
     ui.add_space(4.0);
     if ui
         .add_sized(

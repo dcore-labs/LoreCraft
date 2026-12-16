@@ -92,7 +92,9 @@ pub fn show(
     let signature = signature.finish();
     let layout_changed = state.layout_signature != Some(signature);
     state.layout_signature = Some(signature);
-    state.node_heights.retain(|id, _| project.nodes.iter().any(|node| node.id == *id));
+    state
+        .node_heights
+        .retain(|id, _| project.nodes.iter().any(|node| node.id == *id));
     if layout_changed {
         crate::layout::auto_layout_with_heights(project, &state.node_heights);
     }
@@ -124,6 +126,9 @@ pub fn show(
             .order(egui::Order::Middle)
             .show(ui.ctx(), |ui| {
                 ui.set_clip_rect(rect);
+                let spine_ports: std::collections::HashSet<u64> = project.nodes[idx].outputs.iter().filter_map(|port| {
+                    port.target.and_then(|id| project.node(id)).filter(|target| matches!(target.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::End)).map(|_| port.id)
+                }).collect();
                 let node = &mut project.nodes[idx];
                 show_node_content(
                     ui,
@@ -133,12 +138,50 @@ pub fn show(
                     active_id,
                     &mut state.pending_wire,
                     &mut fresh_ports,
+                    &spine_ports,
                     lang,
                 );
             });
         fresh_rects.insert(node_id, area.response.rect);
         if area.response.clicked() {
             *active_id = Some(node_id);
+        }
+    }
+
+    let auto_parent = project
+        .nodes
+        .iter()
+        .find(|node| {
+            node.kind == crate::graph::NodeKind::Scene
+                && node.content.trim().chars().count() >= 15
+                && node.content.split_whitespace().count() >= 2
+                && !node
+                    .outputs
+                    .iter()
+                    .filter_map(|port| port.target)
+                    .filter_map(|id| project.node(id))
+                    .any(|child| {
+                        matches!(
+                            child.kind,
+                            crate::graph::NodeKind::Scene | crate::graph::NodeKind::End
+                        )
+                    })
+        })
+        .map(|node| node.id);
+    if let Some(parent) = auto_parent {
+        let branch_word = crate::i18n::t(lang, "node.branch");
+        let scene_word = crate::i18n::t(lang, "node.scene");
+        if project
+            .add_typed_branch(
+                parent,
+                crate::graph::NodeKind::Scene,
+                300.0,
+                branch_word,
+                scene_word,
+            )
+            .is_some()
+        {
+            crate::layout::auto_layout_with_heights(project, &state.node_heights);
         }
     }
 
@@ -163,10 +206,18 @@ pub fn show(
             }
         }
     }
+    let mut height_changed = false;
     for node in &project.nodes {
         if let Some(rect) = state.node_rects.get(&node.id) {
-            state.node_heights.insert(node.id, rect.height() / zoom);
+            let height = rect.height() / zoom;
+            if state.node_heights.get(&node.id).is_some_and(|previous| (height - previous).abs() > 1.0) {
+                height_changed = true;
+            }
+            state.node_heights.insert(node.id, height);
         }
+    }
+    if height_changed {
+        crate::layout::auto_layout_with_heights(project, &state.node_heights);
     }
 
     // --- Завершение перетаскивания провода ---
@@ -200,7 +251,11 @@ pub fn show(
         if let Some(r) = state.node_rects.get(&n.id) {
             let c = input_pos(r);
             ports_painter.circle_filled(c, 6.0 * zoom, egui::Color32::from_rgb(20, 22, 27));
-            ports_painter.circle_stroke(c, 6.0 * zoom, egui::Stroke::new(2.0 * zoom, n.kind.clone().color()));
+            ports_painter.circle_stroke(
+                c,
+                6.0 * zoom,
+                egui::Stroke::new(2.0 * zoom, n.kind.clone().color()),
+            );
         }
     }
     if let Some((src_id, port_id)) = state.pending_wire {
@@ -208,7 +263,13 @@ pub fn show(
             state.port_pos.get(&(src_id, port_id)).copied(),
             ctx.input(|i| i.pointer.latest_pos()),
         ) {
-            draw_curve(&ports_painter, from, pointer, egui::Color32::WHITE, 2.0 * zoom);
+            draw_curve(
+                &ports_painter,
+                from,
+                pointer,
+                egui::Color32::WHITE,
+                2.0 * zoom,
+            );
         }
     }
 }

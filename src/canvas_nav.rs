@@ -22,7 +22,12 @@ pub fn center_on(
 }
 
 /// Колесо мыши вокруг курсора; точка мира под курсором остаётся на месте.
-pub fn handle_zoom(project: &mut LoreCraftProject, state: &mut CanvasState, ctx: &egui::Context, rect: egui::Rect) {
+pub fn handle_zoom(
+    project: &mut LoreCraftProject,
+    state: &mut CanvasState,
+    ctx: &egui::Context,
+    rect: egui::Rect,
+) {
     let Some(pointer) = ctx.input(|i| i.pointer.latest_pos()) else {
         return;
     };
@@ -31,13 +36,17 @@ pub fn handle_zoom(project: &mut LoreCraftProject, state: &mut CanvasState, ctx:
     }
     let scroll = ctx.input(|i| {
         let raw = i.raw_scroll_delta.y;
-        if raw != 0.0 { raw } else { i.smooth_scroll_delta.y }
+        if raw != 0.0 {
+            raw
+        } else {
+            i.smooth_scroll_delta.y
+        }
     });
     if scroll == 0.0 {
         return;
     }
     state.zoom_accum += scroll;
-    const STEPS: [f32; 11] = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0];
+    const STEPS: [f32; 13] = [0.25, 0.35, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0];
     const THRESHOLD: f32 = 40.0;
     if state.zoom_accum.abs() < THRESHOLD {
         return;
@@ -46,12 +55,23 @@ pub fn handle_zoom(project: &mut LoreCraftProject, state: &mut CanvasState, ctx:
     state.zoom_accum = 0.0;
     let old_zoom = project.zoom;
     let next = if direction > 0.0 {
-        STEPS.iter().copied().find(|step| *step > old_zoom + 0.001).unwrap_or(*STEPS.last().unwrap())
+        STEPS
+            .iter()
+            .copied()
+            .find(|step| *step > old_zoom + 0.001)
+            .unwrap_or(*STEPS.last().unwrap())
     } else {
-        STEPS.iter().rev().copied().find(|step| *step < old_zoom - 0.001).unwrap_or(STEPS[0])
+        STEPS
+            .iter()
+            .rev()
+            .copied()
+            .find(|step| *step < old_zoom - 0.001)
+            .unwrap_or(STEPS[0])
     };
     let new_zoom = next;
-    if (new_zoom - old_zoom).abs() < f32::EPSILON { return; }
+    if (new_zoom - old_zoom).abs() < f32::EPSILON {
+        return;
+    }
     let local = pointer - rect.min.to_vec2();
     let world = [
         (local.x - project.pan[0]) / old_zoom,

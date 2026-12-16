@@ -104,7 +104,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     match action {
                         crate::tree::TreeAction::Select(id)
                         | crate::tree::TreeAction::Center(id) => app.select_and_center(id),
-                        crate::tree::TreeAction::Branch(id) => {
+                        crate::tree::TreeAction::Branch(id, kind) => {
                             let below = app
                                 .canvas
                                 .node_rects
@@ -112,13 +112,27 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                                 .map(|rect| rect.height() / app.project.zoom.max(0.01) + 50.0)
                                 .unwrap_or(300.0);
                             let branch_word = t(app.lang, "node.branch");
-                            let scene_word = t(app.lang, "node.scene");
-                            if let Some(new_id) = app.project.add_branch_with_labels(
-                                id,
-                                below,
-                                branch_word,
-                                scene_word,
-                            ) {
+                            let title_word = kind.label(app.lang);
+                            let has_plot_child = app.project.node(id).is_some_and(|node| {
+                                node.outputs
+                                    .iter()
+                                    .filter_map(|p| p.target)
+                                    .filter_map(|target| app.project.node(target))
+                                    .any(|child| {
+                                        matches!(
+                                            child.kind,
+                                            crate::graph::NodeKind::Scene
+                                                | crate::graph::NodeKind::End
+                                        )
+                                    })
+                            });
+                            if (kind != crate::graph::NodeKind::Scene || !has_plot_child)
+                                && app
+                                    .project
+                                    .add_typed_branch(id, kind, below, branch_word, title_word)
+                                    .is_some()
+                            {
+                                let new_id = app.project.next_id - 1;
                                 crate::layout::auto_layout(&mut app.project);
                                 app.select_and_center(new_id);
                             }

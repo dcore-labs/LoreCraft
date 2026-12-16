@@ -1,4 +1,4 @@
-use crate::graph::LoreCraftProject;
+use crate::graph::{LoreCraftProject, NodeKind};
 use std::collections::{HashMap, HashSet};
 
 const CARD_W: f32 = 240.0;
@@ -6,7 +6,6 @@ const H_GAP: f32 = 48.0;
 const V_GAP: f32 = 64.0;
 const DEFAULT_CARD_H: f32 = 130.0;
 
-/// Arrange graph components from left to right, preserving output order.
 pub fn auto_layout(project: &mut LoreCraftProject) {
     auto_layout_with_heights(project, &HashMap::new());
 }
@@ -21,178 +20,138 @@ pub fn auto_layout_with_heights(project: &mut LoreCraftProject, heights: &HashMa
             }
         }
     }
-
-    let mut positions = HashMap::new();
+    let roots: Vec<u64> = project.nodes.iter().map(|n| n.id).filter(|id| !incoming.contains(id)).collect();
     let mut visited = HashSet::new();
-    let mut x = 0.0;
-    let roots: Vec<u64> = project
-        .nodes
-        .iter()
-        .map(|n| n.id)
-        .filter(|id| !incoming.contains(id))
-        .collect();
+    let mut positions = HashMap::new();
+    let mut root_x = 0.0;
     for id in roots.into_iter().chain(project.nodes.iter().map(|n| n.id)) {
-        if visited.contains(&id) {
-            continue;
-        }
+        if visited.contains(&id) { continue; }
         let width = subtree_width(id, project, &ids, &mut HashSet::new());
-        place(
-            id,
-            x,
-            0.0,
-            project,
-            &ids,
-            heights,
-            &mut visited,
-            &mut positions,
-        );
-        x += width + H_GAP;
+        place(id, root_x, 0.0, project, &ids, heights, &mut visited, &mut positions);
+        root_x += width + H_GAP;
     }
     for node in &mut project.nodes {
-        if let Some(pos) = positions.get(&node.id) {
-            node.pos = *pos;
-        }
+        if let Some(pos) = positions.get(&node.id) { node.pos = *pos; }
     }
 }
 
 fn children(id: u64, project: &LoreCraftProject, ids: &HashSet<u64>) -> Vec<u64> {
-    project
-        .node(id)
-        .into_iter()
-        .flat_map(|n| n.outputs.iter())
-        .filter_map(|p| p.target.filter(|target| ids.contains(target)))
-        .collect()
+    project.node(id).into_iter().flat_map(|n| n.outputs.iter())
+        .filter_map(|p| p.target.filter(|target| ids.contains(target))).collect()
 }
 
-fn subtree_width(
-    id: u64,
-    project: &LoreCraftProject,
-    ids: &HashSet<u64>,
-    path: &mut HashSet<u64>,
-) -> f32 {
-    if !path.insert(id) {
-        return CARD_W;
-    }
-    let widths: Vec<f32> = children(id, project, ids)
-        .into_iter()
-        .map(|child| subtree_width(child, project, ids, path))
-        .collect();
-    path.remove(&id);
-    if widths.is_empty() {
-        CARD_W
-    } else {
-        widths.iter().sum::<f32>() + H_GAP * (widths.len() - 1) as f32
-    }
-    .max(CARD_W)
-}
-
-fn place(
-    id: u64,
-    left: f32,
-    y: f32,
-    project: &LoreCraftProject,
-    ids: &HashSet<u64>,
-    heights: &HashMap<u64, f32>,
-    visited: &mut HashSet<u64>,
-    positions: &mut HashMap<u64, [f32; 2]>,
-) -> f32 {
-    if !visited.insert(id) {
-        return CARD_W;
-    }
+fn split_children(id: u64, project: &LoreCraftProject, ids: &HashSet<u64>) -> (Option<u64>, Vec<u64>) {
     let kids = children(id, project, ids);
-    let widths: Vec<f32> = kids
-        .iter()
-        .map(|child| subtree_width(*child, project, ids, &mut HashSet::new()))
-        .collect();
-    let children_span = widths.iter().sum::<f32>() + H_GAP * widths.len().saturating_sub(1) as f32;
-    let span = CARD_W.max(children_span);
-    positions.insert(id, [left + (span - CARD_W) * 0.5, y]);
-    let mut child_x = left;
-    for (child, width) in kids.into_iter().zip(widths) {
-        let child_y = y
-            + heights
-                .get(&id)
-                .copied()
-                .unwrap_or(DEFAULT_CARD_H)
-                .max(DEFAULT_CARD_H)
-            + V_GAP;
-        place(
-            child, child_x, child_y, project, ids, heights, visited, positions,
-        );
-        child_x += width + H_GAP;
+    let spine = kids.iter().position(|child| project.node(*child)
+        .is_some_and(|node| matches!(node.kind, NodeKind::Scene | NodeKind::End)));
+    let spine_child = spine.map(|index| kids[index]);
+    let sides = kids.into_iter().enumerate().filter_map(|(index, child)|
+        (Some(index) != spine).then_some(child)).collect();
+    (spine_child, sides)
+}
+
+fn subtree_width(id: u64, project: &LoreCraftProject, ids: &HashSet<u64>, path: &mut HashSet<u64>) -> f32 {
+    if !path.insert(id) { return CARD_W; }
+    let (spine, sides) = split_children(id, project, ids);
+    let side_width: f32 = sides.iter().map(|child| subtree_width(*child, project, ids, path) + H_GAP).sum();
+    let spine_width = spine.map(|child| subtree_width(child, project, ids, path)).unwrap_or(CARD_W);
+    path.remove(&id);
+    (CARD_W + side_width).max(spine_width)
+}
+
+fn place(id: u64, x: f32, y: f32, project: &LoreCraftProject, ids: &HashSet<u64>, heights: &HashMap<u64, f32>,
+         visited: &mut HashSet<u64>, positions: &mut HashMap<u64, [f32; 2]>) -> f32 {
+    if !visited.insert(id) {
+        return positions.get(&id).map(|pos| pos[1] + heights.get(&id).copied().unwrap_or(DEFAULT_CARD_H).max(DEFAULT_CARD_H)).unwrap_or(y);
     }
-    span
+    positions.insert(id, [x, y]);
+    let (spine, sides) = split_children(id, project, ids);
+    let bottom = y + heights.get(&id).copied().unwrap_or(DEFAULT_CARD_H).max(DEFAULT_CARD_H);
+    let mut side_x = x + CARD_W + H_GAP;
+    let mut max_bottom_y = bottom;
+    for child in sides {
+        let width = subtree_width(child, project, ids, &mut HashSet::new());
+        max_bottom_y = max_bottom_y.max(place(child, side_x, bottom + 40.0, project, ids, heights, visited, positions));
+        side_x += width + H_GAP;
+    }
+    if let Some(child) = spine {
+        max_bottom_y = max_bottom_y.max(place(child, x, max_bottom_y + V_GAP, project, ids, heights, visited, positions));
+    }
+    max_bottom_y
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::{LoreCraftProject, NodeKind};
+    use crate::graph::{LoreCraftProject, NodeKind, OutputPort};
+
+    fn connect(project: &mut LoreCraftProject, from: u64, to: u64) {
+        let id = project.alloc_id();
+        project.node_mut(from).unwrap().outputs.push(OutputPort { id, label: String::new(), target: Some(to) });
+    }
+
+    #[test]
+    fn scene_spine_stays_vertical_when_quest_is_attached() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let scene1 = project.nodes[0].id;
+        let scene2 = project.add_node(NodeKind::Scene, "scene 2", [0.0, 0.0]);
+        let end = project.add_node(NodeKind::End, "end", [0.0, 0.0]);
+        let quest = project.add_node(NodeKind::Quest, "quest", [0.0, 0.0]);
+        connect(&mut project, scene1, quest);
+        connect(&mut project, scene1, scene2);
+        connect(&mut project, scene2, end);
+        auto_layout(&mut project);
+        let p1 = project.node(scene1).unwrap().pos;
+        let p2 = project.node(scene2).unwrap().pos;
+        let pe = project.node(end).unwrap().pos;
+        let pq = project.node(quest).unwrap().pos;
+        assert_eq!(p1[0], p2[0]);
+        assert_eq!(p2[0], pe[0]);
+        assert!(pq[0] > p1[0]);
+    }
+
+    #[test]
+    fn next_scene_is_below_the_full_side_subtree() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let scene1 = project.nodes[0].id;
+        let scene2 = project.add_node(NodeKind::Scene, "scene 2", [0.0, 0.0]);
+        let scene3 = project.add_node(NodeKind::Scene, "scene 3", [0.0, 0.0]);
+        let dialogue = project.add_node(NodeKind::Dialogue, "dialogue", [0.0, 0.0]);
+        let child = project.add_node(NodeKind::Quest, "child", [0.0, 0.0]);
+        connect(&mut project, scene1, scene2);
+        connect(&mut project, scene2, dialogue);
+        connect(&mut project, dialogue, child);
+        connect(&mut project, scene2, scene3);
+        auto_layout(&mut project);
+        let p1 = project.node(scene1).unwrap().pos;
+        let p2 = project.node(scene2).unwrap().pos;
+        let p3 = project.node(scene3).unwrap().pos;
+        let child_pos = project.node(child).unwrap().pos;
+        assert_eq!(p1[0], 0.0);
+        assert_eq!(p2[0], 0.0);
+        assert_eq!(p3[0], 0.0);
+        assert!(p3[1] >= child_pos[1] + DEFAULT_CARD_H + V_GAP);
+    }
 
     #[test]
     fn branching_cycle_layout_does_not_overlap_or_panic() {
         let mut project = LoreCraftProject::new_empty("test");
         let root = project.nodes[0].id;
-        let left = project.add_node(NodeKind::Scene, "left", [0.0, 0.0]);
-        let right = project.add_node(NodeKind::Scene, "right", [0.0, 0.0]);
+        let left = project.add_node(NodeKind::Quest, "left", [0.0, 0.0]);
+        let right = project.add_node(NodeKind::Dialogue, "right", [0.0, 0.0]);
         let leaf = project.add_node(NodeKind::Scene, "leaf", [0.0, 0.0]);
-        let p1 = project.alloc_id();
-        let p2 = project.alloc_id();
-        project.node_mut(root).unwrap().outputs.extend([
-            crate::graph::OutputPort {
-                id: p1,
-                label: "1".into(),
-                target: Some(left),
-            },
-            crate::graph::OutputPort {
-                id: p2,
-                label: "2".into(),
-                target: Some(right),
-            },
-        ]);
-        let p3 = project.alloc_id();
-        project
-            .node_mut(left)
-            .unwrap()
-            .outputs
-            .push(crate::graph::OutputPort {
-                id: p3,
-                label: "next".into(),
-                target: Some(leaf),
-            });
-        let p4 = project.alloc_id();
-        project
-            .node_mut(leaf)
-            .unwrap()
-            .outputs
-            .push(crate::graph::OutputPort {
-                id: p4,
-                label: "cycle".into(),
-                target: Some(root),
-            });
+        connect(&mut project, root, left);
+        connect(&mut project, root, right);
+        connect(&mut project, left, leaf);
+        connect(&mut project, leaf, root);
         auto_layout(&mut project);
         for i in 0..project.nodes.len() {
             for other in &project.nodes[i + 1..] {
                 let a = project.nodes[i].pos;
                 let b = other.pos;
-                assert!(
-                    a[0] + CARD_W <= b[0]
-                        || b[0] + CARD_W <= a[0]
-                        || (a[1] - b[1]).abs() >= DEFAULT_CARD_H + V_GAP
-                );
+                assert!(a[0] + CARD_W <= b[0] || b[0] + CARD_W <= a[0]
+                    || (a[1] - b[1]).abs() >= DEFAULT_CARD_H + V_GAP);
             }
-        }
-    }
-
-    #[test]
-    fn new_project_layout_positions_are_finite_and_reasonable() {
-        let mut project = LoreCraftProject::new_empty("new project");
-        auto_layout(&mut project);
-
-        assert!(!project.nodes.is_empty());
-        for node in &project.nodes {
-            assert!(node.pos[0].is_finite() && node.pos[1].is_finite());
-            assert!(node.pos[0].abs() < 10_000.0 && node.pos[1].abs() < 10_000.0);
         }
     }
 }

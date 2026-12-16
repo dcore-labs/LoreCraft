@@ -1,4 +1,4 @@
-use crate::graph::LoreCraftProject;
+use crate::graph::{LoreCraftProject, NodeKind};
 use eframe::egui;
 use std::collections::HashSet;
 
@@ -6,7 +6,7 @@ use std::collections::HashSet;
 pub enum TreeAction {
     Select(u64),
     Center(u64),
-    Branch(u64),
+    Branch(u64, NodeKind),
     Delete(u64),
     ToggleCollapse,
 }
@@ -125,10 +125,20 @@ fn visit(
                 *action = Some(TreeAction::Center(id));
                 ui.close_menu();
             }
-            if ui.button(crate::i18n::t(lang, "tree.branch")).clicked() {
-                *action = Some(TreeAction::Branch(id));
-                ui.close_menu();
-            }
+            ui.menu_button(crate::i18n::t(lang, "tree.branch"), |ui| {
+                for kind in [
+                    NodeKind::Scene,
+                    NodeKind::Quest,
+                    NodeKind::Dialogue,
+                    NodeKind::Lore,
+                    NodeKind::End,
+                ] {
+                    if ui.button(kind.label(lang)).clicked() {
+                        *action = Some(TreeAction::Branch(id, kind));
+                        ui.close_menu();
+                    }
+                }
+            });
             if project.nodes.len() > 1 && ui.button(crate::i18n::t(lang, "tree.delete")).clicked() {
                 *action = Some(TreeAction::Delete(id));
                 ui.close_menu();
@@ -139,44 +149,9 @@ fn visit(
         mark_descendants(project, &children, visited);
         return;
     }
-    for port in &node.outputs {
-        if let Some(target) = port.target {
-            if visited.contains(&target) {
-                ui.horizontal(|ui| {
-                    ui.add_space((depth + 1) as f32 * 11.0);
-                    ui.add_sized(
-                        [ui.available_width(), 16.0],
-                        egui::Label::new(egui::RichText::new(format!(
-                            "-> {} ({})",
-                            port.label,
-                            crate::i18n::t(lang, "tree.already_above")
-                        ))
-                        .small()
-                        .color(egui::Color32::GRAY))
-                        .truncate(),
-                    );
-                });
-            } else {
-                ui.horizontal(|ui| {
-                    ui.add_space((depth + 1) as f32 * 11.0);
-                    ui.add_sized(
-                        [ui.available_width(), 16.0],
-                        egui::Label::new(egui::RichText::new(format!("-> {}", port.label)).small())
-                            .truncate(),
-                    );
-                });
-                visit(
-                    ui,
-                    project,
-                    target,
-                    visited,
-                    depth + 1,
-                    active_id,
-                    action,
-                    lang,
-                    collapsed_nodes,
-                );
-            }
+    for target in children {
+        if !visited.contains(&target) {
+            visit(ui, project, target, visited, depth + 1, active_id, action, lang, collapsed_nodes);
         }
     }
 }

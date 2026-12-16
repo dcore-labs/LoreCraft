@@ -1,11 +1,12 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NodeKind {
     Scene,
     Quest,
     Dialogue,
     Lore,
+    End,
 }
 
 impl Default for NodeKind {
@@ -15,11 +16,12 @@ impl Default for NodeKind {
 }
 
 impl NodeKind {
-    pub const ALL: [NodeKind; 4] = [
+    pub const ALL: [NodeKind; 5] = [
         NodeKind::Scene,
         NodeKind::Quest,
         NodeKind::Dialogue,
         NodeKind::Lore,
+        NodeKind::End,
     ];
 
     pub fn label(self, lang: crate::i18n::Lang) -> &'static str {
@@ -29,12 +31,14 @@ impl NodeKind {
                 NodeKind::Quest => "Quest",
                 NodeKind::Dialogue => "Dialogue",
                 NodeKind::Lore => "Lore",
+                NodeKind::End => "End",
             },
             crate::i18n::Lang::Ru => match self {
                 NodeKind::Scene => "Сцена",
                 NodeKind::Quest => "Квест",
                 NodeKind::Dialogue => "Диалог",
                 NodeKind::Lore => "Лор",
+                NodeKind::End => "Конец",
             },
         }
     }
@@ -45,6 +49,16 @@ impl NodeKind {
             NodeKind::Quest => eframe::egui::Color32::from_rgb(0, 196, 154),
             NodeKind::Dialogue => eframe::egui::Color32::from_rgb(155, 107, 255),
             NodeKind::Lore => eframe::egui::Color32::from_rgb(229, 169, 60),
+            NodeKind::End => eframe::egui::Color32::from_rgb(240, 242, 245),
+        }
+    }
+
+    pub fn header_text_color(&self) -> eframe::egui::Color32 {
+        match self {
+            NodeKind::Scene | NodeKind::Dialogue => eframe::egui::Color32::WHITE,
+            NodeKind::Quest | NodeKind::Lore | NodeKind::End => {
+                eframe::egui::Color32::from_rgb(18, 20, 24)
+            }
         }
     }
 }
@@ -161,7 +175,23 @@ impl LoreCraftProject {
         branch_word: &str,
         scene_word: &str,
     ) -> Option<u64> {
+        self.add_typed_branch(src, NodeKind::Scene, below, branch_word, scene_word)
+    }
+
+    pub fn add_typed_branch(
+        &mut self,
+        src: u64,
+        kind: NodeKind,
+        below: f32,
+        branch_word: &str,
+        title_word: &str,
+    ) -> Option<u64> {
         let pos = self.nodes.iter().find(|n| n.id == src)?.pos;
+        let title = if kind == NodeKind::Scene {
+            self.next_node_title(title_word)
+        } else {
+            format!("{} {}", title_word, self.next_id)
+        };
         let new_id = self.alloc_id();
         let port_id = self.alloc_id();
         let offset_x = self
@@ -180,8 +210,8 @@ impl LoreCraftProject {
         }
         self.nodes.push(GraphNode {
             id: new_id,
-            kind: NodeKind::Scene,
-            title: format!("{} {}", scene_word, new_id),
+            kind,
+            title,
             content: String::new(),
             pos: [pos[0] + offset_x, pos[1] + below],
             outputs: Vec::new(),
@@ -214,8 +244,7 @@ impl LoreCraftProject {
         let ids: Vec<u64> = self.nodes.iter().map(|n| n.id).collect();
         // Remove outputs targeting non-existent nodes
         for node in &mut self.nodes {
-            node.outputs
-                .retain(|p| p.target.map_or(false, |t| ids.contains(&t)));
+            node.outputs.retain(|p| p.target.is_some_and(|t| ids.contains(&t)));
         }
         // Ensure next_id is greater than all node ids
         if self.nodes.is_empty() {

@@ -2,6 +2,7 @@ use crate::graph::GraphNode;
 use crate::i18n::t;
 use eframe::egui;
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 pub type PendingWire = (u64, u64);
 pub const NODE_W: f32 = 240.0;
@@ -18,11 +19,13 @@ pub fn show_node_content(
     active_id: &mut Option<u64>,
     pending_wire: &mut Option<PendingWire>,
     port_pos: &mut HashMap<(u64, u64), egui::Pos2>,
+    spine_ports: &HashSet<u64>,
     lang: crate::i18n::Lang,
 ) {
     let node_id = node.id;
     let width = NODE_W * zoom;
-    let color = node.kind.clone().color();
+    let color = node.kind.color();
+    let header_text_color = node.kind.header_text_color();
     ui.set_width(width);
     let stroke = if is_active {
         egui::Stroke::new(2.0 * zoom, color)
@@ -50,6 +53,7 @@ pub fn show_node_content(
                     let title = ui.add(
                         egui::TextEdit::singleline(&mut node.title)
                             .font(egui::FontId::proportional(14.0 * zoom))
+                            .text_color(header_text_color)
                             .desired_width(f32::INFINITY)
                             .frame(false),
                     );
@@ -63,6 +67,7 @@ pub fn show_node_content(
                     let content = ui.add(
                         egui::TextEdit::multiline(&mut node.content)
                             .font(egui::FontId::monospace(13.0 * zoom))
+                            .text_color(egui::Color32::from_rgb(230, 234, 240))
                             .hint_text(t(lang, "node.content_hint"))
                             .desired_width(width - 2.0 * pad(zoom))
                             .desired_rows(3)
@@ -72,17 +77,22 @@ pub fn show_node_content(
                         *active_id = Some(node_id);
                     }
                 });
-            if !node.outputs.is_empty() {
+            let connected_outputs: Vec<_> = node.outputs.iter().filter(|port| port.target.is_some()).collect();
+            if !connected_outputs.is_empty() {
                 ui.add_space(5.0 * zoom);
-                let count = node.outputs.len();
                 let left = ui.min_rect().left() + pad(zoom);
                 let right = ui.min_rect().right() - pad(zoom);
                 let y = ui.min_rect().bottom() - 5.0 * zoom;
-                for (i, port) in node.outputs.iter().enumerate() {
-                    let x = if count == 1 {
-                        (left + right) * 0.5
+                let branch_ports: Vec<u64> = connected_outputs.iter().filter(|port| !spine_ports.contains(&port.id)).map(|port| port.id).collect();
+                let branch_start = (left + right) * 0.5 + 10.0 * zoom;
+                for port in connected_outputs {
+                    let x = if spine_ports.contains(&port.id) {
+                        ui.min_rect().center().x
+                    } else if branch_ports.len() == 1 {
+                        (branch_start + right) * 0.5
                     } else {
-                        left + (right - left) * i as f32 / (count - 1) as f32
+                        let branch_index = branch_ports.iter().position(|id| *id == port.id).unwrap_or(0);
+                        branch_start + (right - branch_start) * branch_index as f32 / (branch_ports.len() - 1) as f32
                     };
                     let rect = egui::Rect::from_center_size(
                         egui::pos2(x, y),

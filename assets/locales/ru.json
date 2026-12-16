@@ -45,6 +45,7 @@
   "node.lore": "Лор",
   "node.content_hint": "Текст сцены, квеста или диалога...",
   "node.branch": "Ветка",
+  "node.end": "Конец",
   "node.add_branch": "+ Ветку",
   "node.add_port": "+ Порт",
   "props.title": "Инспектор",

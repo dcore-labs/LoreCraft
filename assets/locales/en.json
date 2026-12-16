@@ -45,6 +45,7 @@
   "node.lore": "Lore",
   "node.content_hint": "Scene text, quest or dialogue...",
   "node.branch": "Branch",
+  "node.end": "End",
   "node.add_branch": "+ Branch",
   "node.add_port": "+ Port",
   "props.title": "Inspector",
