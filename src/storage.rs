@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 const RECENT_FILE: &str = "lorecraft_recent.json";
 pub const AUTOSAVE_FILE: &str = "lorecraft_autosave.lorecraft";
+const AUTOSAVE_PATH_FILE: &str = "lorecraft_autosave.path";
 
 pub fn pick_new_project_path() -> Option<PathBuf> {
     rfd::FileDialog::new()
@@ -24,7 +25,10 @@ pub fn save_project(path: &Path, project: &LoreCraftProject) -> Result<(), Strin
     fs::write(path, json).map_err(|e| format!("Ошибка записи: {}", e))
 }
 
-pub fn write_autosave(project: &LoreCraftProject) -> Result<(), String> {
+pub fn write_autosave(
+    project: &LoreCraftProject,
+    source_path: Option<&Path>,
+) -> Result<(), String> {
     let path = Path::new(AUTOSAVE_FILE);
     let temporary = Path::new("lorecraft_autosave.tmp");
     let backup = Path::new("lorecraft_autosave.bak");
@@ -45,6 +49,12 @@ pub fn write_autosave(project: &LoreCraftProject) -> Result<(), String> {
         return Err(format!("Ошибка замены автосохранения: {}", error));
     }
     let _ = fs::remove_file(backup);
+    if let Some(source_path) = source_path {
+        fs::write(AUTOSAVE_PATH_FILE, source_path.to_string_lossy().as_ref())
+            .map_err(|e| format!("Ошибка записи пути автосохранения: {}", e))?;
+    } else {
+        let _ = fs::remove_file(AUTOSAVE_PATH_FILE);
+    }
     Ok(())
 }
 
@@ -56,6 +66,13 @@ pub fn remove_autosave() {
     let _ = fs::remove_file(AUTOSAVE_FILE);
     let _ = fs::remove_file("lorecraft_autosave.tmp");
     let _ = fs::remove_file("lorecraft_autosave.bak");
+    let _ = fs::remove_file(AUTOSAVE_PATH_FILE);
+}
+
+pub fn load_autosave_source_path() -> Option<PathBuf> {
+    let path = fs::read_to_string(AUTOSAVE_PATH_FILE).ok()?;
+    let path = path.trim();
+    (!path.is_empty()).then(|| PathBuf::from(path))
 }
 
 pub fn load_autosave() -> Result<LoreCraftProject, String> {
@@ -134,6 +151,12 @@ fn migrate_old_cards(text: &str) -> Option<LoreCraftProject> {
                 label: "Далее".to_string(),
                 target: None,
             }],
+            lore_note: None,
+            gameplay_note: None,
+            reference_note: None,
+            lore_hidden: false,
+            gameplay_hidden: false,
+            reference_hidden: false,
         });
         if let Some((prev_node, prev_port_id)) = prev_port.take() {
             if let Some(prev) = project.node_mut(prev_node) {

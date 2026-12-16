@@ -31,25 +31,18 @@ pub fn show(
     ui.vertical_centered(|ui| {
         ui.allocate_ui(egui::vec2(width, available_height), |ui| {
             // Шапка
-            egui::Grid::new("focus_header").show(ui, |ui| {
+            ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new(node.kind.clone().label(lang))
                         .color(node.kind.clone().color()),
                 );
                 ui.label(egui::RichText::new(&node.title).strong());
-                ui.label(egui::RichText::new(t(lang, "props.skeleton")).strong());
                 ui.add_enabled_ui(!sprint.is_active(), |ui| {
                     if ui.button(t(lang, "props.skeleton")).clicked() {
                         out.insert_skeleton = true;
                     }
                 });
-                ui.label(egui::RichText::new(t(lang, "focus.sprint")).strong());
-                ui.add_enabled_ui(!sprint.is_active(), |ui| {
-                    if ui.button(t(lang, "focus.sprint")).clicked() {
-                        out.toggle_sprint = true;
-                    }
-                });
-                ui.add_enabled_ui(sprint.is_active(), |ui| {
+                if sprint.is_active() {
                     let (m, s) = sprint.remaining_mm_ss();
                     if ui
                         .button(format!("{} ({:02}:{:02})", t(lang, "focus.stop"), m, s))
@@ -57,11 +50,12 @@ pub fn show(
                     {
                         out.toggle_sprint = true;
                     }
-                });
-                ui.label(egui::RichText::new(t(lang, "focus.exit")).strong());
+                } else if ui.button(t(lang, "focus.sprint")).clicked() {
+                    out.toggle_sprint = true;
+                }
                 ui.add_enabled_ui(!sprint.is_active(), |ui| {
                     if ui.button(t(lang, "focus.exit")).clicked() {
-                        out.toggle_sprint = true;
+                        out.exit = true;
                     }
                 });
             });
@@ -73,10 +67,10 @@ pub fn show(
             } else {
                 egui::RichText::new(format!(
                     "{}: {}  |  {}: ~{} {}",
-                    t(lang, "props.read"),
-                    minutes,
                     t(lang, "props.words"),
                     words,
+                    t(lang, "props.read"),
+                    minutes,
                     t(lang, "props.min")
                 ))
             };

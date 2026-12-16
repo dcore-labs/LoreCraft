@@ -5,6 +5,73 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 pub const RENDER_SCALE: f32 = 2.0;
+pub const WING_W: f32 = 176.0;
+pub const WING_GAP: f32 = 8.0;
+
+pub fn show_wing(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    title: &str,
+    text: &str,
+    color: egui::Color32,
+    active_id: &mut Option<u64>,
+    node_id: u64,
+    kind_tag: &'static str,
+    double_clicked: &mut Option<u64>,
+) -> egui::Rect {
+    let wing_stroke = egui::Stroke::new(
+        RENDER_SCALE,
+        egui::Color32::from_rgb(70, 74, 84),
+    );
+    let response = ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
+        egui::Frame::NONE
+            .fill(egui::Color32::from_rgb(28, 30, 36))
+            .stroke(egui::Stroke::NONE)
+            .show(ui, |ui| {
+                ui.set_min_width(rect.width());
+                ui.set_max_width(rect.width());
+                egui::Frame::NONE
+                    .fill(color)
+                    .inner_margin(egui::Margin::symmetric(8, 4))
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(title)
+                                .font(egui::FontId::proportional(12.0 * RENDER_SCALE))
+                                .color(egui::Color32::from_rgb(18, 20, 24)),
+                        );
+                    });
+                ui.add_space(4.0 * RENDER_SCALE);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(if text.is_empty() { " " } else { text })
+                            .font(egui::FontId::monospace(22.0))
+                            .color(egui::Color32::from_rgb(230, 234, 240)),
+                    )
+                    .wrap(),
+                );
+            });
+    });
+    ui.painter().rect_stroke(
+        response.response.rect,
+        egui::CornerRadius::ZERO,
+        wing_stroke,
+        egui::StrokeKind::Inside,
+    );
+    let rect = response.response.rect;
+    let hit = ui.interact(
+        rect,
+        egui::Id::new(("node_click", kind_tag, node_id)),
+        egui::Sense::click(),
+    );
+    if hit.clicked() {
+        *active_id = Some(node_id);
+    }
+    if hit.double_clicked() {
+        *active_id = Some(node_id);
+        *double_clicked = Some(node_id);
+    }
+    rect
+}
 
 pub fn node_width(node: &GraphNode) -> f32 {
     node.width.clamp(160.0, 720.0)
@@ -25,15 +92,18 @@ pub fn show_node_content(
     let header_text_color = node.kind.header_text_color();
     ui.set_min_width(width);
     ui.set_max_width(width);
-    let stroke = if is_active {
-        egui::Stroke::new(2.0_f32 * RENDER_SCALE, color)
-    } else {
-        egui::Stroke::new(1.0_f32 * RENDER_SCALE, egui::Color32::from_rgb(70, 74, 84))
-    };
+    let stroke = egui::Stroke::new(
+        2.0_f32 * RENDER_SCALE,
+        if is_active {
+            color
+        } else {
+            egui::Color32::from_rgb(56, 60, 70)
+        },
+    );
     let response = egui::Frame::NONE
         .fill(egui::Color32::from_rgb(28, 30, 36))
         .corner_radius(egui::CornerRadius::same((4.0 * RENDER_SCALE) as u8))
-        .stroke(stroke)
+        .stroke(egui::Stroke::NONE)
         .inner_margin(egui::Margin::ZERO)
         .show(ui, |ui| {
             ui.set_min_width(width);
@@ -148,7 +218,21 @@ pub fn show_node_content(
                 ui.allocate_space(egui::vec2(width, 10.0));
             }
         });
-    if response.response.clicked() {
+    ui.painter().rect_stroke(
+        response.response.rect,
+        egui::CornerRadius::same((4.0 * RENDER_SCALE) as u8),
+        stroke,
+        egui::StrokeKind::Inside,
+    );
+    let hit = ui.interact(
+        response.response.rect,
+        egui::Id::new(("node_click", "main", node_id)),
+        egui::Sense::click(),
+    );
+    if hit.clicked() {
+        *active_id = Some(node_id);
+    }
+    if hit.double_clicked() {
         *active_id = Some(node_id);
     }
 }

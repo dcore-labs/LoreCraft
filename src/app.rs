@@ -110,7 +110,11 @@ impl LoreCraftApp {
     pub(crate) fn activate_first_node(&mut self) {
         self.active_id = self.project.nodes.first().map(|n| n.id);
         self.canvas.reset_layout_cache();
-        crate::layout::auto_layout_with_heights(&mut self.project, &self.canvas.node_heights);
+        crate::layout::auto_layout_with_heights(
+            &mut self.project,
+            &self.canvas.node_heights,
+            self.reading_mode,
+        );
     }
 
     pub fn delete_active_node(&mut self) {
@@ -169,7 +173,7 @@ impl LoreCraftApp {
                 }
             }
         }
-        crate::layout::auto_layout(&mut self.project);
+        crate::layout::auto_layout(&mut self.project, self.reading_mode);
         self.active_id = self.project.nodes.first().map(|n| n.id);
     }
 
@@ -195,7 +199,11 @@ impl LoreCraftApp {
     pub fn cycle_font(&mut self, ctx: &egui::Context) {
         self.current_font = self.current_font.next();
         fonts::apply_font(ctx, self.current_font);
-        self.status_msg = format!("Шрифт: {}", self.current_font.label());
+        self.status_msg = format!(
+            "{}: {}",
+            crate::i18n::t(self.lang, "prefs.font"),
+            self.current_font.label()
+        );
     }
 
     pub fn word_count_and_read_time(&self) -> (usize, usize) {

@@ -96,6 +96,40 @@ pub struct GraphNode {
     pub width: f32,
     #[serde(default)]
     pub outputs: Vec<OutputPort>,
+    #[serde(default)]
+    pub lore_note: Option<String>,
+    #[serde(default)]
+    pub gameplay_note: Option<String>,
+    #[serde(default)]
+    pub reference_note: Option<String>,
+    #[serde(default)]
+    pub lore_hidden: bool,
+    #[serde(default)]
+    pub gameplay_hidden: bool,
+    #[serde(default)]
+    pub reference_hidden: bool,
+}
+
+impl GraphNode {
+    pub fn is_lore_active(&self) -> bool {
+        self.lore_note.is_some() && !self.lore_hidden
+    }
+
+    pub fn is_gameplay_active(&self) -> bool {
+        self.gameplay_note.is_some() && !self.gameplay_hidden
+    }
+
+    pub fn is_reference_active(&self) -> bool {
+        self.reference_note.is_some() && !self.reference_hidden
+    }
+
+    pub fn has_left_wing(&self, reading_mode: bool) -> bool {
+        self.is_lore_active() || (!reading_mode && self.is_reference_active())
+    }
+
+    pub fn has_right_wing(&self, reading_mode: bool) -> bool {
+        !reading_mode && self.is_gameplay_active()
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -127,6 +161,12 @@ impl LoreCraftProject {
                 pos: [0.0, 0.0],
                 width: default_node_width(),
                 outputs: Vec::new(),
+                lore_note: None,
+                gameplay_note: None,
+                reference_note: None,
+                lore_hidden: false,
+                gameplay_hidden: false,
+                reference_hidden: false,
             }],
             next_id: 2,
             pan: [270.0, 210.0],
@@ -153,6 +193,12 @@ impl LoreCraftProject {
             pos,
             width: default_node_width(),
             outputs: Vec::new(),
+            lore_note: None,
+            gameplay_note: None,
+            reference_note: None,
+            lore_hidden: false,
+            gameplay_hidden: false,
+            reference_hidden: false,
         });
         id
     }

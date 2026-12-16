@@ -59,6 +59,12 @@ impl LoreCraftProject {
             pos: [pos[0] + offset_x, pos[1] + below],
             width: crate::graph::default_node_width(),
             outputs: Vec::new(),
+            lore_note: None,
+            gameplay_note: None,
+            reference_note: None,
+            lore_hidden: false,
+            gameplay_hidden: false,
+            reference_hidden: false,
         });
         Some(new_id)
     }
@@ -106,6 +112,12 @@ impl LoreCraftProject {
                 label: format!("{} 1", branch_word),
                 target: Some(end_id),
             }],
+            lore_note: None,
+            gameplay_note: None,
+            reference_note: None,
+            lore_hidden: false,
+            gameplay_hidden: false,
+            reference_hidden: false,
         });
         Some(id)
     }
@@ -151,6 +163,12 @@ impl LoreCraftProject {
                 label: format!("{} 1", branch_word),
                 target: Some(next_id),
             }],
+            lore_note: None,
+            gameplay_note: None,
+            reference_note: None,
+            lore_hidden: false,
+            gameplay_hidden: false,
+            reference_hidden: false,
         });
         Some(id)
     }

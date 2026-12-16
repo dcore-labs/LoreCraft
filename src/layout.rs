@@ -1,22 +1,28 @@
 use crate::graph::{LoreCraftProject, NodeKind};
+use crate::node_ui::{WING_GAP, WING_W};
 use std::collections::{HashMap, HashSet};
 
 const H_GAP: f32 = 48.0;
 const V_GAP: f32 = 64.0;
 const DEFAULT_CARD_H: f32 = 130.0;
 
-pub fn auto_layout(project: &mut LoreCraftProject) {
-    auto_layout_with_heights(project, &HashMap::new());
+pub fn auto_layout(project: &mut LoreCraftProject, reading_mode: bool) {
+    auto_layout_with_heights(project, &HashMap::new(), reading_mode);
 }
 
-pub fn auto_layout_with_heights(project: &mut LoreCraftProject, heights: &HashMap<u64, f32>) {
-    auto_layout_filtered(project, heights, &HashSet::new());
+pub fn auto_layout_with_heights(
+    project: &mut LoreCraftProject,
+    heights: &HashMap<u64, f32>,
+    reading_mode: bool,
+) {
+    auto_layout_filtered(project, heights, &HashSet::new(), reading_mode);
 }
 
 pub fn auto_layout_filtered(
     project: &mut LoreCraftProject,
     heights: &HashMap<u64, f32>,
     hidden: &HashSet<u64>,
+    reading_mode: bool,
 ) {
     let ids: HashSet<u64> = project
         .nodes
@@ -51,7 +57,7 @@ pub fn auto_layout_filtered(
         if visited.contains(&id) {
             continue;
         }
-        let width = subtree_width(id, project, &ids, &mut HashSet::new());
+        let width = subtree_width(id, project, &ids, reading_mode, &mut HashSet::new());
         place(
             id,
             root_x,
@@ -59,6 +65,7 @@ pub fn auto_layout_filtered(
             project,
             &ids,
             heights,
+            reading_mode,
             &mut visited,
             &mut positions,
         );
@@ -104,21 +111,48 @@ fn subtree_width(
     id: u64,
     project: &LoreCraftProject,
     ids: &HashSet<u64>,
+    reading_mode: bool,
     path: &mut HashSet<u64>,
 ) -> f32 {
     if !path.insert(id) {
-        return node_width(project, id);
+        return node_width(project, id)
+            + left_extra(project, id, reading_mode)
+            + right_extra(project, id, reading_mode);
     }
     let (spine, sides) = split_children(id, project, ids);
     let side_width: f32 = sides
         .iter()
-        .map(|child| subtree_width(*child, project, ids, path) + H_GAP)
+        .map(|child| subtree_width(*child, project, ids, reading_mode, path) + H_GAP)
         .sum();
     let spine_width = spine
-        .map(|child| subtree_width(child, project, ids, path))
-        .unwrap_or(node_width(project, id));
+        .map(|child| subtree_width(child, project, ids, reading_mode, path))
+        .unwrap_or(
+            node_width(project, id)
+                + left_extra(project, id, reading_mode)
+                + right_extra(project, id, reading_mode),
+        );
     path.remove(&id);
-    (node_width(project, id) + side_width).max(spine_width)
+    (node_width(project, id)
+        + left_extra(project, id, reading_mode)
+        + right_extra(project, id, reading_mode)
+        + side_width)
+        .max(spine_width)
+}
+
+fn left_extra(project: &LoreCraftProject, id: u64, reading_mode: bool) -> f32 {
+    project
+        .node(id)
+        .filter(|node| node.has_left_wing(reading_mode))
+        .map(|_| WING_GAP + WING_W)
+        .unwrap_or(0.0)
+}
+
+fn right_extra(project: &LoreCraftProject, id: u64, reading_mode: bool) -> f32 {
+    project
+        .node(id)
+        .filter(|node| node.has_right_wing(reading_mode))
+        .map(|_| WING_GAP + WING_W)
+        .unwrap_or(0.0)
 }
 
 fn node_width(project: &LoreCraftProject, id: u64) -> f32 {
@@ -135,6 +169,7 @@ fn place(
     project: &LoreCraftProject,
     ids: &HashSet<u64>,
     heights: &HashMap<u64, f32>,
+    reading_mode: bool,
     visited: &mut HashSet<u64>,
     positions: &mut HashMap<u64, [f32; 2]>,
 ) -> f32 {
@@ -158,17 +193,19 @@ fn place(
         .copied()
         .unwrap_or(DEFAULT_CARD_H)
         .max(DEFAULT_CARD_H);
-    let mut side_x = x + node_width(project, id) + H_GAP;
+    let mut side_x = x + node_width(project, id) + right_extra(project, id, reading_mode) + H_GAP;
     let mut max_bottom_y = bottom;
     for child in sides {
-        let width = subtree_width(child, project, ids, &mut HashSet::new());
+        let child_left = left_extra(project, child, reading_mode);
+        let width = subtree_width(child, project, ids, reading_mode, &mut HashSet::new());
         max_bottom_y = max_bottom_y.max(place(
             child,
-            side_x,
+            side_x + child_left,
             bottom + 40.0,
             project,
             ids,
             heights,
+            reading_mode,
             visited,
             positions,
         ));
@@ -182,6 +219,7 @@ fn place(
             project,
             ids,
             heights,
+            reading_mode,
             visited,
             positions,
         ));
@@ -213,7 +251,7 @@ mod tests {
         connect(&mut project, scene1, quest);
         connect(&mut project, scene1, scene2);
         connect(&mut project, scene2, end);
-        auto_layout(&mut project);
+        auto_layout(&mut project, false);
         let p1 = project.node(scene1).unwrap().pos;
         let p2 = project.node(scene2).unwrap().pos;
         let pe = project.node(end).unwrap().pos;
@@ -235,7 +273,7 @@ mod tests {
         connect(&mut project, scene2, dialogue);
         connect(&mut project, dialogue, child);
         connect(&mut project, scene2, scene3);
-        auto_layout(&mut project);
+        auto_layout(&mut project, false);
         let p1 = project.node(scene1).unwrap().pos;
         let p2 = project.node(scene2).unwrap().pos;
         let p3 = project.node(scene3).unwrap().pos;
@@ -257,7 +295,7 @@ mod tests {
         connect(&mut project, root, right);
         connect(&mut project, left, leaf);
         connect(&mut project, leaf, root);
-        auto_layout(&mut project);
+        auto_layout(&mut project, false);
         for i in 0..project.nodes.len() {
             for other in &project.nodes[i + 1..] {
                 let a = project.nodes[i].pos;

@@ -6,7 +6,7 @@
       "id": 1,
       "kind": "Scene",
       "title": "Start",
-      "content": "[LOCATION & MOOD]\nWhere does the scene happen, and what does the player feel?\n\n[EVENT]\nWhat happens here?\n\n[HOOKS]\nWhere does this lead next?\n",
+      "content": "[LOCATION & MOOD]\nHello world!\n\n[EVENT]\nWhat happens here?\n\n[HOOKS]\nWhere does this lead next?\n",
       "pos": [
         0.0,
         0.0
@@ -23,16 +23,22 @@
           "label": "Branch 2",
           "target": 22
         }
-      ]
+      ],
+      "lore_note": null,
+      "gameplay_note": null,
+      "reference_note": null,
+      "lore_hidden": false,
+      "gameplay_hidden": false,
+      "reference_hidden": false
     },
     {
       "id": 2,
       "kind": "Scene",
       "title": "Scene 2",
-      "content": "[LOCATION & MOOD]\nWhere does the scene happen, and what does the player feel?\n\n[EVENT]\nWhat happens here?\n\n[HOOKS]\nWhere does this lead next?\n",
+      "content": "[LOCATION & MOOD]\nWhere does the scene happen, and what does the player feel?\n\n[EVENT]\nWhat happens here?\n\n[HOOKS]\nWhere does this lead next?\n\n[LOCATION & MOOD]\nWhere does the scene happen, and what does the player feel?\n\n[EVENT]\nWhat happens here?\n\n[HOOKS]\nWhere does this lead next?\n",
       "pos": [
         0.0,
-        446.40625
+        411.59375
       ],
       "width": 240.0,
       "outputs": [
@@ -56,7 +62,13 @@
           "label": "Branch 4",
           "target": 10
         }
-      ]
+      ],
+      "lore_note": "World is strange",
+      "gameplay_note": "Hello my fella",
+      "reference_note": "JOJO",
+      "lore_hidden": false,
+      "gameplay_hidden": false,
+      "reference_hidden": false
     },
     {
       "id": 4,
@@ -65,7 +77,7 @@
       "content": "[LOCATION & MOOD]\nWhere does the scene happen, and what does the player feel?\n\n[EVENT]\nWhat happens here?\n\n[HOOKS]\nWhere does this lead next?\n",
       "pos": [
         0.0,
-        1663.4219
+        1779.0
       ],
       "width": 240.0,
       "outputs": [
@@ -74,7 +86,13 @@
           "label": "Branch 1",
           "target": 12
         }
-      ]
+      ],
+      "lore_note": null,
+      "gameplay_note": null,
+      "reference_note": null,
+      "lore_hidden": false,
+      "gameplay_hidden": false,
+      "reference_hidden": false
     },
     {
       "id": 6,
@@ -82,11 +100,17 @@
       "title": "Quest 6",
       "content": "[HOOK]\nWho gives the quest and what is the problem?\n\n[OBJECTIVE]\nWhat must the player do?\n\n[CHOICES]\nWhat paths or twists are possible?\n\n[REWARD / OUTCOME]\nHow does it end?\n",
       "pos": [
-        288.0,
-        686.3125
+        472.0,
+        807.8906
       ],
       "width": 240.0,
-      "outputs": []
+      "outputs": [],
+      "lore_note": null,
+      "gameplay_note": null,
+      "reference_note": null,
+      "lore_hidden": false,
+      "gameplay_hidden": false,
+      "reference_hidden": false
     },
     {
       "id": 8,
@@ -94,8 +118,8 @@
       "title": "Quest 8",
       "content": "[HOOK]\nWho gives the quest and what is the problem?\n\n[OBJECTIVE]\nWhat must the player do?\n\n[CHOICES]\nWhat paths or twists are possible?\n\n[REWARD / OUTCOME]\nHow does it end?\n\n[HOOK]\nWho gives the quest and what is the problem?\n\n[OBJECTIVE]\nWhat must the player do?\n\n[CHOICES]\nWhat paths or twists are possible?\n\n[REWARD / OUTCOME]\nHow does it end?\n",
       "pos": [
-        576.0,
-        686.3125
+        760.0,
+        807.8906
       ],
       "width": 240.0,
       "outputs": [
@@ -104,7 +128,13 @@
           "label": "Branch 1",
           "target": 14
         }
-      ]
+      ],
+      "lore_note": null,
+      "gameplay_note": null,
+      "reference_note": null,
+      "lore_hidden": false,
+      "gameplay_hidden": false,
+      "reference_hidden": false
     },
     {
       "id": 10,
@@ -112,11 +142,17 @@
       "title": "Quest 10",
       "content": "[HOOK]\nWho gives the quest and what is the problem?\n\n[OBJECTIVE]\nWhat must the player do?\n\n[CHOICES]\nWhat paths or twists are possible?\n\n[REWARD / OUTCOME]\nHow does it end?\n",
       "pos": [
-        864.0,
-        686.3125
+        1048.0,
+        807.8906
       ],
       "width": 240.0,
-      "outputs": []
+      "outputs": [],
+      "lore_note": null,
+      "gameplay_note": null,
+      "reference_note": null,
+      "lore_hidden": false,
+      "gameplay_hidden": false,
+      "reference_hidden": false
     },
     {
       "id": 12,
@@ -125,10 +161,16 @@
       "content": "[ENDING]\nHow does the story conclude?\n",
       "pos": [
         0.0,
-        1927.3281
+        2040.9062
       ],
       "width": 240.0,
-      "outputs": []
+      "outputs": [],
+      "lore_note": null,
+      "gameplay_note": null,
+      "reference_note": null,
+      "lore_hidden": false,
+      "gameplay_hidden": false,
+      "reference_hidden": false
     },
     {
       "id": 14,
@@ -136,8 +178,8 @@
       "title": "Scene 5",
       "content": "[LOCATION & MOOD]\nWhere does the scene happen, and what does the player feel?\n\n[EVENT]\nWhat happens here?\n\n[HOOKS]\nWhere does this lead next?\n",
       "pos": [
-        576.0,
-        1195.0156
+        760.0,
+        1314.5938
       ],
       "width": 240.0,
       "outputs": [
@@ -146,7 +188,13 @@
           "label": "Branch 3",
           "target": 20
         }
-      ]
+      ],
+      "lore_note": null,
+      "gameplay_note": null,
+      "reference_note": null,
+      "lore_hidden": false,
+      "gameplay_hidden": false,
+      "reference_hidden": false
     },
     {
       "id": 20,
@@ -154,11 +202,17 @@
       "title": "Scene 6",
       "content": "",
       "pos": [
-        576.0,
-        1458.9219
+        760.0,
+        1576.5
       ],
       "width": 240.0,
-      "outputs": []
+      "outputs": [],
+      "lore_note": null,
+      "gameplay_note": null,
+      "reference_note": null,
+      "lore_hidden": false,
+      "gameplay_hidden": false,
+      "reference_hidden": false
     },
     {
       "id": 22,
@@ -167,16 +221,22 @@
       "content": "",
       "pos": [
         288.0,
-        241.90625
+        209.09375
       ],
       "width": 240.0,
-      "outputs": []
+      "outputs": [],
+      "lore_note": null,
+      "gameplay_note": null,
+      "reference_note": null,
+      "lore_hidden": false,
+      "gameplay_hidden": false,
+      "reference_hidden": false
     }
   ],
-  "next_id": 24,
+  "next_id": 23,
   "pan": [
     358.62283,
     -5.845749
   ],
-  "zoom": 0.6795691
+  "zoom": 1.1507144
 }

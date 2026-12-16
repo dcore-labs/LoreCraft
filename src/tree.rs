@@ -26,19 +26,37 @@ pub fn show(
         d.get_temp::<String>(egui::Id::new("tree_filter"))
             .unwrap_or_default()
     });
-    ui.horizontal(|ui| {
-        let field_width = (ui.available_width() - 28.0).max(80.0);
-        ui.add_sized(
-            [field_width, ui.spacing().interact_size.y],
-            egui::TextEdit::singleline(&mut filter).hint_text(crate::i18n::t(lang, "tree.filter")),
-        );
-        if !filter.is_empty() && ui.small_button("×").clicked() {
-            filter.clear();
-        }
-        if ui.small_button("+").clicked() && !reading_mode {
-            action = Some(TreeAction::Add);
-        }
-    });
+    let row_w = ui.available_width();
+    ui.allocate_ui_with_layout(
+        egui::vec2(row_w, 24.0),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            ui.set_max_width(row_w);
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if ui
+                .add_sized(egui::vec2(22.0, 22.0), egui::Button::new("+"))
+                .clicked()
+                && !reading_mode
+            {
+                action = Some(TreeAction::Add);
+            }
+            if !filter.is_empty()
+                && ui
+                    .add_sized(egui::vec2(22.0, 22.0), egui::Button::new("×"))
+                    .clicked()
+            {
+                filter.clear();
+            }
+            let input_w = (ui.available_width() - 4.0).max(40.0);
+            ui.add_sized(
+                [input_w, 22.0],
+                egui::TextEdit::singleline(&mut filter)
+                    .id(egui::Id::new("tree_filter_input"))
+                    .desired_width(input_w)
+                    .hint_text(crate::i18n::t(lang, "tree.filter")),
+            );
+        },
+    );
     ui.ctx()
         .data_mut(|d| d.insert_temp(egui::Id::new("tree_filter"), filter.clone()));
     let hidden = if reading_mode {
@@ -47,18 +65,21 @@ pub fn show(
         HashSet::new()
     };
     ui.spacing_mut().item_spacing.y = 2.0;
-    let mut matched = HashSet::new();
-    if !filter.trim().is_empty() {
+    let filter_active = !filter.trim().is_empty();
+    let mut visible_in_filter = HashSet::new();
+    if filter_active {
         let needle = filter.to_lowercase();
         for node in &project.nodes {
             if node.title.to_lowercase().contains(&needle)
                 || node.content.to_lowercase().contains(&needle)
             {
                 let mut current = Some(node.id);
+                let mut ancestors = HashSet::new();
                 while let Some(id) = current {
-                    if !matched.insert(id) {
+                    if !ancestors.insert(id) {
                         break;
                     }
+                    visible_in_filter.insert(id);
                     current = project.nodes.iter().find_map(|p| {
                         p.outputs
                             .iter()
@@ -83,7 +104,7 @@ pub fn show(
                 .filter(|node| {
                     !hidden.contains(&node.id)
                         && !targeted.contains(&node.id)
-                        && (filter.trim().is_empty() || matched.contains(&node.id))
+                        && (!filter_active || visible_in_filter.contains(&node.id))
                 })
                 .map(|node| node.id)
                 .collect();
@@ -100,8 +121,8 @@ pub fn show(
                     lang,
                     collapsed_nodes,
                     reading_mode,
-                    &matched,
-                    filter.trim().is_empty(),
+                    &visible_in_filter,
+                    !filter_active,
                 );
             }
             // Include disconnected components and cycles after traversing roots.
@@ -118,8 +139,8 @@ pub fn show(
                         lang,
                         collapsed_nodes,
                         reading_mode,
-                        &matched,
-                        filter.trim().is_empty(),
+                        &visible_in_filter,
+                        !filter_active,
                     );
                 }
             }
@@ -157,7 +178,10 @@ fn visit(
         .outputs
         .iter()
         .filter_map(|port| port.target)
-        .filter(|target| !reading_mode || !project.hidden_in_reading_mode().contains(target))
+        .filter(|target| {
+            (!reading_mode || !project.hidden_in_reading_mode().contains(target))
+                && (show_all || matched.contains(target))
+        })
         .collect();
     let spine = (node.kind == NodeKind::Scene)
         .then(|| {
@@ -168,7 +192,7 @@ fn visit(
             })
         })
         .flatten();
-    let is_collapsed = collapsed_nodes.contains(&id);
+    let is_collapsed = show_all && collapsed_nodes.contains(&id);
     let (row_rect, row_resp) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::click());
     if active_id == Some(id) {
@@ -183,6 +207,7 @@ fn visit(
         egui::Rect::from_min_size(egui::pos2(indent_x, row_rect.min.y), egui::vec2(16.0, 22.0));
     let dot_center = egui::pos2(indent_x + 22.0, row_rect.center().y);
     let text_x = indent_x + 32.0;
+    let row_painter = ui.painter().with_clip_rect(row_rect);
     if !children.is_empty() {
         let arrow = if is_collapsed { "▶" } else { "▼" };
         let arrow_response = ui.interact(
@@ -190,14 +215,14 @@ fn visit(
             egui::Id::new(("tree_arrow", id)),
             egui::Sense::click(),
         );
-        ui.painter().text(
+        row_painter.text(
             arrow_rect.center(),
             egui::Align2::CENTER_CENTER,
             arrow,
             egui::FontId::proportional(10.0),
             egui::Color32::GRAY,
         );
-        if arrow_response.clicked() {
+        if arrow_response.clicked() && show_all {
             if is_collapsed {
                 collapsed_nodes.remove(&id);
             } else {
@@ -206,8 +231,7 @@ fn visit(
             *action = Some(TreeAction::ToggleCollapse);
         }
     }
-    ui.painter()
-        .circle_filled(dot_center, 4.0, node.kind.color());
+    row_painter.circle_filled(dot_center, 4.0, node.kind.color());
     let kind = node.kind.clone().label(lang);
     let badge_width = 52.0;
     let right_x = row_rect.max.x.min(ui.clip_rect().max.x) - 6.0;
@@ -215,14 +239,14 @@ fn visit(
         egui::pos2(text_x, row_rect.min.y),
         egui::pos2(right_x - badge_width - 8.0, row_rect.max.y),
     );
-    ui.painter().with_clip_rect(text_rect).text(
+    row_painter.with_clip_rect(text_rect).text(
         egui::pos2(text_x, row_rect.center().y),
         egui::Align2::LEFT_CENTER,
         &node.title,
         egui::FontId::proportional(13.0),
         egui::Color32::from_rgb(215, 218, 225),
     );
-    ui.painter().text(
+    row_painter.text(
         egui::pos2(right_x, row_rect.center().y),
         egui::Align2::RIGHT_CENTER,
         kind,

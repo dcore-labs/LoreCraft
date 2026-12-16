@@ -43,14 +43,18 @@ impl LoreCraftApp {
         };
         if created.is_some() {
             self.canvas.reset_layout_cache();
-            crate::layout::auto_layout_with_heights(&mut self.project, &self.canvas.node_heights);
+            crate::layout::auto_layout_with_heights(
+                &mut self.project,
+                &self.canvas.node_heights,
+                self.reading_mode,
+            );
         }
         created
     }
 
     pub fn create_new_project(&mut self) {
         self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "tab.untitled"));
-        crate::layout::auto_layout(&mut self.project);
+        crate::layout::auto_layout(&mut self.project, self.reading_mode);
         self.project_path = None;
         self.canvas = CanvasState::default();
         self.activate_first_node();
@@ -85,7 +89,7 @@ impl LoreCraftApp {
                 storage::add_recent(&path);
                 self.recent_files = storage::load_recent();
                 self.project = project;
-                crate::layout::auto_layout(&mut self.project);
+                crate::layout::auto_layout(&mut self.project, self.reading_mode);
                 self.project_path = Some(path);
                 self.canvas = CanvasState::default();
                 self.activate_first_node();

@@ -76,8 +76,9 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     // Tree panel: only show in Editor mode, not in focus_mode
     if app.screen == Screen::Editor && !app.focus_mode {
         egui::SidePanel::left("tree_panel")
-            .default_width(220.0)
-            .width_range(180.0..=300.0)
+            .resizable(true)
+            .default_width(240.0)
+            .width_range(180.0..=360.0)
             .show(ctx, |ui| {
                 ui.add_space(6.0);
                 ui.heading(t(app.lang, "tree.title"));
@@ -146,48 +147,47 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
         });
     });
 
-    egui::CentralPanel::default().show(ctx, |ui| {
-        if app.screen == Screen::Editor && app.focus_mode {
-            let (words, minutes) = app.word_count_and_read_time();
-            let lang = app.lang;
-            if let Some(node) = app.active_id.and_then(|id| app.project.node_mut(id)) {
-                let output = crate::focus::show(ui, node, lang, &mut app.sprint, words, minutes);
-                match output {
-                    crate::focus::FocusOutput {
-                        exit,
-                        toggle_sprint,
-                        insert_skeleton,
-                    } => {
-                        if exit {
-                            app.focus_mode = false;
-                        }
-                        if toggle_sprint {
-                            if app.sprint.is_active() {
-                                app.sprint.stop();
-                            } else {
-                                app.sprint.start();
+    egui::CentralPanel::default().show(ctx, |ui| match app.screen {
+        Screen::Welcome => welcome::show(app, ui),
+        Screen::Editor => {
+            if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+                app.focus_mode = !app.focus_mode;
+            }
+            if app.focus_mode {
+                let (words, minutes) = app.word_count_and_read_time();
+                let lang = app.lang;
+                if let Some(node) = app.active_id.and_then(|id| app.project.node_mut(id)) {
+                    let output =
+                        crate::focus::show(ui, node, lang, &mut app.sprint, words, minutes);
+                    match output {
+                        crate::focus::FocusOutput {
+                            exit,
+                            toggle_sprint,
+                            insert_skeleton,
+                        } => {
+                            if exit {
+                                app.focus_mode = false;
                             }
-                        }
-                        if insert_skeleton {
-                            let lang = app.lang;
-                            if let Some(node) = app.active_node_mut() {
-                                let kind = node.kind.clone();
-                                templates::insert_skeleton_for(kind, &mut node.content, lang);
+                            if toggle_sprint {
+                                if app.sprint.is_active() {
+                                    app.sprint.stop();
+                                } else {
+                                    app.sprint.start();
+                                }
+                            }
+                            if insert_skeleton {
+                                if let Some(node) = app.active_node_mut() {
+                                    let kind = node.kind.clone();
+                                    templates::insert_skeleton_for(kind, &mut node.content, lang);
+                                }
                             }
                         }
                     }
+                } else {
+                    app.focus_mode = false;
                 }
             } else {
-                app.focus_mode = false;
-            }
-        }
-        match app.screen {
-            Screen::Welcome => welcome::show(app, ui),
-            Screen::Editor => {
                 let _ = crate::properties_ui::block_sprint_keys(app, ctx);
-                if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
-                    app.focus_mode = !app.focus_mode;
-                }
                 canvas::show(
                     ui,
                     &mut app.project,

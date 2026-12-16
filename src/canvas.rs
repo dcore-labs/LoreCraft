@@ -1,7 +1,7 @@
 use crate::canvas_draw::{draw_curve, draw_grid, input_pos};
 use crate::canvas_nav::center_on;
 use crate::graph::LoreCraftProject;
-use crate::node_ui::{show_node_content, RENDER_SCALE};
+use crate::node_ui::{show_node_content, show_wing, RENDER_SCALE, WING_GAP, WING_W};
 use crate::theme;
 use eframe::egui;
 use std::collections::HashMap;
@@ -16,7 +16,7 @@ pub struct CanvasState {
     pub pending_center_id: Option<u64>,
     layout_signature: Option<u64>,
     pub last_zoom: f32,
-    pub editing_node: Option<u64>,
+    pub last_canvas_size: egui::Vec2,
 }
 
 impl Default for CanvasState {
@@ -34,7 +34,7 @@ impl Default for CanvasState {
             pending_center_id: None,
             layout_signature: None,
             last_zoom: 1.0,
-            editing_node: None,
+            last_canvas_size: egui::Vec2::ZERO,
         }
     }
 }
@@ -58,6 +58,19 @@ pub fn show(
 ) {
     let rect = ui.max_rect();
     let ctx = ui.ctx().clone();
+    if state.last_canvas_size.x > 0.0
+        && state.last_canvas_size.y > 0.0
+        && rect.width() > 10.0
+        && rect.height() > 10.0
+        && (rect.size() - state.last_canvas_size).length_sq() > 0.5
+    {
+        let scene_scale = state.last_canvas_size.x / state.scene_rect.width().max(1.0);
+        state.scene_rect =
+            egui::Rect::from_center_size(state.scene_rect.center(), rect.size() / scene_scale);
+    }
+    if rect.width() > 10.0 && rect.height() > 10.0 {
+        state.last_canvas_size = rect.size();
+    }
     if !project.zoom.is_finite() || project.zoom <= 0.0 {
         project.zoom = 1.0;
     }
@@ -90,6 +103,12 @@ pub fn show(
         node.id.hash(&mut signature);
         node.title.hash(&mut signature);
         node.content.hash(&mut signature);
+        node.lore_note.hash(&mut signature);
+        node.gameplay_note.hash(&mut signature);
+        node.reference_note.hash(&mut signature);
+        node.lore_hidden.hash(&mut signature);
+        node.gameplay_hidden.hash(&mut signature);
+        node.reference_hidden.hash(&mut signature);
         node.width.to_bits().hash(&mut signature);
         for output in &node.outputs {
             output.id.hash(&mut signature);
@@ -135,12 +154,17 @@ pub fn show(
             )
             .is_some()
         {
-            crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden);
+            crate::layout::auto_layout_filtered(
+                project,
+                &state.node_heights,
+                &hidden,
+                reading_mode,
+            );
             state.layout_signature = None;
         }
     }
     if state.layout_signature != Some(signature) {
-        crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden);
+        crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode);
         state.layout_signature = Some(signature);
     }
     state
@@ -148,8 +172,8 @@ pub fn show(
         .retain(|id, _| project.nodes.iter().any(|node| node.id == *id));
 
     ui.painter().rect_filled(rect, 0.0, theme::CANVAS_BG);
-    project.zoom = (rect.width() / state.scene_rect.width().max(1.0) * RENDER_SCALE)
-        .clamp(0.25, 2.0);
+    project.zoom =
+        (rect.width() / state.scene_rect.width().max(1.0) * RENDER_SCALE).clamp(0.25, 2.0);
     let view_origin = rect.center().to_vec2()
         - state.scene_rect.center().to_vec2() * (project.zoom / RENDER_SCALE);
     let grid_painter = ui.painter().with_clip_rect(rect);
@@ -185,31 +209,117 @@ pub fn show(
                     })
                     .collect();
                 let node = &mut project.nodes[idx];
+                let mut measured = egui::Rect::NOTHING;
                 let width = node.width.clamp(160.0, 720.0);
                 let node_rect = egui::Rect::from_min_size(
                     egui::pos2(node.pos[0] * RENDER_SCALE, node.pos[1] * RENDER_SCALE),
                     egui::vec2(width * RENDER_SCALE, 4000.0),
                 );
-                let response =
-                    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(node_rect), |ui| {
-                        show_node_content(
-                            ui,
-                            node,
-                            is_active,
-                            active_id,
-                            &mut ports,
-                            &spine_ports,
-                            lang,
-                        );
-                    });
-                rects.insert(node_id, response.response.rect);
-                if response.response.clicked() {
+                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(node_rect), |ui| {
+                    show_node_content(
+                        ui,
+                        node,
+                        is_active,
+                        active_id,
+                        &mut ports,
+                        &spine_ports,
+                        lang,
+                    );
+                    measured = ui.min_rect();
+                });
+                let card_rect = egui::Rect::from_min_size(
+                    node_rect.min,
+                    egui::vec2(width * RENDER_SCALE, measured.height()),
+                );
+                rects.insert(node_id, card_rect);
+                let click = ui.interact(
+                    card_rect,
+                    egui::Id::new(("node_click", "main", node_id)),
+                    egui::Sense::click(),
+                );
+                if click.clicked() {
                     *active_id = Some(node_id);
                 }
-                if response.response.double_clicked() {
+                if click.double_clicked() {
                     *active_id = Some(node_id);
                     double_clicked = Some(node_id);
                 }
+                let mut max_height = measured.height();
+                let left_x = (node.pos[0] - WING_GAP - WING_W) * RENDER_SCALE;
+                let top_y = node.pos[1] * RENDER_SCALE;
+                let mut left_y = top_y;
+                let wing_width = WING_W * RENDER_SCALE;
+                let wing_height = |s: &str| {
+                    (58.0
+                        + (s.lines().count().max(1) as f32 + s.chars().count() as f32 / 24.0)
+                            * 24.0)
+                        .max(104.0)
+                        * RENDER_SCALE
+                };
+                if node.is_lore_active() {
+                    let note = node.lore_note.as_deref().unwrap_or_default();
+                    let h = wing_height(note);
+                    let r = show_wing(
+                        ui,
+                        egui::Rect::from_min_size(
+                            egui::pos2(left_x, left_y),
+                            egui::vec2(wing_width, h),
+                        ),
+                        crate::i18n::t(lang, "comp.lore"),
+                        note,
+                        crate::graph::NodeKind::Lore.color(),
+                        active_id,
+                        node_id,
+                        "lore",
+                        &mut double_clicked,
+                    );
+                    max_height = max_height.max(r.max.y - top_y);
+                    left_y = r.max.y + 6.0 * RENDER_SCALE;
+                }
+                if !reading_mode {
+                    if node.is_reference_active() {
+                        let note = node.reference_note.as_deref().unwrap_or_default();
+                        let h = wing_height(note);
+                        let r = show_wing(
+                            ui,
+                            egui::Rect::from_min_size(
+                                egui::pos2(left_x, left_y),
+                                egui::vec2(wing_width, h),
+                            ),
+                            crate::i18n::t(lang, "comp.reference"),
+                            note,
+                            egui::Color32::from_rgb(138, 148, 168),
+                            active_id,
+                            node_id,
+                            "ref",
+                            &mut double_clicked,
+                        );
+                        max_height = max_height.max(r.max.y - top_y);
+                    }
+                    if node.is_gameplay_active() {
+                        let note = node.gameplay_note.as_deref().unwrap_or_default();
+                        let h = wing_height(note);
+                        let x = (node.pos[0] + width + WING_GAP) * RENDER_SCALE;
+                        let r = show_wing(
+                            ui,
+                            egui::Rect::from_min_size(
+                                egui::pos2(x, top_y),
+                                egui::vec2(wing_width, h),
+                            ),
+                            crate::i18n::t(lang, "comp.gameplay"),
+                            note,
+                            crate::graph::NodeKind::Quest.color(),
+                            active_id,
+                            node_id,
+                            "gameplay",
+                            &mut double_clicked,
+                        );
+                        max_height = max_height.max(r.max.y - top_y);
+                    }
+                }
+                let mut layout_rect = card_rect;
+                layout_rect.set_height(max_height);
+                rects.insert(node_id, layout_rect);
             }
 
             let painter = ui.painter().with_clip_rect(scene_rect);
@@ -234,15 +344,16 @@ pub fn show(
                     }
                 }
             }
+            let port_painter = ui.painter().with_clip_rect(scene_rect);
             for node in &project.nodes {
                 if let Some(node_rect) = rects.get(&node.id) {
                     let center = input_pos(node_rect);
-                    painter.circle_filled(
+                    port_painter.circle_filled(
                         center,
                         6.0 * RENDER_SCALE,
                         egui::Color32::from_rgb(20, 22, 27),
                     );
-                    painter.circle_stroke(
+                    port_painter.circle_stroke(
                         center,
                         6.0 * RENDER_SCALE,
                         egui::Stroke::new(2.0_f32 * RENDER_SCALE, node.kind.color()),
@@ -252,51 +363,26 @@ pub fn show(
             (ports, rects)
         });
     if let Some(id) = double_clicked {
-        state.editing_node = Some(id);
+        *active_id = Some(id);
+        let edit_id = egui::Id::new("inspector_content_edit");
+        ctx.memory_mut(|m| m.request_focus(edit_id));
+        if let (Some(node), Some(mut edit_state)) = (
+            project.node(id),
+            egui::TextEdit::load_state(&ctx, edit_id),
+        ) {
+            edit_state.cursor.set_char_range(Some(
+                egui::text::CCursorRange::one(egui::text::CCursor::new(
+                    node.content.chars().count(),
+                )),
+            ));
+            edit_state.store(&ctx, edit_id);
+        }
     }
     state.port_pos = scene_response.inner.0;
     state.node_rects = scene_response.inner.1;
     let zoom = rect.width() / state.scene_rect.width().max(1.0) * RENDER_SCALE;
     project.zoom = zoom;
     state.last_zoom = zoom;
-
-    if let Some(id) = state.editing_node {
-        let mut open = true;
-        let mut done = false;
-        if let Some(node) = project.node_mut(id) {
-            egui::Window::new(crate::i18n::t(lang, "props.name"))
-                .id(egui::Id::new(("edit_node", id)))
-                .order(egui::Order::Foreground)
-                .collapsible(false)
-                .open(&mut open)
-                .show(&ctx, |ui| {
-                    ui.text_edit_singleline(&mut node.title);
-                    ui.add(egui::TextEdit::multiline(&mut node.content).desired_rows(8));
-                    if ui.button("Готово").clicked() {
-                        done = true;
-                    }
-                });
-        } else {
-            open = false;
-        }
-        if done {
-            open = false;
-        }
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            open = false;
-        }
-        if ctx.input(|i| {
-            i.pointer.any_click()
-                && !ctx
-                    .layer_id_at(i.pointer.interact_pos().unwrap_or(rect.center()))
-                    .is_some_and(|layer| layer.order == egui::Order::Foreground)
-        }) {
-            open = false;
-        }
-        if !open {
-            state.editing_node = None;
-        }
-    }
 
     let mut height_changed = false;
     for node in &project.nodes {
@@ -313,7 +399,7 @@ pub fn show(
         }
     }
     if height_changed {
-        crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden);
+        crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode);
         ctx.request_repaint();
     }
 }
