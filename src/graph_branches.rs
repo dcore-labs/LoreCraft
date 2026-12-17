@@ -1,14 +1,6 @@
 use crate::graph::{GraphNode, LoreCraftProject, NodeKind, OutputPort};
 
 impl LoreCraftProject {
-    pub fn add_branch(&mut self, src: u64, below: f32, branch_word: &str, scene_word: &str) -> Option<u64> {
-        self.add_branch_with_labels(src, below, branch_word, scene_word)
-    }
-
-    pub fn add_branch_with_labels(&mut self, src: u64, below: f32, branch_word: &str, scene_word: &str) -> Option<u64> {
-        self.add_typed_branch(src, NodeKind::Scene, below, branch_word, scene_word)
-    }
-
     pub fn add_typed_branch(&mut self, src: u64, kind: NodeKind, below: f32, branch_word: &str, title_word: &str) -> Option<u64> {
         if self.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage) && !matches!(kind, NodeKind::Scene | NodeKind::Chapter) {
             return None;

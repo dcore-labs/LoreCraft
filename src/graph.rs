@@ -24,7 +24,6 @@ pub enum NodeKind {
 
 impl NodeKind {
     pub fn is_spine(self) -> bool { matches!(self, NodeKind::Scene | NodeKind::State | NodeKind::Chapter | NodeKind::End) }
-    pub const CREATABLE: [NodeKind; 7] = [NodeKind::Scene, NodeKind::Quest, NodeKind::Dialogue, NodeKind::Todo, NodeKind::End, NodeKind::State, NodeKind::Chapter];
     pub fn label(self, lang: crate::i18n::Lang) -> &'static str {
         match lang {
             crate::i18n::Lang::En => match self {
@@ -243,7 +242,6 @@ impl LoreCraftProject {
         self.nodes.iter().find(|n| n.id == id)
     }
 
-    pub fn character(&self, id: u64) -> Option<&Character> { self.characters.iter().find(|character| character.id == id) }
     pub fn character_mut(&mut self, id: u64) -> Option<&mut Character> { self.characters.iter_mut().find(|character| character.id == id) }
     pub fn add_character(&mut self, character: Character) { self.characters.push(character); }
     pub fn delete_character(&mut self, id: u64) { self.characters.retain(|character| character.id != id); }

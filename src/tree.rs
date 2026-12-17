@@ -7,7 +7,6 @@ pub enum TreeAction {
     Add,
     CreateBranch(u64),
     Select(u64),
-    Branch(u64, NodeKind),
     Delete(u64),
     Rename(u64, String),
     StartRename(u64),

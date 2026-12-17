@@ -124,11 +124,6 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                         app.create_node_open = true;
                     }
                     crate::tree::TreeAction::Select(id) => app.select_and_center(id),
-                    crate::tree::TreeAction::Branch(id, kind) => {
-                        if let Some(new_id) = app.add_branch(id, kind) {
-                            app.select_and_center(new_id);
-                        }
-                    }
                     crate::tree::TreeAction::Delete(id) => {
                         app.active_id = Some(id);
                         app.delete_active_node();

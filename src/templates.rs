@@ -1,6 +1,49 @@
 use crate::graph::NodeKind;
 use crate::i18n::Lang;
 
+pub fn glass_harbor_icons() -> (Vec<u32>, Vec<u32>) {
+    let mut compass = vec![0; crate::characters::ICON_SIZE * crate::characters::ICON_SIZE];
+    let mut lantern = compass.clone();
+    for y in 1_usize..15 {
+        for x in 1_usize..15 {
+            let distance = x.abs_diff(7) + y.abs_diff(7);
+            if distance <= 6 {
+                set_icon_pixel(&mut compass, x, y, if distance == 6 { 0xFFE9B85B } else { 0xFF183544 });
+            }
+        }
+    }
+    for offset in 1..6 {
+        set_icon_pixel(&mut compass, 7 - offset, 7, 0xFFE87555);
+        set_icon_pixel(&mut compass, 7 + offset, 7, 0xFFF4E6B1);
+    }
+    set_icon_pixel(&mut compass, 7, 7, 0xFFE9B85B);
+
+    for y in 2..14 {
+        for x in 3..13 {
+            if (5..=10).contains(&x) && (3..=8).contains(&y) {
+                set_icon_pixel(&mut lantern, x, y, 0xFF26313C);
+            }
+            if (5..=9).contains(&x) && (4..=8).contains(&y) {
+                set_icon_pixel(&mut lantern, x, y, 0xFFC88967);
+            }
+            if (4..=10).contains(&x) && (9..=13).contains(&y) {
+                set_icon_pixel(&mut lantern, x, y, 0xFF00AA8C);
+            }
+        }
+    }
+    for y in 4..9 {
+        set_icon_pixel(&mut lantern, 12, y, 0xFFF2B84B);
+    }
+    set_icon_pixel(&mut lantern, 12, 6, 0xFFFFE6A3);
+    (compass, lantern)
+}
+
+fn set_icon_pixel(icon: &mut [u32], x: usize, y: usize, color: u32) {
+    if let Some(pixel) = icon.get_mut(y * crate::characters::ICON_SIZE + x) {
+        *pixel = color;
+    }
+}
+
 pub fn insert_skeleton_for(kind: NodeKind, content: &mut String, lang: Lang) {
     let tpl = match (kind, lang) {
         (NodeKind::TitlePage | NodeKind::Todo | NodeKind::State | NodeKind::Chapter, _) => "",
