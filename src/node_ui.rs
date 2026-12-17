@@ -20,25 +20,73 @@ pub fn show_wing(
     double_clicked: &mut Option<u64>,
 ) -> egui::Rect {
     let wing_stroke = egui::Stroke::new(RENDER_SCALE, egui::Color32::from_rgb(70, 74, 84));
+    let reference = kind_tag == "ref";
+    let gameplay = kind_tag == "gameplay";
+    let lore = kind_tag == "lore";
+    let body_color = if reference { egui::Color32::from_rgb(44, 42, 38) } else if gameplay { egui::Color32::from_rgb(30, 35, 42) } else { egui::Color32::from_rgb(28, 30, 36) };
+    if reference {
+        ui.painter().rect_filled(rect.translate(egui::vec2(3.0, 4.0)), egui::CornerRadius::same(2), egui::Color32::from_black_alpha(72));
+    }
+    let mut header_rect = rect;
     let response = ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
-        egui::Frame::NONE.fill(egui::Color32::from_rgb(28, 30, 36)).stroke(egui::Stroke::NONE).show(ui, |ui| {
+        egui::Frame::NONE.fill(body_color).stroke(egui::Stroke::NONE).show(ui, |ui| {
             ui.set_min_width(rect.width());
             ui.set_max_width(rect.width());
-            egui::Frame::NONE.fill(color).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
-                ui.label(egui::RichText::new(title).font(egui::FontId::proportional(12.0 * RENDER_SCALE)).color(egui::Color32::from_rgb(18, 20, 24)));
+            if lore {
+                let header_bottom = rect.top() + (12.0 * RENDER_SCALE + 8.0);
+                let strip = egui::Rect::from_min_max(egui::pos2(rect.left(), header_bottom), egui::pos2(rect.left() + 3.0 * RENDER_SCALE, rect.bottom()));
+                ui.painter().rect_filled(strip, 0.0, egui::Color32::from_rgb(214, 157, 65));
+            }
+            let header = egui::Frame::NONE.fill(color).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
+                let mut label = egui::RichText::new(title).font(egui::FontId::proportional(12.0 * RENDER_SCALE)).color(egui::Color32::from_rgb(18, 20, 24));
+                if gameplay || lore {
+                    ui.set_min_width(rect.width() - 16.0);
+                    ui.set_max_width(rect.width() - 16.0);
+                }
+                if gameplay {
+                    label = label.color(egui::Color32::from_rgb(220, 228, 232));
+                }
+                ui.add(egui::Label::new(label));
+                if gameplay {
+                    ui.allocate_space(egui::vec2((rect.width() - 16.0).max(0.0), 0.0));
+                }
             });
-            ui.add_space(4.0 * RENDER_SCALE);
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(if text.is_empty() { " " } else { text })
-                        .font(egui::FontId::monospace(22.0))
-                        .color(egui::Color32::from_rgb(230, 234, 240)),
-                )
-                .wrap(),
-            );
+            header_rect = header.response.rect;
+            egui::Frame::NONE
+                .inner_margin(egui::Margin {
+                    left: (8.0 * RENDER_SCALE + if lore { 4.0 * RENDER_SCALE } else { 0.0 }) as i8,
+                    right: (8.0 * RENDER_SCALE) as i8,
+                    top: (5.0 * RENDER_SCALE) as i8,
+                    bottom: (5.0 * RENDER_SCALE) as i8,
+                })
+                .show(ui, |ui| {
+                    ui.add_space(4.0 * RENDER_SCALE);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(if text.is_empty() { " " } else { text })
+                                .font(egui::FontId::monospace(22.0))
+                                .color(egui::Color32::from_rgb(230, 234, 240)),
+                        )
+                        .wrap(),
+                    );
+                });
         });
     });
-    ui.painter().rect_stroke(response.response.rect, egui::CornerRadius::ZERO, wing_stroke, egui::StrokeKind::Inside);
+    if gameplay {
+        let dot = egui::pos2(rect.right() - 8.0 * RENDER_SCALE, header_rect.center().y);
+        ui.painter().circle_filled(dot, 3.0 * RENDER_SCALE, egui::Color32::from_rgb(137, 224, 190));
+        ui.painter().line_segment([header_rect.left_top(), header_rect.right_top()], egui::Stroke::new(1.5 * RENDER_SCALE, egui::Color32::from_rgb(137, 224, 190)));
+    }
+    if reference {
+        let r = response.response.rect;
+        ui.painter().rect_stroke(r, egui::CornerRadius::ZERO, egui::Stroke::new(RENDER_SCALE, egui::Color32::from_rgb(138, 130, 114)), egui::StrokeKind::Inside);
+        let pin = egui::pos2(r.center().x, r.top() + 2.0 * RENDER_SCALE);
+        ui.painter().circle_filled(pin, 4.0 * RENDER_SCALE, egui::Color32::from_rgb(214, 62, 62));
+        ui.painter().circle_stroke(pin, 4.0 * RENDER_SCALE, egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(62, 35, 34)));
+        ui.painter().circle_filled(pin + egui::vec2(-2.0, -2.0), RENDER_SCALE, egui::Color32::from_rgb(255, 175, 166));
+    } else {
+        ui.painter().rect_stroke(response.response.rect, egui::CornerRadius::ZERO, wing_stroke, egui::StrokeKind::Inside);
+    }
     let rect = response.response.rect;
     let hit = ui.interact(rect, egui::Id::new(("node_click", kind_tag, node_id)), egui::Sense::click());
     if hit.clicked() {
@@ -70,7 +118,8 @@ pub fn show_node_content(
     let header_text_color = node.kind.header_text_color();
     ui.set_min_width(width);
     ui.set_max_width(width);
-    let stroke = egui::Stroke::new(2.0_f32 * RENDER_SCALE, if is_active { color } else { egui::Color32::from_rgb(56, 60, 70) });
+    let inactive_stroke = if node.kind == NodeKind::End { egui::Color32::from_rgb(95, 100, 112) } else { egui::Color32::from_rgb(56, 60, 70) };
+    let stroke = egui::Stroke::new(2.0_f32 * RENDER_SCALE, if is_active { color } else { inactive_stroke });
     let response = egui::Frame::NONE
         .fill(egui::Color32::from_rgb(28, 30, 36))
         .corner_radius(egui::CornerRadius::same((4.0 * RENDER_SCALE) as u8))
@@ -127,11 +176,8 @@ pub fn show_node_content(
                 }
                 let font = egui::FontId::proportional(12.5 * RENDER_SCALE);
                 let title_galley = painter.layout_no_wrap(header_title.to_string(), font, header_text_color);
-                let title_rect = egui::Rect::from_min_size(
-                    egui::pos2(rect.left() + 10.0, rect.center().y - (title_galley.size().y + 4.0) * 0.5),
-                    title_galley.size() + egui::vec2(12.0, 4.0),
-                );
-                painter.rect_filled(title_rect, egui::CornerRadius::same(5), color);
+                let title_rect = egui::Rect::from_min_size(rect.left_top(), title_galley.size() + egui::vec2(18.0, 4.0));
+                painter.rect_filled(title_rect, egui::CornerRadius { nw: (4.0 * RENDER_SCALE) as u8, ne: 0, sw: 0, se: 0 }, color);
                 painter.galley(title_rect.min + egui::vec2(6.0, 2.0), title_galley, header_text_color);
             }
             egui::Frame::NONE.inner_margin(egui::Margin::symmetric((8.0 * RENDER_SCALE) as i8, (5.0 * RENDER_SCALE) as i8)).show(ui, |ui| {

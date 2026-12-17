@@ -52,14 +52,15 @@ impl NodeKind {
             NodeKind::Quest => eframe::egui::Color32::from_rgb(0, 196, 154),
             NodeKind::Dialogue => eframe::egui::Color32::from_rgb(155, 107, 255),
             NodeKind::Lore => eframe::egui::Color32::from_rgb(229, 169, 60),
-            NodeKind::End => eframe::egui::Color32::from_rgb(240, 242, 245),
+            NodeKind::End => eframe::egui::Color32::from_rgb(14, 15, 18),
         }
     }
 
     pub fn header_text_color(&self) -> eframe::egui::Color32 {
         match self {
             NodeKind::Scene | NodeKind::Dialogue => eframe::egui::Color32::WHITE,
-            NodeKind::TitlePage | NodeKind::Todo | NodeKind::Quest | NodeKind::Lore | NodeKind::End => eframe::egui::Color32::from_rgb(18, 20, 24),
+            NodeKind::TitlePage | NodeKind::Todo | NodeKind::Quest | NodeKind::Lore => eframe::egui::Color32::from_rgb(18, 20, 24),
+            NodeKind::End => eframe::egui::Color32::WHITE,
         }
     }
 }

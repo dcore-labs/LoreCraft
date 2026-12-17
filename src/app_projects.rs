@@ -48,7 +48,9 @@ impl LoreCraftApp {
         self.canvas = CanvasState::default();
         self.activate_first_node();
         self.reset_history();
-        storage::remove_autosave();
+        if !self.show_recovery_prompt {
+            storage::remove_autosave();
+        }
         self.last_autosave = std::time::Instant::now();
         self.screen = Screen::Editor;
         self.status_msg = crate::i18n::t(self.lang, "status.new_unsaved").to_string();
@@ -79,7 +81,9 @@ impl LoreCraftApp {
                 self.mark_saved_snapshot();
                 self.reset_history();
                 self.last_autosave = std::time::Instant::now();
-                storage::remove_autosave();
+                if !self.show_recovery_prompt {
+                    storage::remove_autosave();
+                }
                 self.has_open_project = true;
                 self.focus_mode = false;
                 self.playtest.open = false;

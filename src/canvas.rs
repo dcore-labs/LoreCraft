@@ -234,6 +234,20 @@ pub fn show(
                             "ref",
                             &mut double_clicked,
                         );
+                        let pin = egui::pos2(r.center().x, r.top() + 2.0 * RENDER_SCALE);
+                        let end = egui::pos2(card_rect.left(), pin.y + 2.0 * RENDER_SCALE);
+                        let control1 = egui::pos2(pin.x + 12.0 * RENDER_SCALE, pin.y + 6.0 * RENDER_SCALE);
+                        let control2 = egui::pos2(end.x - 12.0 * RENDER_SCALE, end.y + 4.0 * RENDER_SCALE);
+                        ui.painter().add(egui::Shape::CubicBezier(
+                            egui::epaint::CubicBezierShape::from_points_stroke(
+                                [pin, control1, control2, end],
+                                false,
+                                egui::Color32::TRANSPARENT,
+                                egui::Stroke::new(1.5 * RENDER_SCALE, egui::Color32::from_rgb(205, 58, 58)),
+                            ),
+                        ));
+                        ui.painter().circle_filled(end, 4.0 * RENDER_SCALE, egui::Color32::from_rgb(28, 30, 36));
+                        ui.painter().circle_stroke(end, 4.0 * RENDER_SCALE, egui::Stroke::new(RENDER_SCALE, egui::Color32::from_rgb(205, 58, 58)));
                         max_height = max_height.max(r.max.y - top_y);
                     }
                     if node.is_gameplay_active() {
