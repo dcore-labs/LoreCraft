@@ -10,26 +10,12 @@ pub fn auto_layout(project: &mut LoreCraftProject, reading_mode: bool) {
     auto_layout_with_heights(project, &HashMap::new(), reading_mode);
 }
 
-pub fn auto_layout_with_heights(
-    project: &mut LoreCraftProject,
-    heights: &HashMap<u64, f32>,
-    reading_mode: bool,
-) {
+pub fn auto_layout_with_heights(project: &mut LoreCraftProject, heights: &HashMap<u64, f32>, reading_mode: bool) {
     auto_layout_filtered(project, heights, &HashSet::new(), reading_mode);
 }
 
-pub fn auto_layout_filtered(
-    project: &mut LoreCraftProject,
-    heights: &HashMap<u64, f32>,
-    hidden: &HashSet<u64>,
-    reading_mode: bool,
-) {
-    let ids: HashSet<u64> = project
-        .nodes
-        .iter()
-        .map(|node| node.id)
-        .filter(|id| !hidden.contains(id))
-        .collect();
+pub fn auto_layout_filtered(project: &mut LoreCraftProject, heights: &HashMap<u64, f32>, hidden: &HashSet<u64>, reading_mode: bool) {
+    let ids: HashSet<u64> = project.nodes.iter().map(|node| node.id).filter(|id| !hidden.contains(id)).collect();
     let mut incoming = HashSet::new();
     for node in &project.nodes {
         for output in &node.outputs {
@@ -38,37 +24,16 @@ pub fn auto_layout_filtered(
             }
         }
     }
-    let roots: Vec<u64> = project
-        .nodes
-        .iter()
-        .map(|n| n.id)
-        .filter(|id| ids.contains(id) && !incoming.contains(id))
-        .collect();
+    let roots: Vec<u64> = project.nodes.iter().map(|n| n.id).filter(|id| ids.contains(id) && !incoming.contains(id)).collect();
     let mut visited = HashSet::new();
     let mut positions = HashMap::new();
     let mut root_x = 0.0;
-    for id in roots.into_iter().chain(
-        project
-            .nodes
-            .iter()
-            .map(|n| n.id)
-            .filter(|id| ids.contains(id)),
-    ) {
+    for id in roots.into_iter().chain(project.nodes.iter().map(|n| n.id).filter(|id| ids.contains(id))) {
         if visited.contains(&id) {
             continue;
         }
         let width = subtree_width(id, project, &ids, reading_mode, &mut HashSet::new());
-        place(
-            id,
-            root_x,
-            0.0,
-            project,
-            &ids,
-            heights,
-            reading_mode,
-            &mut visited,
-            &mut positions,
-        );
+        place(id, root_x, 0.0, project, &ids, heights, reading_mode, &mut visited, &mut positions);
         root_x += width + H_GAP;
     }
     for node in &mut project.nodes {
@@ -79,87 +44,40 @@ pub fn auto_layout_filtered(
 }
 
 fn children(id: u64, project: &LoreCraftProject, ids: &HashSet<u64>) -> Vec<u64> {
-    project
-        .node(id)
-        .into_iter()
-        .flat_map(|n| n.outputs.iter())
-        .filter_map(|p| p.target.filter(|target| ids.contains(target)))
-        .collect()
+    project.node(id).into_iter().flat_map(|n| n.outputs.iter()).filter_map(|p| p.target.filter(|target| ids.contains(target))).collect()
 }
 
-fn split_children(
-    id: u64,
-    project: &LoreCraftProject,
-    ids: &HashSet<u64>,
-) -> (Option<u64>, Vec<u64>) {
+fn split_children(id: u64, project: &LoreCraftProject, ids: &HashSet<u64>) -> (Option<u64>, Vec<u64>) {
     let kids = children(id, project, ids);
-    let spine = kids.iter().position(|child| {
-        project
-            .node(*child)
-            .is_some_and(|node| matches!(node.kind, NodeKind::Scene | NodeKind::End))
-    });
+    let spine = kids.iter().position(|child| project.node(*child).is_some_and(|node| matches!(node.kind, NodeKind::Scene | NodeKind::End)));
     let spine_child = spine.map(|index| kids[index]);
-    let sides = kids
-        .into_iter()
-        .enumerate()
-        .filter_map(|(index, child)| (Some(index) != spine).then_some(child))
-        .collect();
+    let sides = kids.into_iter().enumerate().filter_map(|(index, child)| (Some(index) != spine).then_some(child)).collect();
     (spine_child, sides)
 }
 
-fn subtree_width(
-    id: u64,
-    project: &LoreCraftProject,
-    ids: &HashSet<u64>,
-    reading_mode: bool,
-    path: &mut HashSet<u64>,
-) -> f32 {
+fn subtree_width(id: u64, project: &LoreCraftProject, ids: &HashSet<u64>, reading_mode: bool, path: &mut HashSet<u64>) -> f32 {
     if !path.insert(id) {
-        return node_width(project, id)
-            + left_extra(project, id, reading_mode)
-            + right_extra(project, id, reading_mode);
+        return node_width(project, id) + left_extra(project, id, reading_mode) + right_extra(project, id, reading_mode);
     }
     let (spine, sides) = split_children(id, project, ids);
-    let side_width: f32 = sides
-        .iter()
-        .map(|child| subtree_width(*child, project, ids, reading_mode, path) + H_GAP)
-        .sum();
+    let side_width: f32 = sides.iter().map(|child| subtree_width(*child, project, ids, reading_mode, path) + H_GAP).sum();
     let spine_width = spine
         .map(|child| subtree_width(child, project, ids, reading_mode, path))
-        .unwrap_or(
-            node_width(project, id)
-                + left_extra(project, id, reading_mode)
-                + right_extra(project, id, reading_mode),
-        );
+        .unwrap_or(node_width(project, id) + left_extra(project, id, reading_mode) + right_extra(project, id, reading_mode));
     path.remove(&id);
-    (node_width(project, id)
-        + left_extra(project, id, reading_mode)
-        + right_extra(project, id, reading_mode)
-        + side_width)
-        .max(spine_width)
+    (node_width(project, id) + left_extra(project, id, reading_mode) + right_extra(project, id, reading_mode) + side_width).max(spine_width)
 }
 
 fn left_extra(project: &LoreCraftProject, id: u64, reading_mode: bool) -> f32 {
-    project
-        .node(id)
-        .filter(|node| node.has_left_wing(reading_mode))
-        .map(|_| WING_GAP + WING_W)
-        .unwrap_or(0.0)
+    project.node(id).filter(|node| node.has_left_wing(reading_mode)).map(|_| WING_GAP + WING_W).unwrap_or(0.0)
 }
 
 fn right_extra(project: &LoreCraftProject, id: u64, reading_mode: bool) -> f32 {
-    project
-        .node(id)
-        .filter(|node| node.has_right_wing(reading_mode))
-        .map(|_| WING_GAP + WING_W)
-        .unwrap_or(0.0)
+    project.node(id).filter(|node| node.has_right_wing(reading_mode)).map(|_| WING_GAP + WING_W).unwrap_or(0.0)
 }
 
 fn node_width(project: &LoreCraftProject, id: u64) -> f32 {
-    project
-        .node(id)
-        .map(|n| n.width.clamp(160.0, 720.0))
-        .unwrap_or(240.0)
+    project.node(id).map(|n| n.width.clamp(160.0, 720.0)).unwrap_or(240.0)
 }
 
 fn place(
@@ -174,55 +92,21 @@ fn place(
     positions: &mut HashMap<u64, [f32; 2]>,
 ) -> f32 {
     if !visited.insert(id) {
-        return positions
-            .get(&id)
-            .map(|pos| {
-                pos[1]
-                    + heights
-                        .get(&id)
-                        .copied()
-                        .unwrap_or(DEFAULT_CARD_H)
-                        .max(DEFAULT_CARD_H)
-            })
-            .unwrap_or(y);
+        return positions.get(&id).map(|pos| pos[1] + heights.get(&id).copied().unwrap_or(DEFAULT_CARD_H).max(DEFAULT_CARD_H)).unwrap_or(y);
     }
     positions.insert(id, [x, y]);
     let (spine, sides) = split_children(id, project, ids);
-    let bottom = y + heights
-        .get(&id)
-        .copied()
-        .unwrap_or(DEFAULT_CARD_H)
-        .max(DEFAULT_CARD_H);
+    let bottom = y + heights.get(&id).copied().unwrap_or(DEFAULT_CARD_H).max(DEFAULT_CARD_H);
     let mut side_x = x + node_width(project, id) + right_extra(project, id, reading_mode) + H_GAP;
     let mut max_bottom_y = bottom;
     for child in sides {
         let child_left = left_extra(project, child, reading_mode);
         let width = subtree_width(child, project, ids, reading_mode, &mut HashSet::new());
-        max_bottom_y = max_bottom_y.max(place(
-            child,
-            side_x + child_left,
-            bottom + 40.0,
-            project,
-            ids,
-            heights,
-            reading_mode,
-            visited,
-            positions,
-        ));
+        max_bottom_y = max_bottom_y.max(place(child, side_x + child_left, bottom + 40.0, project, ids, heights, reading_mode, visited, positions));
         side_x += width + H_GAP;
     }
     if let Some(child) = spine {
-        max_bottom_y = max_bottom_y.max(place(
-            child,
-            x,
-            max_bottom_y + V_GAP,
-            project,
-            ids,
-            heights,
-            reading_mode,
-            visited,
-            positions,
-        ));
+        max_bottom_y = max_bottom_y.max(place(child, x, max_bottom_y + V_GAP, project, ids, heights, reading_mode, visited, positions));
     }
     max_bottom_y
 }
@@ -234,17 +118,13 @@ mod tests {
 
     fn connect(project: &mut LoreCraftProject, from: u64, to: u64) {
         let id = project.alloc_id();
-        project.node_mut(from).unwrap().outputs.push(OutputPort {
-            id,
-            label: String::new(),
-            target: Some(to),
-        });
+        project.node_mut(from).unwrap().outputs.push(OutputPort { id, label: String::new(), target: Some(to) });
     }
 
     #[test]
     fn scene_spine_stays_vertical_when_quest_is_attached() {
         let mut project = LoreCraftProject::new_empty("test");
-        let scene1 = project.nodes[0].id;
+        let scene1 = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
         let scene2 = project.add_node(NodeKind::Scene, "scene 2", [0.0, 0.0]);
         let end = project.add_node(NodeKind::End, "end", [0.0, 0.0]);
         let quest = project.add_node(NodeKind::Quest, "quest", [0.0, 0.0]);
@@ -264,7 +144,7 @@ mod tests {
     #[test]
     fn next_scene_is_below_the_full_side_subtree() {
         let mut project = LoreCraftProject::new_empty("test");
-        let scene1 = project.nodes[0].id;
+        let scene1 = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
         let scene2 = project.add_node(NodeKind::Scene, "scene 2", [0.0, 0.0]);
         let scene3 = project.add_node(NodeKind::Scene, "scene 3", [0.0, 0.0]);
         let dialogue = project.add_node(NodeKind::Dialogue, "dialogue", [0.0, 0.0]);
@@ -287,7 +167,7 @@ mod tests {
     #[test]
     fn branching_cycle_layout_does_not_overlap_or_panic() {
         let mut project = LoreCraftProject::new_empty("test");
-        let root = project.nodes[0].id;
+        let root = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
         let left = project.add_node(NodeKind::Quest, "left", [0.0, 0.0]);
         let right = project.add_node(NodeKind::Dialogue, "right", [0.0, 0.0]);
         let leaf = project.add_node(NodeKind::Scene, "leaf", [0.0, 0.0]);

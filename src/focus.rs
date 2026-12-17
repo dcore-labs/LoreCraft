@@ -11,14 +11,7 @@ pub struct FocusOutput {
     pub insert_skeleton: bool,
 }
 
-pub fn show(
-    ui: &mut egui::Ui,
-    node: &mut GraphNode,
-    lang: Lang,
-    sprint: &mut SprintTimer,
-    words: usize,
-    minutes: usize,
-) -> FocusOutput {
+pub fn show(ui: &mut egui::Ui, node: &mut GraphNode, lang: Lang, sprint: &mut SprintTimer, words: usize, minutes: usize) -> FocusOutput {
     let mut out = FocusOutput::default();
 
     // Центрированная колонка
@@ -32,10 +25,7 @@ pub fn show(
         ui.allocate_ui(egui::vec2(width, available_height), |ui| {
             // Шапка
             ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(node.kind.clone().label(lang))
-                        .color(node.kind.clone().color()),
-                );
+                ui.label(egui::RichText::new(node.kind.clone().label(lang)).color(node.kind.clone().color()));
                 ui.label(egui::RichText::new(&node.title).strong());
                 ui.add_enabled_ui(!sprint.is_active(), |ui| {
                     if ui.button(t(lang, "props.skeleton")).clicked() {
@@ -44,10 +34,7 @@ pub fn show(
                 });
                 if sprint.is_active() {
                     let (m, s) = sprint.remaining_mm_ss();
-                    if ui
-                        .button(format!("{} ({:02}:{:02})", t(lang, "focus.stop"), m, s))
-                        .clicked()
-                    {
+                    if ui.button(format!("{} ({:02}:{:02})", t(lang, "focus.stop"), m, s)).clicked() {
                         out.toggle_sprint = true;
                     }
                 } else if ui.button(t(lang, "focus.sprint")).clicked() {

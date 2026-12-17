@@ -23,65 +23,40 @@ pub fn show(
     reading_mode: bool,
 ) -> Option<TreeAction> {
     let mut action = None;
-    let mut filter = ui.ctx().data(|d| {
-        d.get_temp::<String>(egui::Id::new("tree_filter"))
-            .unwrap_or_default()
-    });
+    let mut filter = ui.ctx().data(|d| d.get_temp::<String>(egui::Id::new("tree_filter")).unwrap_or_default());
     let row_w = ui.available_width();
-    ui.allocate_ui_with_layout(
-        egui::vec2(row_w, 24.0),
-        egui::Layout::right_to_left(egui::Align::Center),
-        |ui| {
-            ui.set_max_width(row_w);
-            ui.spacing_mut().item_spacing.x = 4.0;
-            if ui
-                .add_sized(egui::vec2(22.0, 22.0), egui::Button::new("+"))
-                .clicked()
-                && !reading_mode
-            {
-                action = Some(TreeAction::Add);
+    ui.allocate_ui_with_layout(egui::vec2(row_w, 24.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.set_max_width(row_w);
+        ui.spacing_mut().item_spacing.x = 4.0;
+        if ui.add_sized(egui::vec2(22.0, 22.0), egui::Button::new("+")).clicked() && !reading_mode {
+            action = Some(TreeAction::Add);
+        }
+        let input_w = (ui.available_width() - 4.0).max(40.0);
+        let (input_rect, _) = ui.allocate_exact_size(egui::vec2(input_w, 22.0), egui::Sense::hover());
+        let clear_w = if filter.is_empty() { 0.0 } else { 20.0 };
+        ui.put(
+            input_rect,
+            egui::TextEdit::singleline(&mut filter)
+                .id(egui::Id::new("tree_filter_input"))
+                .desired_width((input_w - clear_w - 6.0).max(30.0))
+                .hint_text(crate::i18n::t(lang, "tree.filter")),
+        );
+        if !filter.is_empty() {
+            let clear_rect = egui::Rect::from_min_size(egui::pos2(input_rect.right() - 22.0, input_rect.top()), egui::vec2(20.0, 22.0));
+            if ui.put(clear_rect, egui::Button::new("×").frame(false)).clicked() {
+                filter.clear();
             }
-            let input_w = (ui.available_width() - 4.0).max(40.0);
-            let (input_rect, _) =
-                ui.allocate_exact_size(egui::vec2(input_w, 22.0), egui::Sense::hover());
-            let clear_w = if filter.is_empty() { 0.0 } else { 20.0 };
-            ui.put(
-                input_rect,
-                egui::TextEdit::singleline(&mut filter)
-                    .id(egui::Id::new("tree_filter_input"))
-                    .desired_width((input_w - clear_w - 6.0).max(30.0))
-                    .hint_text(crate::i18n::t(lang, "tree.filter")),
-            );
-            if !filter.is_empty() {
-                let clear_rect = egui::Rect::from_min_size(
-                    egui::pos2(input_rect.right() - 22.0, input_rect.top()),
-                    egui::vec2(20.0, 22.0),
-                );
-                if ui
-                    .put(clear_rect, egui::Button::new("×").frame(false))
-                    .clicked()
-                {
-                    filter.clear();
-                }
-            }
-        },
-    );
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(egui::Id::new("tree_filter"), filter.clone()));
-    let hidden = if reading_mode {
-        project.hidden_in_reading_mode()
-    } else {
-        HashSet::new()
-    };
+        }
+    });
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("tree_filter"), filter.clone()));
+    let hidden = if reading_mode { project.hidden_in_reading_mode() } else { HashSet::new() };
     ui.spacing_mut().item_spacing.y = 2.0;
     let filter_active = !filter.trim().is_empty();
     let mut visible_in_filter = HashSet::new();
     if filter_active {
         let needle = filter.to_lowercase();
         for node in &project.nodes {
-            if node.title.to_lowercase().contains(&needle)
-                || node.content.to_lowercase().contains(&needle)
-            {
+            if node.title.to_lowercase().contains(&needle) || node.content.to_lowercase().contains(&needle) {
                 let mut current = Some(node.id);
                 let mut ancestors = HashSet::new();
                 while let Some(id) = current {
@@ -89,40 +64,30 @@ pub fn show(
                         break;
                     }
                     visible_in_filter.insert(id);
-                    current = project.nodes.iter().find_map(|p| {
-                        p.outputs
-                            .iter()
-                            .any(|o| o.target == Some(id))
-                            .then_some(p.id)
-                    });
+                    current = project.nodes.iter().find_map(|p| p.outputs.iter().any(|o| o.target == Some(id)).then_some(p.id));
                 }
             }
         }
     }
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            let targeted: HashSet<u64> = project
-                .nodes
-                .iter()
-                .flat_map(|node| node.outputs.iter().filter_map(|port| port.target))
-                .collect();
-            let roots: Vec<u64> = project
-                .nodes
-                .iter()
-                .filter(|node| {
-                    !hidden.contains(&node.id)
-                        && !targeted.contains(&node.id)
-                        && (!filter_active || visible_in_filter.contains(&node.id))
-                })
-                .map(|node| node.id)
-                .collect();
-            let mut visited = HashSet::new();
-            for id in roots {
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        let targeted: HashSet<u64> = project.nodes.iter().flat_map(|node| node.outputs.iter().filter_map(|port| port.target)).collect();
+        let roots: Vec<u64> = project
+            .nodes
+            .iter()
+            .filter(|node| !hidden.contains(&node.id) && !targeted.contains(&node.id) && (!filter_active || visible_in_filter.contains(&node.id)))
+            .map(|node| node.id)
+            .collect();
+        let mut visited = HashSet::new();
+        for id in roots {
+            visit(ui, project, id, &mut visited, 0, active_id, &mut action, lang, collapsed_nodes, reading_mode, &visible_in_filter, !filter_active);
+        }
+        // Include disconnected components and cycles after traversing roots.
+        for node in &project.nodes {
+            if !hidden.contains(&node.id) && !visited.contains(&node.id) {
                 visit(
                     ui,
                     project,
-                    id,
+                    node.id,
                     &mut visited,
                     0,
                     active_id,
@@ -134,26 +99,8 @@ pub fn show(
                     !filter_active,
                 );
             }
-            // Include disconnected components and cycles after traversing roots.
-            for node in &project.nodes {
-                if !hidden.contains(&node.id) && !visited.contains(&node.id) {
-                    visit(
-                        ui,
-                        project,
-                        node.id,
-                        &mut visited,
-                        0,
-                        active_id,
-                        &mut action,
-                        lang,
-                        collapsed_nodes,
-                        reading_mode,
-                        &visible_in_filter,
-                        !filter_active,
-                    );
-                }
-            }
-        });
+        }
+    });
     action
 }
 
@@ -187,50 +134,28 @@ fn visit(
         .outputs
         .iter()
         .filter_map(|port| port.target)
-        .filter(|target| {
-            (!reading_mode || !project.hidden_in_reading_mode().contains(target))
-                && (show_all || matched.contains(target))
-        })
+        .filter(|target| (!reading_mode || !project.hidden_in_reading_mode().contains(target)) && (show_all || matched.contains(target)))
         .collect();
     let spine = (node.kind == NodeKind::Scene)
-        .then(|| {
-            children.iter().copied().find(|target| {
-                project
-                    .node(*target)
-                    .is_some_and(|n| matches!(n.kind, NodeKind::Scene | NodeKind::End))
-            })
-        })
+        .then(|| children.iter().copied().find(|target| project.node(*target).is_some_and(|n| matches!(n.kind, NodeKind::Scene | NodeKind::End))))
         .flatten();
     let is_collapsed = show_all && collapsed_nodes.contains(&id);
-    let (row_rect, row_resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::click());
+    let (row_rect, row_resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::click());
     if active_id == Some(id) {
-        ui.painter()
-            .rect_filled(row_rect, 3.0, egui::Color32::from_rgb(45, 56, 75));
+        ui.painter().rect_filled(row_rect, 3.0, egui::Color32::from_rgb(45, 56, 75));
     } else if row_resp.hovered() {
-        ui.painter()
-            .rect_filled(row_rect, 3.0, egui::Color32::from_rgb(35, 39, 48));
+        ui.painter().rect_filled(row_rect, 3.0, egui::Color32::from_rgb(35, 39, 48));
     }
     let indent_x = row_rect.min.x + 4.0 + depth as f32 * 16.0;
-    let arrow_rect =
-        egui::Rect::from_min_size(egui::pos2(indent_x, row_rect.min.y), egui::vec2(16.0, 22.0));
+    let arrow_rect = egui::Rect::from_min_size(egui::pos2(indent_x, row_rect.min.y), egui::vec2(16.0, 22.0));
     let dot_center = egui::pos2(indent_x + 22.0, row_rect.center().y);
     let text_x = indent_x + 32.0;
     let row_painter = ui.painter().with_clip_rect(row_rect);
-    if !children.is_empty() {
+    let has_side_children = children.iter().any(|target| Some(*target) != spine);
+    if has_side_children {
         let arrow = if is_collapsed { "▶" } else { "▼" };
-        let arrow_response = ui.interact(
-            arrow_rect,
-            egui::Id::new(("tree_arrow", id)),
-            egui::Sense::click(),
-        );
-        row_painter.text(
-            arrow_rect.center(),
-            egui::Align2::CENTER_CENTER,
-            arrow,
-            egui::FontId::proportional(10.0),
-            egui::Color32::GRAY,
-        );
+        let arrow_response = ui.interact(arrow_rect, egui::Id::new(("tree_arrow", id)), egui::Sense::click());
+        row_painter.text(arrow_rect.center(), egui::Align2::CENTER_CENTER, arrow, egui::FontId::proportional(10.0), egui::Color32::GRAY);
         if arrow_response.clicked() && show_all {
             if is_collapsed {
                 collapsed_nodes.remove(&id);
@@ -244,41 +169,20 @@ fn visit(
     let kind = node.kind.clone().label(lang);
     let badge_width = 52.0;
     let right_x = row_rect.max.x.min(ui.clip_rect().max.x) - 6.0;
-    let text_rect = egui::Rect::from_min_max(
-        egui::pos2(text_x, row_rect.min.y),
-        egui::pos2(right_x - badge_width - 8.0, row_rect.max.y),
-    );
+    let text_rect = egui::Rect::from_min_max(egui::pos2(text_x, row_rect.min.y), egui::pos2(right_x - badge_width - 8.0, row_rect.max.y));
     let edit_id = egui::Id::new(("tree_rename", id));
-    let editing = ui
-        .ctx()
-        .data(|d| d.get_temp::<u64>(egui::Id::new("tree_rename_active")))
-        == Some(id);
+    let editing = ui.ctx().data(|d| d.get_temp::<u64>(egui::Id::new("tree_rename_active"))) == Some(id);
     if editing {
-        let mut title = ui
-            .ctx()
-            .data(|d| d.get_temp::<String>(edit_id))
-            .unwrap_or_else(|| node.title.clone());
+        let mut title = ui.ctx().data(|d| d.get_temp::<String>(edit_id)).unwrap_or_else(|| node.title.clone());
         let response = ui.put(
             text_rect,
-            egui::TextEdit::singleline(&mut title)
-                .id(edit_id)
-                .desired_width(text_rect.width())
-                .font(egui::FontId::proportional(13.0)),
+            egui::TextEdit::singleline(&mut title).id(edit_id).desired_width(text_rect.width()).font(egui::FontId::proportional(13.0)),
         );
-        if ui.ctx().data(|d| {
-            d.get_temp::<bool>(egui::Id::new("tree_rename_focus"))
-                .unwrap_or(false)
-        }) {
+        if ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("tree_rename_focus")).unwrap_or(false)) {
             response.request_focus();
-            ui.ctx()
-                .data_mut(|d| d.insert_temp(egui::Id::new("tree_rename_focus"), false));
+            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("tree_rename_focus"), false));
         }
-        let (enter, escape) = ui.input(|i| {
-            (
-                i.key_pressed(egui::Key::Enter),
-                i.key_pressed(egui::Key::Escape),
-            )
-        });
+        let (enter, escape) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
         let lost_focus = response.lost_focus();
         ui.ctx().data_mut(|d| d.insert_temp(edit_id, title.clone()));
         if escape {
@@ -328,35 +232,18 @@ fn visit(
             *action = Some(TreeAction::StartRename(id));
             ui.close_menu();
         }
-        if project.nodes.len() > 1 && ui.button(crate::i18n::t(lang, "tree.delete")).clicked() {
+        if node.is_deletable() && project.nodes.len() > 1 && ui.button(crate::i18n::t(lang, "tree.delete")).clicked() {
             *action = Some(TreeAction::Delete(id));
             ui.close_menu();
         }
     });
-    let side_branches: Vec<u64> = children
-        .iter()
-        .copied()
-        .filter(|target| Some(*target) != spine)
-        .collect();
+    let side_branches: Vec<u64> = children.iter().copied().filter(|target| Some(*target) != spine).collect();
     if is_collapsed {
         mark_descendants(project, &side_branches, visited);
     } else {
         for target in side_branches {
             if !visited.contains(&target) {
-                visit(
-                    ui,
-                    project,
-                    target,
-                    visited,
-                    depth + 1,
-                    active_id,
-                    action,
-                    lang,
-                    collapsed_nodes,
-                    reading_mode,
-                    matched,
-                    show_all,
-                );
+                visit(ui, project, target, visited, depth + 1, active_id, action, lang, collapsed_nodes, reading_mode, matched, show_all);
             }
         }
     }
@@ -364,20 +251,7 @@ fn visit(
     // scene's side branches are collapsed.
     if let Some(target) = spine {
         if !visited.contains(&target) {
-            visit(
-                ui,
-                project,
-                target,
-                visited,
-                depth,
-                active_id,
-                action,
-                lang,
-                collapsed_nodes,
-                reading_mode,
-                matched,
-                show_all,
-            );
+            visit(ui, project, target, visited, depth, active_id, action, lang, collapsed_nodes, reading_mode, matched, show_all);
         }
     }
 }

@@ -96,11 +96,7 @@ impl Default for LoreCraftApp {
             last_autosave: Instant::now(),
             show_recovery_prompt: storage::autosave_exists(),
             recovery_info: storage::autosave_info().map(|(name, count)| {
-                let name = if name == "tab.untitled" {
-                    crate::i18n::t(lang, "tab.untitled").to_string()
-                } else {
-                    name
-                };
+                let name = if name == "tab.untitled" { crate::i18n::t(lang, "tab.untitled").to_string() } else { name };
                 (name, count)
             }),
             create_node_open: false,
@@ -112,58 +108,37 @@ impl LoreCraftApp {
     pub(crate) fn activate_first_node(&mut self) {
         self.active_id = self.project.nodes.first().map(|n| n.id);
         self.canvas.reset_layout_cache();
-        crate::layout::auto_layout_with_heights(
-            &mut self.project,
-            &self.canvas.node_heights,
-            self.reading_mode,
-        );
+        crate::layout::auto_layout_with_heights(&mut self.project, &self.canvas.node_heights, self.reading_mode);
     }
 
     pub fn delete_active_node(&mut self) {
         let Some(id) = self.active_id else {
             return;
         };
+        if self.project.node(id).is_some_and(|node| !node.is_deletable()) {
+            return;
+        }
         if self.project.nodes.len() <= 1 {
             return;
         }
         // Preserve a plot continuation when removing an intermediate spine node.
         let continuation = self.project.node(id).and_then(|node| {
-            if !matches!(
-                node.kind,
-                crate::graph::NodeKind::Scene | crate::graph::NodeKind::End
-            ) {
+            if !matches!(node.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::End) {
                 return None;
             }
             let parent = self.project.nodes.iter().find_map(|candidate| {
                 if candidate.kind != crate::graph::NodeKind::Scene {
                     return None;
                 }
-                candidate
-                    .outputs
-                    .iter()
-                    .any(|p| p.target == Some(id))
-                    .then_some(candidate.id)
+                candidate.outputs.iter().any(|p| p.target == Some(id)).then_some(candidate.id)
             })?;
-            let next = node
-                .outputs
-                .iter()
-                .filter_map(|p| p.target)
-                .find(|target| {
-                    self.project.node(*target).is_some_and(|n| {
-                        matches!(
-                            n.kind,
-                            crate::graph::NodeKind::Scene | crate::graph::NodeKind::End
-                        )
-                    })
-                })?;
+            let next = node.outputs.iter().filter_map(|p| p.target).find(|target| {
+                self.project.node(*target).is_some_and(|n| matches!(n.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::End))
+            })?;
             Some((parent, next))
         });
         if let Some((parent, next)) = continuation {
-            if let Some(port) = self
-                .project
-                .node_mut(parent)
-                .and_then(|n| n.outputs.iter_mut().find(|p| p.target == Some(id)))
-            {
+            if let Some(port) = self.project.node_mut(parent).and_then(|n| n.outputs.iter_mut().find(|p| p.target == Some(id))) {
                 port.target = Some(next);
             }
         }
@@ -201,11 +176,7 @@ impl LoreCraftApp {
     pub fn cycle_font(&mut self, ctx: &egui::Context) {
         self.current_font = self.current_font.next();
         fonts::apply_font(ctx, self.current_font);
-        self.status_msg = format!(
-            "{}: {}",
-            crate::i18n::t(self.lang, "prefs.font"),
-            self.current_font.label()
-        );
+        self.status_msg = format!("{}: {}", crate::i18n::t(self.lang, "prefs.font"), self.current_font.label());
     }
 
     pub fn word_count_and_read_time(&self) -> (usize, usize) {

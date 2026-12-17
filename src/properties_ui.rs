@@ -22,10 +22,7 @@ pub fn render_preferences(app: &mut LoreCraftApp, ctx: &egui::Context) {
             ui.separator();
             ui.horizontal(|ui| {
                 ui.label(t(app.lang, "prefs.lang"));
-                for (lang, label) in [
-                    (crate::i18n::Lang::En, "English"),
-                    (crate::i18n::Lang::Ru, "Русский"),
-                ] {
+                for (lang, label) in [(crate::i18n::Lang::En, "English"), (crate::i18n::Lang::Ru, "Русский")] {
                     if ui.selectable_label(app.lang == lang, label).clicked() {
                         app.lang = lang;
                         let mut prefs = crate::i18n::load_prefs();
@@ -62,8 +59,7 @@ pub fn render_pending_action(app: &mut LoreCraftApp, ctx: &egui::Context) {
             .show(ctx, |ui| {
                 ui.label(t(app.lang, "modal.unsaved_body"));
                 ui.horizontal(|ui| {
-                    if ui.button(t(app.lang, "modal.save")).clicked() && app.save_current_project()
-                    {
+                    if ui.button(t(app.lang, "modal.save")).clicked() && app.save_current_project() {
                         app.pending_action = None;
                         app.apply_pending(action.clone(), ctx);
                     }
@@ -110,15 +106,7 @@ pub fn block_sprint_keys(app: &mut LoreCraftApp, ctx: &egui::Context) -> bool {
     if active {
         ctx.request_repaint_after(Duration::from_millis(250));
         ctx.input_mut(|i| {
-            i.events.retain(|event| {
-                !matches!(
-                    event,
-                    egui::Event::Key {
-                        key: egui::Key::Backspace | egui::Key::Delete,
-                        ..
-                    }
-                )
-            });
+            i.events.retain(|event| !matches!(event, egui::Event::Key { key: egui::Key::Backspace | egui::Key::Delete, .. }));
         });
     }
     active
@@ -128,67 +116,59 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         ui.heading(t(app.lang, "props.title"));
         ui.separator();
         ui.label(t(app.lang, "props.no_document"));
-        ui.label(
-            egui::RichText::new(t(app.lang, "props.create_open"))
-                .small()
-                .weak(),
-        );
+        ui.label(egui::RichText::new(t(app.lang, "props.create_open")).small().weak());
         return;
     }
     ui.heading(t(app.lang, "props.title"));
     ui.separator();
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            let active_id = app.active_id;
-            if let Some(id) = active_id {
-                if let Some(node) = app.project.node_mut(id) {
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        let active_id = app.active_id;
+        if let Some(id) = active_id {
+            if let Some(node) = app.project.node_mut(id) {
+                if node.kind == NodeKind::TitlePage {
+                    let meta = node.title_page.get_or_insert_with(Default::default);
+                    for (label, value) in [
+                        ("title_page.title", &mut meta.title),
+                        ("title_page.author", &mut meta.author),
+                        ("title_page.draft_date", &mut meta.draft_date),
+                        ("title_page.contact", &mut meta.contact),
+                    ] {
+                        ui.label(t(app.lang, label));
+                        ui.text_edit_singleline(value);
+                    }
+                    ui.label(t(app.lang, "title_page.logline"));
+                    ui.add(egui::TextEdit::multiline(&mut meta.logline).desired_rows(4));
+                    node.sync_title_page_title(t(app.lang, "node.title_page"));
+                } else {
                     ui.label(t(app.lang, "props.type"));
-                    egui::ComboBox::from_id_salt(("inspector_kind", id))
-                        .selected_text(node.kind.clone().label(app.lang))
-                        .show_ui(ui, |ui| {
-                            for kind in NodeKind::CREATABLE {
-                                ui.selectable_value(
-                                    &mut node.kind,
-                                    kind.clone(),
-                                    kind.label(app.lang),
-                                );
-                            }
-                        });
+                    egui::ComboBox::from_id_salt(("inspector_kind", id)).selected_text(node.kind.clone().label(app.lang)).show_ui(ui, |ui| {
+                        for kind in NodeKind::CREATABLE {
+                            ui.selectable_value(&mut node.kind, kind.clone(), kind.label(app.lang));
+                        }
+                    });
                     ui.label(t(app.lang, "props.name"));
                     ui.text_edit_singleline(&mut node.title);
-                    ui.add(
-                        egui::Slider::new(&mut node.width, 160.0..=720.0)
-                            .step_by(10.0)
-                            .suffix(" px")
-                            .text(t(app.lang, "props.width")),
-                    );
+                    if matches!(node.kind, NodeKind::Scene | NodeKind::Quest | NodeKind::Dialogue) {
+                        ui.label(t(app.lang, "location.label"));
+                        ui.add(egui::TextEdit::singleline(&mut node.location).hint_text(t(app.lang, "location.hint")));
+                    }
+                    ui.add(egui::Slider::new(&mut node.width, 160.0..=720.0).step_by(10.0).suffix(" px").text(t(app.lang, "props.width")));
                     ui.label(t(app.lang, "node.content_hint"));
-                    egui::ScrollArea::vertical()
-                        .max_height(180.0)
-                        .show(ui, |ui| {
-                            ui.add(
-                                egui::TextEdit::multiline(&mut node.content)
-                                    .id(egui::Id::new("inspector_content_edit"))
-                                    .desired_rows(6)
-                                    .desired_width(ui.available_width()),
-                            );
-                        });
+                    egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut node.content)
+                                .id(egui::Id::new("inspector_content_edit"))
+                                .desired_rows(6)
+                                .desired_width(ui.available_width()),
+                        );
+                    });
                     ui.separator();
                     ui.label(t(app.lang, "props.components"));
                     ui.horizontal(|ui| {
                         for (key, field, hidden) in [
                             ("comp.lore", &mut node.lore_note, &mut node.lore_hidden),
-                            (
-                                "comp.gameplay",
-                                &mut node.gameplay_note,
-                                &mut node.gameplay_hidden,
-                            ),
-                            (
-                                "comp.reference",
-                                &mut node.reference_note,
-                                &mut node.reference_hidden,
-                            ),
+                            ("comp.gameplay", &mut node.gameplay_note, &mut node.gameplay_hidden),
+                            ("comp.reference", &mut node.reference_note, &mut node.reference_hidden),
                         ] {
                             let enabled = field.is_some() && !*hidden;
                             if ui.selectable_label(enabled, t(app.lang, key)).clicked() {
@@ -205,93 +185,52 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     let gameplay_active = node.is_gameplay_active();
                     let reference_active = node.is_reference_active();
                     for (key, hint, field, active) in [
-                        (
-                            "comp.lore",
-                            "comp.hint_lore",
-                            &mut node.lore_note,
-                            lore_active,
-                        ),
-                        (
-                            "comp.gameplay",
-                            "comp.hint_gameplay",
-                            &mut node.gameplay_note,
-                            gameplay_active,
-                        ),
-                        (
-                            "comp.reference",
-                            "comp.hint_reference",
-                            &mut node.reference_note,
-                            reference_active,
-                        ),
+                        ("comp.lore", "comp.hint_lore", &mut node.lore_note, lore_active),
+                        ("comp.gameplay", "comp.hint_gameplay", &mut node.gameplay_note, gameplay_active),
+                        ("comp.reference", "comp.hint_reference", &mut node.reference_note, reference_active),
                     ] {
                         if active {
                             if let Some(text) = field {
-                                egui::CollapsingHeader::new(t(app.lang, key))
-                                    .id_salt(("inspector_component", key, id))
-                                    .default_open(true)
-                                    .show(ui, |ui| {
+                                egui::CollapsingHeader::new(t(app.lang, key)).id_salt(("inspector_component", key, id)).default_open(true).show(
+                                    ui,
+                                    |ui| {
                                         ui.add(
                                             egui::TextEdit::multiline(text)
                                                 .desired_rows(3)
                                                 .hint_text(t(app.lang, hint))
                                                 .desired_width(ui.available_width()),
                                         );
-                                    });
+                                    },
+                                );
                             }
                         }
                     }
                 }
             }
-            let (words, minutes) = app.word_count_and_read_time();
-            ui.label(format!(
-                "{}: {}  |  {}: ~{} {}",
-                t(app.lang, "props.words"),
-                words,
-                t(app.lang, "props.read"),
-                minutes,
-                t(app.lang, "props.min")
-            ));
+        }
+        let (words, minutes) = app.word_count_and_read_time();
+        ui.label(format!("{}: {}  |  {}: ~{} {}", t(app.lang, "props.words"), words, t(app.lang, "props.read"), minutes, t(app.lang, "props.min")));
+        if ui.add_sized([ui.available_width(), 26.0], egui::Button::new(t(app.lang, "props.skeleton"))).clicked() {
+            let lang = app.lang;
+            if let Some(node) = app.active_node_mut() {
+                let kind = node.kind.clone();
+                templates::insert_skeleton_for(kind, &mut node.content, lang);
+            }
+        }
+        ui.add_space(4.0);
+        if app.sprint.is_active() {
+            let (m, s) = app.sprint.remaining_mm_ss();
             if ui
-                .add_sized(
-                    [ui.available_width(), 26.0],
-                    egui::Button::new(t(app.lang, "props.skeleton")),
-                )
+                .add_sized([ui.available_width(), 26.0], egui::Button::new(format!("{} ({:02}:{:02})", t(app.lang, "props.sprint_stop"), m, s)))
                 .clicked()
             {
-                let lang = app.lang;
-                if let Some(node) = app.active_node_mut() {
-                    let kind = node.kind.clone();
-                    templates::insert_skeleton_for(kind, &mut node.content, lang);
-                }
+                app.sprint.stop();
             }
-            ui.add_space(4.0);
-            if app.sprint.is_active() {
-                let (m, s) = app.sprint.remaining_mm_ss();
-                if ui
-                    .add_sized(
-                        [ui.available_width(), 26.0],
-                        egui::Button::new(format!(
-                            "{} ({:02}:{:02})",
-                            t(app.lang, "props.sprint_stop"),
-                            m,
-                            s
-                        )),
-                    )
-                    .clicked()
-                {
-                    app.sprint.stop();
-                }
-                ui.colored_label(theme::ACCENT, t(app.lang, "props.sprint_lock"));
-            } else if ui
-                .add_sized(
-                    [ui.available_width(), 26.0],
-                    egui::Button::new(t(app.lang, "props.sprint_start")),
-                )
-                .clicked()
-            {
-                app.sprint.start();
-            }
-        });
+            ui.colored_label(theme::ACCENT, t(app.lang, "props.sprint_lock"));
+        } else if ui.add_sized([ui.available_width(), 26.0], egui::Button::new(t(app.lang, "props.sprint_start"))).clicked() {
+            app.sprint.start();
+        }
+    });
 }
 
 pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
@@ -302,9 +241,7 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         open = false;
     }
-    let source = app
-        .active_id
-        .or_else(|| app.project.nodes.first().map(|n| n.id));
+    let source = app.active_id.or_else(|| app.project.nodes.first().map(|n| n.id));
     let mut selected = None;
     let mut cancelled = false;
     egui::Window::new(t(app.lang, "create.title"))
@@ -318,6 +255,7 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 (NodeKind::Scene, "create.scene"),
                 (NodeKind::Quest, "create.quest"),
                 (NodeKind::Dialogue, "create.dialogue"),
+                (NodeKind::Todo, "create.todo"),
                 (NodeKind::End, "create.end"),
             ] {
                 ui.horizontal(|ui| {

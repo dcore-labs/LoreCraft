@@ -22,10 +22,7 @@ pub struct CanvasState {
 impl Default for CanvasState {
     fn default() -> Self {
         Self {
-            scene_rect: egui::Rect::from_min_size(
-                egui::pos2(-120.0, -60.0),
-                egui::vec2(1200.0, 800.0),
-            ),
+            scene_rect: egui::Rect::from_min_size(egui::pos2(-120.0, -60.0), egui::vec2(1200.0, 800.0)),
             port_pos: HashMap::new(),
             node_rects: HashMap::new(),
             node_heights: HashMap::new(),
@@ -65,8 +62,7 @@ pub fn show(
         && (rect.size() - state.last_canvas_size).length_sq() > 0.5
     {
         let scene_scale = state.last_canvas_size.x / state.scene_rect.width().max(1.0);
-        state.scene_rect =
-            egui::Rect::from_center_size(state.scene_rect.center(), rect.size() / scene_scale);
+        state.scene_rect = egui::Rect::from_center_size(state.scene_rect.center(), rect.size() / scene_scale);
     }
     if rect.width() > 10.0 && rect.height() > 10.0 {
         state.last_canvas_size = rect.size();
@@ -75,8 +71,7 @@ pub fn show(
         project.zoom = 1.0;
     }
     if !state.scene_rect.is_positive() || !state.scene_rect.is_finite() {
-        state.scene_rect =
-            egui::Rect::from_min_size(egui::pos2(-120.0, -60.0), egui::vec2(1200.0, 800.0));
+        state.scene_rect = egui::Rect::from_min_size(egui::pos2(-120.0, -60.0), egui::vec2(1200.0, 800.0));
     }
 
     if state.pending_add {
@@ -103,6 +98,8 @@ pub fn show(
         node.id.hash(&mut signature);
         node.title.hash(&mut signature);
         node.content.hash(&mut signature);
+        node.location.hash(&mut signature);
+        node.title_page.hash(&mut signature);
         node.lore_note.hash(&mut signature);
         node.gameplay_note.hash(&mut signature);
         node.reference_note.hash(&mut signature);
@@ -118,11 +115,7 @@ pub fn show(
     }
     reading_mode.hash(&mut signature);
     let signature = signature.finish();
-    let hidden = if reading_mode {
-        project.hidden_in_reading_mode()
-    } else {
-        Default::default()
-    };
+    let hidden = if reading_mode { project.hidden_in_reading_mode() } else { Default::default() };
     let auto_parent = project
         .nodes
         .iter()
@@ -135,31 +128,15 @@ pub fn show(
                     .iter()
                     .filter_map(|port| port.target)
                     .filter_map(|id| project.node(id))
-                    .any(|child| {
-                        matches!(
-                            child.kind,
-                            crate::graph::NodeKind::Scene | crate::graph::NodeKind::End
-                        )
-                    })
+                    .any(|child| matches!(child.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::End))
         })
         .map(|node| node.id);
     if let Some(parent) = auto_parent {
         if project
-            .add_typed_branch(
-                parent,
-                crate::graph::NodeKind::Scene,
-                300.0,
-                crate::i18n::t(lang, "node.branch"),
-                crate::i18n::t(lang, "node.scene"),
-            )
+            .add_typed_branch(parent, crate::graph::NodeKind::Scene, 300.0, crate::i18n::t(lang, "node.branch"), crate::i18n::t(lang, "node.scene"))
             .is_some()
         {
-            crate::layout::auto_layout_filtered(
-                project,
-                &state.node_heights,
-                &hidden,
-                reading_mode,
-            );
+            crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode);
             state.layout_signature = None;
         }
     }
@@ -167,22 +144,16 @@ pub fn show(
         crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode);
         state.layout_signature = Some(signature);
     }
-    state
-        .node_heights
-        .retain(|id, _| project.nodes.iter().any(|node| node.id == *id));
+    state.node_heights.retain(|id, _| project.nodes.iter().any(|node| node.id == *id));
 
     ui.painter().rect_filled(rect, 0.0, theme::CANVAS_BG);
-    project.zoom =
-        (rect.width() / state.scene_rect.width().max(1.0) * RENDER_SCALE).clamp(0.25, 2.0);
-    let view_origin = rect.center().to_vec2()
-        - state.scene_rect.center().to_vec2() * (project.zoom / RENDER_SCALE);
+    project.zoom = (rect.width() / state.scene_rect.width().max(1.0) * RENDER_SCALE).clamp(0.25, 2.0);
+    let view_origin = rect.center().to_vec2() - state.scene_rect.center().to_vec2() * (project.zoom / RENDER_SCALE);
     let grid_painter = ui.painter().with_clip_rect(rect);
     draw_grid(&grid_painter, rect, project.zoom, view_origin);
     let mut double_clicked = None;
-    let scene_response = egui::Scene::new()
-        .zoom_range(0.125..=1.0)
-        .max_inner_size(egui::vec2(1_000_000.0, 1_000_000.0))
-        .show(ui, &mut state.scene_rect, |ui| {
+    let scene_response =
+        egui::Scene::new().zoom_range(0.125..=1.0).max_inner_size(egui::vec2(1_000_000.0, 1_000_000.0)).show(ui, &mut state.scene_rect, |ui| {
             let mut ports = HashMap::new();
             let mut rects = HashMap::new();
             let scene_rect = ui.max_rect();
@@ -199,12 +170,7 @@ pub fn show(
                     .filter_map(|port| {
                         port.target
                             .and_then(|id| project.node(id))
-                            .filter(|target| {
-                                matches!(
-                                    target.kind,
-                                    crate::graph::NodeKind::Scene | crate::graph::NodeKind::End
-                                )
-                            })
+                            .filter(|target| matches!(target.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::End))
                             .map(|_| port.id)
                     })
                     .collect();
@@ -216,27 +182,12 @@ pub fn show(
                     egui::vec2(width * RENDER_SCALE, 4000.0),
                 );
                 ui.allocate_new_ui(egui::UiBuilder::new().max_rect(node_rect), |ui| {
-                    show_node_content(
-                        ui,
-                        node,
-                        is_active,
-                        active_id,
-                        &mut ports,
-                        &spine_ports,
-                        lang,
-                    );
+                    show_node_content(ui, node, is_active, active_id, &mut ports, &spine_ports, lang);
                     measured = ui.min_rect();
                 });
-                let card_rect = egui::Rect::from_min_size(
-                    node_rect.min,
-                    egui::vec2(width * RENDER_SCALE, measured.height()),
-                );
+                let card_rect = egui::Rect::from_min_size(node_rect.min, egui::vec2(width * RENDER_SCALE, measured.height()));
                 rects.insert(node_id, card_rect);
-                let click = ui.interact(
-                    card_rect,
-                    egui::Id::new(("node_click", "main", node_id)),
-                    egui::Sense::click(),
-                );
+                let click = ui.interact(card_rect, egui::Id::new(("node_click", "main", node_id)), egui::Sense::click());
                 if click.clicked() {
                     *active_id = Some(node_id);
                 }
@@ -249,22 +200,14 @@ pub fn show(
                 let top_y = node.pos[1] * RENDER_SCALE;
                 let mut left_y = top_y;
                 let wing_width = WING_W * RENDER_SCALE;
-                let wing_height = |s: &str| {
-                    (58.0
-                        + (s.lines().count().max(1) as f32 + s.chars().count() as f32 / 24.0)
-                            * 24.0)
-                        .max(104.0)
-                        * RENDER_SCALE
-                };
+                let wing_height =
+                    |s: &str| (58.0 + (s.lines().count().max(1) as f32 + s.chars().count() as f32 / 24.0) * 24.0).max(104.0) * RENDER_SCALE;
                 if node.is_lore_active() {
                     let note = node.lore_note.as_deref().unwrap_or_default();
                     let h = wing_height(note);
                     let r = show_wing(
                         ui,
-                        egui::Rect::from_min_size(
-                            egui::pos2(left_x, left_y),
-                            egui::vec2(wing_width, h),
-                        ),
+                        egui::Rect::from_min_size(egui::pos2(left_x, left_y), egui::vec2(wing_width, h)),
                         crate::i18n::t(lang, "comp.lore"),
                         note,
                         crate::graph::NodeKind::Lore.color(),
@@ -282,10 +225,7 @@ pub fn show(
                         let h = wing_height(note);
                         let r = show_wing(
                             ui,
-                            egui::Rect::from_min_size(
-                                egui::pos2(left_x, left_y),
-                                egui::vec2(wing_width, h),
-                            ),
+                            egui::Rect::from_min_size(egui::pos2(left_x, left_y), egui::vec2(wing_width, h)),
                             crate::i18n::t(lang, "comp.reference"),
                             note,
                             egui::Color32::from_rgb(138, 148, 168),
@@ -302,10 +242,7 @@ pub fn show(
                         let x = (node.pos[0] + width + WING_GAP) * RENDER_SCALE;
                         let r = show_wing(
                             ui,
-                            egui::Rect::from_min_size(
-                                egui::pos2(x, top_y),
-                                egui::vec2(wing_width, h),
-                            ),
+                            egui::Rect::from_min_size(egui::pos2(x, top_y), egui::vec2(wing_width, h)),
                             crate::i18n::t(lang, "comp.gameplay"),
                             note,
                             crate::graph::NodeKind::Quest.color(),
@@ -325,22 +262,14 @@ pub fn show(
             let painter = ui.painter().with_clip_rect(scene_rect);
             for node in &project.nodes {
                 for output in &node.outputs {
-                    let (Some(from), Some(target_id)) =
-                        (ports.get(&(node.id, output.id)), output.target)
-                    else {
+                    let (Some(from), Some(target_id)) = (ports.get(&(node.id, output.id)), output.target) else {
                         continue;
                     };
                     if hidden.contains(&target_id) {
                         continue;
                     }
                     if let Some(target_rect) = rects.get(&target_id) {
-                        draw_curve(
-                            &painter,
-                            *from,
-                            input_pos(target_rect),
-                            node.kind.color(),
-                            2.0 * RENDER_SCALE,
-                        );
+                        draw_curve(&painter, *from, input_pos(target_rect), node.kind.color(), 2.0 * RENDER_SCALE);
                     }
                 }
             }
@@ -348,16 +277,8 @@ pub fn show(
             for node in &project.nodes {
                 if let Some(node_rect) = rects.get(&node.id) {
                     let center = input_pos(node_rect);
-                    port_painter.circle_filled(
-                        center,
-                        6.0 * RENDER_SCALE,
-                        egui::Color32::from_rgb(20, 22, 27),
-                    );
-                    port_painter.circle_stroke(
-                        center,
-                        6.0 * RENDER_SCALE,
-                        egui::Stroke::new(2.0_f32 * RENDER_SCALE, node.kind.color()),
-                    );
+                    port_painter.circle_filled(center, 6.0 * RENDER_SCALE, egui::Color32::from_rgb(20, 22, 27));
+                    port_painter.circle_stroke(center, 6.0 * RENDER_SCALE, egui::Stroke::new(2.0_f32 * RENDER_SCALE, node.kind.color()));
                 }
             }
             (ports, rects)
@@ -366,14 +287,8 @@ pub fn show(
         *active_id = Some(id);
         let edit_id = egui::Id::new("inspector_content_edit");
         ctx.memory_mut(|m| m.request_focus(edit_id));
-        if let (Some(node), Some(mut edit_state)) =
-            (project.node(id), egui::TextEdit::load_state(&ctx, edit_id))
-        {
-            edit_state
-                .cursor
-                .set_char_range(Some(egui::text::CCursorRange::one(
-                    egui::text::CCursor::new(node.content.chars().count()),
-                )));
+        if let (Some(node), Some(mut edit_state)) = (project.node(id), egui::TextEdit::load_state(&ctx, edit_id)) {
+            edit_state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(node.content.chars().count()))));
             edit_state.store(&ctx, edit_id);
         }
     }
@@ -387,11 +302,7 @@ pub fn show(
     for node in &project.nodes {
         if let Some(node_rect) = state.node_rects.get(&node.id) {
             let height = node_rect.height() / RENDER_SCALE;
-            if state
-                .node_heights
-                .get(&node.id)
-                .is_none_or(|previous| (height - previous).abs() > 2.0)
-            {
+            if state.node_heights.get(&node.id).is_none_or(|previous| (height - previous).abs() > 2.0) {
                 state.node_heights.insert(node.id, height);
                 height_changed = true;
             }

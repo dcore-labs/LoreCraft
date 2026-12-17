@@ -3,12 +3,7 @@ use crate::graph::LoreCraftProject;
 use crate::node_ui::RENDER_SCALE;
 use eframe::egui;
 
-pub fn center_on(
-    project: &mut LoreCraftProject,
-    state: &mut CanvasState,
-    rect: egui::Rect,
-    node_id: u64,
-) {
+pub fn center_on(project: &mut LoreCraftProject, state: &mut CanvasState, rect: egui::Rect, node_id: u64) {
     let Some(node) = project.node(node_id) else {
         return;
     };

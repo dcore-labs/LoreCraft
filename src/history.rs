@@ -42,14 +42,7 @@ impl HistoryState {
         self.pending_since.is_some()
     }
 
-    pub fn observe(
-        &mut self,
-        nodes: &[GraphNode],
-        active_id: Option<u64>,
-        next_id: u64,
-        pointer_down: bool,
-        now: Instant,
-    ) {
+    pub fn observe(&mut self, nodes: &[GraphNode], active_id: Option<u64>, next_id: u64, pointer_down: bool, now: Instant) {
         let committed = &self.snapshots[self.cursor];
         if committed.0 == nodes && committed.2 == next_id {
             self.snapshots[self.cursor].1 = active_id;
@@ -73,10 +66,7 @@ impl HistoryState {
         } else if self.pending.as_ref() != Some(&current) {
             self.pending = Some(current);
             self.pending_since = Some(now);
-        } else if self
-            .pending_since
-            .is_some_and(|since| now.duration_since(since) >= TEXT_DEBOUNCE)
-        {
+        } else if self.pending_since.is_some_and(|since| now.duration_since(since) >= TEXT_DEBOUNCE) {
             self.commit_pending();
         }
     }
@@ -130,22 +120,10 @@ mod tests {
         let mut dragged = project.nodes.clone();
         dragged[0].pos[0] = 25.0;
         for millis in [0, 50, 100, 150] {
-            history.observe(
-                &dragged,
-                Some(1),
-                project.next_id,
-                true,
-                start + Duration::from_millis(millis),
-            );
+            history.observe(&dragged, Some(1), project.next_id, true, start + Duration::from_millis(millis));
             assert!(!history.can_undo());
         }
-        history.observe(
-            &dragged,
-            Some(1),
-            project.next_id,
-            false,
-            start + Duration::from_millis(151),
-        );
+        history.observe(&dragged, Some(1), project.next_id, false, start + Duration::from_millis(151));
         assert!(history.can_undo());
         assert_eq!(history.undo().unwrap().0, project.nodes);
         assert_eq!(history.cursor, 0);
@@ -160,21 +138,9 @@ mod tests {
         let mut edited = project.nodes.clone();
         edited[0].content = "draft".to_string();
         history.observe(&edited, Some(1), 2, false, start);
-        history.observe(
-            &edited,
-            Some(1),
-            2,
-            false,
-            start + Duration::from_millis(499),
-        );
+        history.observe(&edited, Some(1), 2, false, start + Duration::from_millis(499));
         assert_eq!(history.cursor, 0);
-        history.observe(
-            &edited,
-            Some(1),
-            2,
-            false,
-            start + Duration::from_millis(500),
-        );
+        history.observe(&edited, Some(1), 2, false, start + Duration::from_millis(500));
         assert_eq!(history.cursor, 1);
         assert_eq!(history.undo().unwrap().0, project.nodes);
         assert_eq!(history.redo().unwrap().0, edited);

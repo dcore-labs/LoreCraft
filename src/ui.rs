@@ -15,8 +15,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             i.viewport().close_requested(),
             i.key_pressed(egui::Key::S) && ctrl,
             i.key_pressed(egui::Key::Z) && ctrl && !i.modifiers.shift,
-            i.key_pressed(egui::Key::Y) && ctrl
-                || i.key_pressed(egui::Key::Z) && ctrl && i.modifiers.shift,
+            i.key_pressed(egui::Key::Y) && ctrl || i.key_pressed(egui::Key::Z) && ctrl && i.modifiers.shift,
             i.key_pressed(egui::Key::F10),
             i.key_pressed(egui::Key::F5),
             i.key_pressed(egui::Key::F6),
@@ -33,10 +32,8 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 .nodes
                 .iter()
                 .find(|node| {
-                    !app.project
-                        .nodes
-                        .iter()
-                        .any(|src| src.outputs.iter().any(|o| o.target == Some(node.id)))
+                    node.kind != crate::graph::NodeKind::TitlePage
+                        && !app.project.nodes.iter().any(|src| src.outputs.iter().any(|o| o.target == Some(node.id)))
                 })
                 .map(|n| n.id)
                 .or_else(|| app.project.nodes.first().map(|n| n.id));
@@ -81,11 +78,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     egui::TopBottomPanel::top("tabs_bar").show(ctx, |ui| {
         ui.horizontal(|ui| {
             let home_sel = app.screen == Screen::Welcome;
-            if ui
-                .selectable_label(home_sel, crate::i18n::t(app.lang, "tab.home"))
-                .clicked()
-                && app.screen != Screen::Welcome
-            {
+            if ui.selectable_label(home_sel, crate::i18n::t(app.lang, "tab.home")).clicked() && app.screen != Screen::Welcome {
                 app.back_to_welcome();
             }
             if app.has_open_project {
@@ -97,11 +90,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     .unwrap_or(crate::i18n::t(app.lang, "tab.untitled"));
                 let _tab_id = "project_tab";
                 let is_selected = app.screen == Screen::Editor;
-                let tab_name = if app.is_dirty() {
-                    format!("{}*", name)
-                } else {
-                    name.to_string()
-                };
+                let tab_name = if app.is_dirty() { format!("{}*", name) } else { name.to_string() };
                 if ui.selectable_label(is_selected, tab_name).clicked() {
                     app.screen = Screen::Editor;
                 }
@@ -114,66 +103,44 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
 
     // Tree panel: only show in Editor mode, not in focus_mode
     if app.screen == Screen::Editor && !app.focus_mode {
-        egui::SidePanel::left("tree_panel")
-            .resizable(true)
-            .default_width(240.0)
-            .width_range(180.0..=360.0)
-            .show(ctx, |ui| {
-                ui.add_space(6.0);
-                ui.heading(t(app.lang, "tree.title"));
-                ui.separator();
-                ui.add_sized(
-                    [ui.available_width(), 18.0],
-                    egui::Label::new(
-                        egui::RichText::new(&app.project.project_name)
-                            .small()
-                            .weak(),
-                    )
-                    .truncate(),
-                );
-                if let Some(action) = crate::tree::show(
-                    ui,
-                    &app.project,
-                    app.active_id,
-                    app.lang,
-                    &mut app.collapsed_nodes,
-                    app.reading_mode,
-                ) {
-                    match action {
-                        crate::tree::TreeAction::Add => app.create_node_open = true,
-                        crate::tree::TreeAction::Select(id) => app.select_and_center(id),
-                        crate::tree::TreeAction::Branch(id, kind) => {
-                            if let Some(new_id) = app.add_branch(id, kind) {
-                                app.select_and_center(new_id);
-                            }
+        egui::SidePanel::left("tree_panel").resizable(true).default_width(240.0).width_range(180.0..=360.0).show(ctx, |ui| {
+            ui.add_space(6.0);
+            ui.heading(t(app.lang, "tree.title"));
+            ui.separator();
+            ui.add_sized([ui.available_width(), 18.0], egui::Label::new(egui::RichText::new(&app.project.project_name).small().weak()).truncate());
+            if let Some(action) = crate::tree::show(ui, &app.project, app.active_id, app.lang, &mut app.collapsed_nodes, app.reading_mode) {
+                match action {
+                    crate::tree::TreeAction::Add => app.create_node_open = true,
+                    crate::tree::TreeAction::Select(id) => app.select_and_center(id),
+                    crate::tree::TreeAction::Branch(id, kind) => {
+                        if let Some(new_id) = app.add_branch(id, kind) {
+                            app.select_and_center(new_id);
                         }
-                        crate::tree::TreeAction::Delete(id) => {
-                            app.active_id = Some(id);
-                            app.delete_active_node();
-                        }
-                        crate::tree::TreeAction::ToggleCollapse => {}
-                        crate::tree::TreeAction::StartRename(id) => ctx.data_mut(|d| {
-                            d.insert_temp(egui::Id::new("tree_rename_active"), id);
-                            d.insert_temp(egui::Id::new("tree_rename_focus"), true);
-                        }),
-                        crate::tree::TreeAction::Rename(id, title) => {
-                            if let Some(node) = app.project.node_mut(id) {
-                                node.title = title;
-                            }
+                    }
+                    crate::tree::TreeAction::Delete(id) => {
+                        app.active_id = Some(id);
+                        app.delete_active_node();
+                    }
+                    crate::tree::TreeAction::ToggleCollapse => {}
+                    crate::tree::TreeAction::StartRename(id) => ctx.data_mut(|d| {
+                        d.insert_temp(egui::Id::new("tree_rename_active"), id);
+                        d.insert_temp(egui::Id::new("tree_rename_focus"), true);
+                    }),
+                    crate::tree::TreeAction::Rename(id, title) => {
+                        if let Some(node) = app.project.node_mut(id) {
+                            node.title = title;
                         }
                     }
                 }
-            });
+            }
+        });
     }
 
     // Properties panel: show except when in Editor + focus_mode
     if !(app.screen == Screen::Editor && app.focus_mode) {
-        egui::SidePanel::right("properties_panel")
-            .default_width(250.0)
-            .width_range(220.0..=320.0)
-            .show(ctx, |ui| {
-                crate::properties_ui::render_properties(app, ui);
-            });
+        egui::SidePanel::right("properties_panel").default_width(250.0).width_range(220.0..=320.0).show(ctx, |ui| {
+            crate::properties_ui::render_properties(app, ui);
+        });
     }
 
     egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
@@ -183,13 +150,9 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 if app.screen == Screen::Editor {
                     let zoom = (app.project.zoom * 100.0) as i32;
                     ui.label(format!("{}%", zoom));
-                    ui.label(format!(
-                        "{} {}",
-                        crate::i18n::t(app.lang, "status.nodes"),
-                        app.project.nodes.len()
-                    ));
+                    ui.label(format!("{} {}", crate::i18n::t(app.lang, "status.nodes"), app.project.nodes.len()));
                 }
-                ui.label(app.status_msg.clone());
+                ui.add(egui::Label::new(app.status_msg.as_str()).truncate());
             });
         });
     });
@@ -204,14 +167,9 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 let (words, minutes) = app.word_count_and_read_time();
                 let lang = app.lang;
                 if let Some(node) = app.active_id.and_then(|id| app.project.node_mut(id)) {
-                    let output =
-                        crate::focus::show(ui, node, lang, &mut app.sprint, words, minutes);
+                    let output = crate::focus::show(ui, node, lang, &mut app.sprint, words, minutes);
                     match output {
-                        crate::focus::FocusOutput {
-                            exit,
-                            toggle_sprint,
-                            insert_skeleton,
-                        } => {
+                        crate::focus::FocusOutput { exit, toggle_sprint, insert_skeleton } => {
                             if exit {
                                 app.focus_mode = false;
                             }
@@ -235,21 +193,13 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 }
             } else {
                 let _ = crate::properties_ui::block_sprint_keys(app, ctx);
-                canvas::show(
-                    ui,
-                    &mut app.project,
-                    &mut app.canvas,
-                    &mut app.active_id,
-                    app.lang,
-                    app.reading_mode,
-                );
+                canvas::show(ui, &mut app.project, &mut app.canvas, &mut app.active_id, app.lang, app.reading_mode);
             }
         }
     });
 
     if app.screen == Screen::Editor && app.playtest.open {
-        if let Some(jump_id) = crate::playtest::show(ctx, &app.project, &mut app.playtest, app.lang)
-        {
+        if let Some(jump_id) = crate::playtest::show(ctx, &app.project, &mut app.playtest, app.lang) {
             app.select_and_center(jump_id);
         }
     }
@@ -260,22 +210,11 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
 
     let pointer_down = ctx.input(|i| i.pointer.any_down());
     let now = Instant::now();
-    app.history.observe(
-        &app.project.nodes,
-        app.active_id,
-        app.project.next_id,
-        pointer_down,
-        now,
-    );
+    app.history.observe(&app.project.nodes, app.active_id, app.project.next_id, pointer_down, now);
     app.autosave_if_due(now);
     if app.has_open_project {
-        let until_autosave =
-            Duration::from_secs(30).saturating_sub(now.duration_since(app.last_autosave));
-        let next_tick = if app.history.has_debounced_change() {
-            until_autosave.min(Duration::from_millis(500))
-        } else {
-            until_autosave
-        };
+        let until_autosave = Duration::from_secs(30).saturating_sub(now.duration_since(app.last_autosave));
+        let next_tick = if app.history.has_debounced_change() { until_autosave.min(Duration::from_millis(500)) } else { until_autosave };
         ctx.request_repaint_after(next_tick);
     }
 }

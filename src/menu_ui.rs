@@ -23,19 +23,10 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     app.request_close_project();
                     ui.close_menu();
                 }
-                if ui
-                    .add_enabled(
-                        app.has_open_project,
-                        egui::Button::new(t(app.lang, "file.export")),
-                    )
-                    .clicked()
-                {
+                if ui.add_enabled(app.has_open_project, egui::Button::new(t(app.lang, "file.export"))).clicked() {
                     if let Some(res) = crate::export::export_project_dialog(&app.project) {
                         match res {
-                            Ok(name) => {
-                                app.status_msg =
-                                    format!("{}: {}", t(app.lang, "file.exported"), name)
-                            }
+                            Ok(name) => app.status_msg = format!("{}: {}", t(app.lang, "file.exported"), name),
                             Err(err) => app.status_msg = err,
                         }
                     }
@@ -46,39 +37,33 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 }
             });
             ui.menu_button(t(app.lang, "menu.edit"), |ui| {
-                if ui
-                    .add_enabled(
-                        app.history.can_undo(),
-                        egui::Button::new(t(app.lang, "edit.undo")),
-                    )
-                    .clicked()
-                {
+                if ui.button(t(app.lang, "menu.add_todo")).clicked() {
+                    let source = app
+                        .active_id
+                        .filter(|id| app.project.node(*id).is_some_and(|node| node.kind != crate::graph::NodeKind::TitlePage))
+                        .or_else(|| app.project.nodes.iter().find(|node| node.kind != crate::graph::NodeKind::TitlePage).map(|node| node.id));
+                    if let Some(source) = source {
+                        if let Some(id) = app.add_branch(source, crate::graph::NodeKind::Todo) {
+                            app.select_and_center(id);
+                        }
+                    }
+                    ui.close_menu();
+                }
+                if ui.add_enabled(app.history.can_undo(), egui::Button::new(t(app.lang, "edit.undo"))).clicked() {
                     app.undo();
                     ui.close_menu();
                 }
-                if ui
-                    .add_enabled(
-                        app.history.can_redo(),
-                        egui::Button::new(t(app.lang, "edit.redo")),
-                    )
-                    .clicked()
-                {
+                if ui.add_enabled(app.history.can_redo(), egui::Button::new(t(app.lang, "edit.redo"))).clicked() {
                     app.redo();
                     ui.close_menu();
                 }
-                if ui
-                    .button(crate::i18n::t(app.lang, "preferences..."))
-                    .clicked()
-                {
+                if ui.button(crate::i18n::t(app.lang, "preferences...")).clicked() {
                     app.show_preferences = !app.show_preferences;
                     ui.close_menu();
                 }
             });
             ui.menu_button(crate::i18n::t(app.lang, "menu.view"), |ui| {
-                if ui
-                    .selectable_label(app.reading_mode, t(app.lang, "view.reading_mode"))
-                    .clicked()
-                {
+                if ui.selectable_label(app.reading_mode, t(app.lang, "view.reading_mode")).clicked() {
                     app.reading_mode = !app.reading_mode;
                     ui.close_menu();
                 }
@@ -102,12 +87,8 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                         .nodes
                         .iter()
                         .find(|node| {
-                            !app.project.nodes.iter().any(|source| {
-                                source
-                                    .outputs
-                                    .iter()
-                                    .any(|output| output.target == Some(node.id))
-                            })
+                            node.kind != crate::graph::NodeKind::TitlePage
+                                && !app.project.nodes.iter().any(|source| source.outputs.iter().any(|output| output.target == Some(node.id)))
                         })
                         .map(|node| node.id)
                         .or_else(|| app.project.nodes.first().map(|node| node.id));
@@ -117,13 +98,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                         }
                         ui.close_menu();
                     }
-                    if ui
-                        .add_enabled(
-                            app.active_id.is_some(),
-                            egui::Button::new(t(app.lang, "playtest.from_selected")),
-                        )
-                        .clicked()
-                    {
+                    if ui.add_enabled(app.active_id.is_some(), egui::Button::new(t(app.lang, "playtest.from_selected"))).clicked() {
                         if let Some(id) = app.active_id {
                             app.playtest.start(id);
                         }
@@ -140,8 +115,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 ui.label(crate::i18n::t(app.lang, "help.save"));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let btn = egui::Button::new(crate::i18n::t(app.lang, "menu.community"))
-                    .stroke(egui::Stroke::new(1.0_f32, theme::ACCENT));
+                let btn = egui::Button::new(crate::i18n::t(app.lang, "menu.community")).stroke(egui::Stroke::new(1.0_f32, theme::ACCENT));
                 if ui.add(btn).clicked() {
                     app.status_msg = crate::i18n::t(app.lang, "status.community_soon").to_string();
                 }

@@ -21,31 +21,15 @@ pub fn draw_grid(painter: &egui::Painter, rect: egui::Rect, scale: f32, origin: 
 }
 
 /// Плавная вертикальная кривая Безье сверху вниз + стрелка у входа.
-pub fn draw_curve(
-    painter: &egui::Painter,
-    from: egui::Pos2,
-    to: egui::Pos2,
-    color: egui::Color32,
-    thickness: f32,
-) {
+pub fn draw_curve(painter: &egui::Painter, from: egui::Pos2, to: egui::Pos2, color: egui::Color32, thickness: f32) {
     if (to.x - from.x).abs() < 2.0 {
         painter.line_segment([from, to], egui::Stroke::new(thickness, color));
         draw_arrow(painter, to, color, thickness);
         return;
     }
     let dy = ((to.y - from.y).abs() * 0.5).clamp(30.0, 160.0);
-    let pts = [
-        from,
-        egui::pos2(from.x, from.y + dy),
-        egui::pos2(to.x, to.y - dy),
-        to,
-    ];
-    let shape = egui::epaint::CubicBezierShape::from_points_stroke(
-        pts,
-        false,
-        egui::Color32::TRANSPARENT,
-        egui::Stroke::new(thickness, color),
-    );
+    let pts = [from, egui::pos2(from.x, from.y + dy), egui::pos2(to.x, to.y - dy), to];
+    let shape = egui::epaint::CubicBezierShape::from_points_stroke(pts, false, egui::Color32::TRANSPARENT, egui::Stroke::new(thickness, color));
     painter.add(shape);
     draw_arrow(painter, to, color, thickness);
 }

@@ -7,38 +7,27 @@ pub const AUTOSAVE_FILE: &str = "lorecraft_autosave.lorecraft";
 const AUTOSAVE_PATH_FILE: &str = "lorecraft_autosave.path";
 
 pub fn pick_new_project_path() -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .add_filter("LoreCraft Project", &["lorecraft"])
-        .set_file_name("my_world.lorecraft")
-        .save_file()
+    rfd::FileDialog::new().add_filter("LoreCraft Project", &["lorecraft"]).set_file_name("my_world.lorecraft").save_file()
 }
 
 pub fn pick_open_project_path() -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .add_filter("LoreCraft Project", &["lorecraft"])
-        .pick_file()
+    rfd::FileDialog::new().add_filter("LoreCraft Project", &["lorecraft"]).pick_file()
 }
 
 pub fn save_project(path: &Path, project: &LoreCraftProject) -> Result<(), String> {
-    let json =
-        serde_json::to_string_pretty(project).map_err(|e| format!("Ошибка сериализации: {}", e))?;
+    let json = serde_json::to_string_pretty(project).map_err(|e| format!("Ошибка сериализации: {}", e))?;
     fs::write(path, json).map_err(|e| format!("Ошибка записи: {}", e))
 }
 
-pub fn write_autosave(
-    project: &LoreCraftProject,
-    source_path: Option<&Path>,
-) -> Result<(), String> {
+pub fn write_autosave(project: &LoreCraftProject, source_path: Option<&Path>) -> Result<(), String> {
     let path = Path::new(AUTOSAVE_FILE);
     let temporary = Path::new("lorecraft_autosave.tmp");
     let backup = Path::new("lorecraft_autosave.bak");
-    let json =
-        serde_json::to_string_pretty(project).map_err(|e| format!("Ошибка сериализации: {}", e))?;
+    let json = serde_json::to_string_pretty(project).map_err(|e| format!("Ошибка сериализации: {}", e))?;
     fs::write(temporary, json).map_err(|e| format!("Ошибка записи автосохранения: {}", e))?;
     if path.exists() {
         if backup.exists() {
-            fs::remove_file(backup)
-                .map_err(|e| format!("Ошибка очистки резервной копии: {}", e))?;
+            fs::remove_file(backup).map_err(|e| format!("Ошибка очистки резервной копии: {}", e))?;
         }
         fs::rename(path, backup).map_err(|e| format!("Ошибка подготовки автосохранения: {}", e))?;
     }
@@ -50,8 +39,7 @@ pub fn write_autosave(
     }
     let _ = fs::remove_file(backup);
     if let Some(source_path) = source_path {
-        fs::write(AUTOSAVE_PATH_FILE, source_path.to_string_lossy().as_ref())
-            .map_err(|e| format!("Ошибка записи пути автосохранения: {}", e))?;
+        fs::write(AUTOSAVE_PATH_FILE, source_path.to_string_lossy().as_ref()).map_err(|e| format!("Ошибка записи пути автосохранения: {}", e))?;
     } else {
         let _ = fs::remove_file(AUTOSAVE_PATH_FILE);
     }
@@ -76,28 +64,19 @@ pub fn load_autosave_source_path() -> Option<PathBuf> {
 }
 
 pub fn load_autosave() -> Result<LoreCraftProject, String> {
-    let path = if Path::new(AUTOSAVE_FILE).is_file() {
-        Path::new(AUTOSAVE_FILE)
-    } else {
-        Path::new("lorecraft_autosave.bak")
-    };
+    let path = if Path::new(AUTOSAVE_FILE).is_file() { Path::new(AUTOSAVE_FILE) } else { Path::new("lorecraft_autosave.bak") };
     load_project(path)
 }
 
 pub fn autosave_info() -> Option<(String, usize)> {
     let project = load_autosave().ok()?;
-    let name = if project.project_name.trim().is_empty() {
-        "tab.untitled".to_string()
-    } else {
-        project.project_name
-    };
+    let name = if project.project_name.trim().is_empty() { "tab.untitled".to_string() } else { project.project_name };
     Some((name, project.nodes.len()))
 }
 
 pub fn load_project(path: &Path) -> Result<LoreCraftProject, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("Ошибка чтения: {}", e))?;
-    let mut project: LoreCraftProject =
-        serde_json::from_str(&text).map_err(|e| format!("Неверный формат .lorecraft: {}", e))?;
+    let mut project: LoreCraftProject = serde_json::from_str(&text).map_err(|e| format!("Неверный формат .lorecraft: {}", e))?;
     if project.nodes.is_empty() {
         project = migrate_old_cards(&text).unwrap_or(project);
     }
@@ -112,31 +91,12 @@ fn migrate_old_cards(text: &str) -> Option<LoreCraftProject> {
     if cards.is_empty() {
         return None;
     }
-    let name = value
-        .get("project_name")
-        .and_then(|v| v.as_str())
-        .unwrap_or("Новый мир")
-        .to_string();
-    let mut project = LoreCraftProject {
-        version: 1,
-        project_name: name,
-        nodes: Vec::new(),
-        next_id: 1,
-        pan: [270.0, 210.0],
-        zoom: 1.0,
-    };
+    let name = value.get("project_name").and_then(|v| v.as_str()).unwrap_or("Новый мир").to_string();
+    let mut project = LoreCraftProject { version: 1, project_name: name, nodes: Vec::new(), next_id: 1, pan: [270.0, 210.0], zoom: 1.0 };
     let mut prev_port: Option<(u64, u64)> = None;
     for (i, card) in cards.iter().enumerate() {
-        let title = card
-            .get("title")
-            .and_then(|v| v.as_str())
-            .unwrap_or("Сцена")
-            .to_string();
-        let content = card
-            .get("content")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
+        let title = card.get("title").and_then(|v| v.as_str()).unwrap_or("Сцена").to_string();
+        let content = card.get("content").and_then(|v| v.as_str()).unwrap_or("").to_string();
         let node_id = project.alloc_id();
         let port_id = project.alloc_id();
         project.nodes.push(GraphNode {
@@ -144,13 +104,11 @@ fn migrate_old_cards(text: &str) -> Option<LoreCraftProject> {
             kind: NodeKind::Scene,
             title,
             content,
+            location: String::new(),
+            title_page: None,
             pos: [0.0, i as f32 * 300.0],
             width: crate::graph::default_node_width(),
-            outputs: vec![crate::graph::OutputPort {
-                id: port_id,
-                label: "Далее".to_string(),
-                target: None,
-            }],
+            outputs: vec![crate::graph::OutputPort { id: port_id, label: "Далее".to_string(), target: None }],
             lore_note: None,
             gameplay_note: None,
             reference_note: None,

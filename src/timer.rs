@@ -7,10 +7,7 @@ pub struct SprintTimer {
 
 impl Default for SprintTimer {
     fn default() -> Self {
-        Self {
-            duration: Duration::from_secs(5 * 60),
-            started_at: None,
-        }
+        Self { duration: Duration::from_secs(5 * 60), started_at: None }
     }
 }
 

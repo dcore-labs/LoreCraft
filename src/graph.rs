@@ -7,41 +7,37 @@ pub fn default_node_width() -> f32 {
     240.0
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum NodeKind {
+    TitlePage,
+    #[default]
     Scene,
     Quest,
     Dialogue,
+    Todo,
     Lore,
     End,
 }
 
-impl Default for NodeKind {
-    fn default() -> Self {
-        NodeKind::Scene
-    }
-}
-
 impl NodeKind {
-    pub const CREATABLE: [NodeKind; 4] = [
-        NodeKind::Scene,
-        NodeKind::Quest,
-        NodeKind::Dialogue,
-        NodeKind::End,
-    ];
+    pub const CREATABLE: [NodeKind; 5] = [NodeKind::Scene, NodeKind::Quest, NodeKind::Dialogue, NodeKind::Todo, NodeKind::End];
     pub fn label(self, lang: crate::i18n::Lang) -> &'static str {
         match lang {
             crate::i18n::Lang::En => match self {
+                NodeKind::TitlePage => "Title Page",
                 NodeKind::Scene => "Scene",
                 NodeKind::Quest => "Quest",
                 NodeKind::Dialogue => "Dialogue",
+                NodeKind::Todo => "TODO",
                 NodeKind::Lore => "Lore",
                 NodeKind::End => "End",
             },
             crate::i18n::Lang::Ru => match self {
+                NodeKind::TitlePage => "Титульный лист",
                 NodeKind::Scene => "Сцена",
                 NodeKind::Quest => "Квест",
                 NodeKind::Dialogue => "Диалог",
+                NodeKind::Todo => "TODO",
                 NodeKind::Lore => "Лор",
                 NodeKind::End => "Конец",
             },
@@ -50,6 +46,8 @@ impl NodeKind {
 
     pub fn color(self) -> eframe::egui::Color32 {
         match self {
+            NodeKind::TitlePage => eframe::egui::Color32::from_rgb(200, 205, 214),
+            NodeKind::Todo => eframe::egui::Color32::from_rgb(245, 196, 48),
             NodeKind::Scene => eframe::egui::Color32::from_rgb(0, 128, 255),
             NodeKind::Quest => eframe::egui::Color32::from_rgb(0, 196, 154),
             NodeKind::Dialogue => eframe::egui::Color32::from_rgb(155, 107, 255),
@@ -61,11 +59,18 @@ impl NodeKind {
     pub fn header_text_color(&self) -> eframe::egui::Color32 {
         match self {
             NodeKind::Scene | NodeKind::Dialogue => eframe::egui::Color32::WHITE,
-            NodeKind::Quest | NodeKind::Lore | NodeKind::End => {
-                eframe::egui::Color32::from_rgb(18, 20, 24)
-            }
+            NodeKind::TitlePage | NodeKind::Todo | NodeKind::Quest | NodeKind::Lore | NodeKind::End => eframe::egui::Color32::from_rgb(18, 20, 24),
         }
     }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default, Hash)]
+pub struct TitlePageMeta {
+    pub title: String,
+    pub author: String,
+    pub draft_date: String,
+    pub contact: String,
+    pub logline: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -89,6 +94,10 @@ pub struct GraphNode {
     #[serde(default)]
     pub content: String,
     #[serde(default)]
+    pub location: String,
+    #[serde(default)]
+    pub title_page: Option<TitlePageMeta>,
+    #[serde(default)]
     pub pos: [f32; 2],
     #[serde(default = "default_node_width")]
     pub width: f32,
@@ -109,6 +118,19 @@ pub struct GraphNode {
 }
 
 impl GraphNode {
+    pub fn is_title_page(&self) -> bool {
+        self.kind == NodeKind::TitlePage
+    }
+    pub fn is_deletable(&self) -> bool {
+        !self.is_title_page()
+    }
+
+    pub fn sync_title_page_title(&mut self, fallback: &str) {
+        if self.is_title_page() {
+            let title = self.title_page.as_ref().map(|meta| meta.title.trim()).filter(|title| !title.is_empty()).unwrap_or(fallback);
+            self.title = title.to_string();
+        }
+    }
     pub fn is_lore_active(&self) -> bool {
         self.lore_note.is_some() && !self.lore_hidden
     }
@@ -153,9 +175,11 @@ impl LoreCraftProject {
             project_name: name.to_string(),
             nodes: vec![GraphNode {
                 id: 1,
-                kind: NodeKind::Scene,
-                title: "Сцена 1".to_string(),
+                kind: NodeKind::TitlePage,
+                title: name.to_string(),
                 content: String::new(),
+                location: String::new(),
+                title_page: Some(TitlePageMeta { title: name.to_string(), ..Default::default() }),
                 pos: [0.0, 0.0],
                 width: default_node_width(),
                 outputs: Vec::new(),
@@ -166,10 +190,35 @@ impl LoreCraftProject {
                 gameplay_hidden: false,
                 reference_hidden: false,
             }],
-            next_id: 2,
+            next_id: 4,
             pan: [270.0, 210.0],
             zoom: 1.0,
         }
+        .with_initial_scene()
+    }
+
+    fn with_initial_scene(mut self) -> Self {
+        self.nodes.push(GraphNode {
+            id: 2,
+            kind: NodeKind::Scene,
+            title: "Scene 1".to_string(),
+            content: String::new(),
+            location: String::new(),
+            title_page: None,
+            pos: [0.0, 300.0],
+            width: default_node_width(),
+            outputs: Vec::new(),
+            lore_note: None,
+            gameplay_note: None,
+            reference_note: None,
+            lore_hidden: false,
+            gameplay_hidden: false,
+            reference_hidden: false,
+        });
+        if let Some(title) = self.node_mut(1) {
+            title.outputs.push(OutputPort { id: 3, label: "Continue".to_string(), target: Some(2) });
+        }
+        self
     }
 
     pub fn node(&self, id: u64) -> Option<&GraphNode> {
@@ -188,6 +237,8 @@ impl LoreCraftProject {
             kind,
             title: title.to_string(),
             content: String::new(),
+            location: String::new(),
+            title_page: None,
             pos,
             width: default_node_width(),
             outputs: Vec::new(),
@@ -203,13 +254,7 @@ impl LoreCraftProject {
 
     pub fn next_node_title(&self, scene_word: &str) -> String {
         let prefix = format!("{} ", scene_word);
-        let next = self
-            .nodes
-            .iter()
-            .filter_map(|node| node.title.strip_prefix(&prefix)?.parse::<u64>().ok())
-            .max()
-            .unwrap_or(0)
-            + 1;
+        let next = self.nodes.iter().filter_map(|node| node.title.strip_prefix(&prefix)?.parse::<u64>().ok()).max().unwrap_or(0) + 1;
         format!("{} {}", scene_word, next)
     }
 
@@ -217,11 +262,7 @@ impl LoreCraftProject {
     pub fn add_output(&mut self, src: u64) {
         let id = self.alloc_id();
         if let Some(node) = self.nodes.iter_mut().find(|n| n.id == src) {
-            node.outputs.push(OutputPort {
-                id,
-                label: String::new(),
-                target: None,
-            });
+            node.outputs.push(OutputPort { id, label: String::new(), target: None });
         }
     }
 
@@ -235,8 +276,7 @@ impl LoreCraftProject {
         let ids: Vec<u64> = self.nodes.iter().map(|n| n.id).collect();
         // Remove outputs targeting non-existent nodes
         for node in &mut self.nodes {
-            node.outputs
-                .retain(|p| p.target.is_some_and(|t| ids.contains(&t)));
+            node.outputs.retain(|p| p.target.is_some_and(|t| ids.contains(&t)));
         }
         // Ensure next_id is greater than all node ids
         if self.nodes.is_empty() {
@@ -255,33 +295,43 @@ impl LoreCraftProject {
 
     pub fn hidden_in_reading_mode(&self) -> HashSet<u64> {
         let mut reachable = HashSet::new();
-        let incoming: HashSet<u64> = self
-            .nodes
-            .iter()
-            .flat_map(|n| n.outputs.iter().filter_map(|p| p.target))
-            .collect();
-        let mut queue: VecDeque<u64> = self
-            .nodes
-            .iter()
-            .filter(|n| n.kind != NodeKind::Quest && !incoming.contains(&n.id))
-            .map(|n| n.id)
-            .collect();
+        let incoming: HashSet<u64> = self.nodes.iter().flat_map(|n| n.outputs.iter().filter_map(|p| p.target)).collect();
+        let mut queue: VecDeque<u64> =
+            self.nodes.iter().filter(|n| !matches!(n.kind, NodeKind::Quest | NodeKind::Todo) && !incoming.contains(&n.id)).map(|n| n.id).collect();
         while let Some(id) = queue.pop_front() {
             if !reachable.insert(id) {
                 continue;
             }
             if let Some(node) = self.node(id) {
                 for target in node.outputs.iter().filter_map(|p| p.target) {
-                    if self.node(target).is_some_and(|n| n.kind != NodeKind::Quest) {
+                    if self.node(target).is_some_and(|n| !matches!(n.kind, NodeKind::Quest | NodeKind::Todo)) {
                         queue.push_back(target);
                     }
                 }
             }
         }
-        self.nodes
-            .iter()
-            .filter(|n| !reachable.contains(&n.id))
-            .map(|n| n.id)
-            .collect()
+        self.nodes.iter().filter(|n| !reachable.contains(&n.id)).map(|n| n.id).collect()
+    }
+}
+
+#[cfg(test)]
+mod chronicle_tests {
+    use super::*;
+
+    #[test]
+    fn new_empty_starts_with_title_page_connected_to_scene() {
+        let project = LoreCraftProject::new_empty("Example");
+        assert_eq!(project.nodes[0].kind, NodeKind::TitlePage);
+        assert_eq!(project.nodes[0].title_page.as_ref().map(|meta| meta.title.as_str()), Some("Example"));
+        let scene_id = project.nodes[0].outputs[0].target;
+        assert_eq!(scene_id.and_then(|id| project.node(id)).map(|node| node.title.as_str()), Some("Scene 1"));
+    }
+
+    #[test]
+    fn todo_is_hidden_in_reading_mode() {
+        let mut project = LoreCraftProject::new_empty("Example");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).map(|node| node.id).unwrap_or(0);
+        let todo = project.add_typed_branch(scene, NodeKind::Todo, 300.0, "Branch", "TODO").unwrap_or(0);
+        assert!(project.hidden_in_reading_mode().contains(&todo));
     }
 }

@@ -6,12 +6,7 @@ use std::path::PathBuf;
 
 impl LoreCraftApp {
     pub fn add_branch(&mut self, src: u64, kind: NodeKind) -> Option<u64> {
-        let below = self
-            .canvas
-            .node_rects
-            .get(&src)
-            .map(|rect| rect.height() / self.project.zoom.max(0.01) + 50.0)
-            .unwrap_or(300.0);
+        let below = self.canvas.node_rects.get(&src).map(|rect| rect.height() / self.project.zoom.max(0.01) + 50.0).unwrap_or(300.0);
         let branch = crate::i18n::t(self.lang, "node.branch");
         let title = kind.label(self.lang);
         let spine_child = self.project.node(src).and_then(|node| {
@@ -24,8 +19,7 @@ impl LoreCraftApp {
         });
         let created = if kind == NodeKind::Scene && spine_child.is_some() {
             let (next_id, _) = spine_child.unwrap();
-            self.project
-                .insert_scene_between(src, next_id, below, branch, title)
+            self.project.insert_scene_between(src, next_id, below, branch, title)
         } else {
             let plot_child = self.project.node(src).is_some_and(|node| {
                 node.outputs
@@ -35,19 +29,14 @@ impl LoreCraftApp {
                     .any(|child| matches!(child.kind, NodeKind::Scene | NodeKind::End))
             });
             if kind != NodeKind::Scene || !plot_child {
-                self.project
-                    .add_typed_branch(src, kind, below, branch, title)
+                self.project.add_typed_branch(src, kind, below, branch, title)
             } else {
                 None
             }
         };
         if created.is_some() {
             self.canvas.reset_layout_cache();
-            crate::layout::auto_layout_with_heights(
-                &mut self.project,
-                &self.canvas.node_heights,
-                self.reading_mode,
-            );
+            crate::layout::auto_layout_with_heights(&mut self.project, &self.canvas.node_heights, self.reading_mode);
         }
         created
     }
@@ -58,14 +47,6 @@ impl LoreCraftApp {
         self.project_path = None;
         self.canvas = CanvasState::default();
         self.activate_first_node();
-        self.project.nodes.get_mut(0).map(|n| {
-            n.title = if self.lang == crate::i18n::Lang::En {
-                "Scene 1"
-            } else {
-                "Сцена 1"
-            }
-            .to_string();
-        });
         self.reset_history();
         storage::remove_autosave();
         self.last_autosave = std::time::Instant::now();
@@ -116,11 +97,7 @@ impl LoreCraftApp {
             },
         };
         if is_new {
-            self.project.project_name = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("Проект")
-                .to_string();
+            self.project.project_name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Проект").to_string();
         }
         match storage::save_project(&path, &self.project) {
             Ok(()) => {
@@ -129,12 +106,8 @@ impl LoreCraftApp {
                     self.recent_files = storage::load_recent();
                     self.project_path = Some(path.clone());
                 }
-                let name = path
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("проект.lorecraft");
-                self.status_msg =
-                    format!("{}: {}", crate::i18n::t(self.lang, "status.saved"), name);
+                let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("проект.lorecraft");
+                self.status_msg = format!("{}: {}", crate::i18n::t(self.lang, "status.saved"), name);
                 self.mark_saved_snapshot();
                 storage::remove_autosave();
                 true
@@ -153,15 +126,11 @@ impl LoreCraftApp {
 
     pub fn is_dirty(&self) -> bool {
         self.has_open_project
-            && (!nodes_match_ignoring_position(&self.project.nodes, &self.saved_nodes)
-                || self.project.project_name != self.saved_project_name)
+            && (!nodes_match_ignoring_position(&self.project.nodes, &self.saved_nodes) || self.project.project_name != self.saved_project_name)
     }
 }
 
-fn nodes_match_ignoring_position(
-    a: &[crate::graph::GraphNode],
-    b: &[crate::graph::GraphNode],
-) -> bool {
+fn nodes_match_ignoring_position(a: &[crate::graph::GraphNode], b: &[crate::graph::GraphNode]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(a, b)| {
             a.id == b.id

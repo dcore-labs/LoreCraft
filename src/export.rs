@@ -2,11 +2,9 @@ use rfd::FileDialog;
 use std::collections::HashSet;
 use std::fs::write;
 
-pub fn export_project_dialog(
-    project: &crate::graph::LoreCraftProject,
-) -> Option<Result<String, String>> {
+pub fn export_project_dialog(project: &crate::graph::LoreCraftProject) -> Option<Result<String, String>> {
     let file_dialog = FileDialog::new()
-        .set_title("Сохранить проект")
+        .set_title("Export Project")
         .add_filter("Markdown", &["md"])
         .add_filter("Fountain", &["fountain"])
         .add_filter("Text", &["txt"])
@@ -20,18 +18,15 @@ pub fn export_project_dialog(
             let text = generate_export_text(project, extension)?;
 
             match write(&filename, &text) {
-                Ok(_) => Some(Ok(filename)),
-                Err(e) => Some(Err(format!("Ошибка записи файла: {}", e))),
+                Ok(_) => Some(Ok(path.file_name().and_then(|name| name.to_str()).unwrap_or("export").to_string())),
+                Err(e) => Some(Err(format!("Failed to write file: {}", e))),
             }
         }
         None => None,
     }
 }
 
-fn generate_export_text(
-    project: &crate::graph::LoreCraftProject,
-    extension: &str,
-) -> Option<String> {
+fn generate_export_text(project: &crate::graph::LoreCraftProject, extension: &str) -> Option<String> {
     let mut visited = HashSet::new();
     let mut order = Vec::new();
 
@@ -44,10 +39,7 @@ fn generate_export_text(
                 if other.id == node.id {
                     return false;
                 }
-                other
-                    .outputs
-                    .iter()
-                    .any(|port| port.target == Some(node.id))
+                other.outputs.iter().any(|port| port.target == Some(node.id))
             })
         })
         .map(|n| n.id)
@@ -93,24 +85,17 @@ fn generate_export_text(
             result.push(("Lore", node.lore_note.as_deref().unwrap_or_default()));
         }
         if node.is_gameplay_active() {
-            result.push((
-                "Gameplay",
-                node.gameplay_note.as_deref().unwrap_or_default(),
-            ));
+            result.push(("Gameplay", node.gameplay_note.as_deref().unwrap_or_default()));
         }
         if node.is_reference_active() {
-            result.push((
-                "Reference",
-                node.reference_note.as_deref().unwrap_or_default(),
-            ));
+            result.push(("Reference", node.reference_note.as_deref().unwrap_or_default()));
         }
         result
     }
 
     match extension {
         "md" => {
-            lines.push("# Проект: ".to_string());
-            lines.push(project.project_name.clone());
+            lines.push(format!("# Project: {}", project.project_name));
             lines.push("".to_string());
             lines.push("".to_string());
 
@@ -129,13 +114,10 @@ fn generate_export_text(
                         }
                         lines.push(String::new());
                     }
-                    lines.push("### Выходы:".to_string());
+                    lines.push("### Outputs:".to_string());
                     for port in &node.outputs {
-                        let target_desc = port
-                            .target
-                            .and_then(|tid| project.node(tid))
-                            .map(|n| n.title.clone())
-                            .unwrap_or_else(|| "неизвестно".to_string());
+                        let target_desc =
+                            port.target.and_then(|tid| project.node(tid)).map(|n| n.title.clone()).unwrap_or_else(|| "Unknown".to_string());
                         lines.push(format!("- {}: {}", port.label, target_desc));
                     }
                     lines.push("".to_string());
@@ -143,13 +125,30 @@ fn generate_export_text(
             }
         }
         "fountain" => {
+            if let Some(node) = project.nodes.iter().find(|node| node.kind == crate::graph::NodeKind::TitlePage) {
+                let meta = node.title_page.clone().unwrap_or_default();
+                for (key, value) in [
+                    ("Title", if meta.title.is_empty() { &project.project_name } else { &meta.title }),
+                    ("Author", &meta.author),
+                    ("Draft date", &meta.draft_date),
+                    ("Contact", &meta.contact),
+                    ("Logline", &meta.logline),
+                ] {
+                    lines.push(format!("{key}: {value}"));
+                }
+                lines.push(String::new());
+            }
             for &node_id in &order {
                 if let Some(node) = project.node(node_id) {
-                    lines.push(format!(
-                        ":: {} [{}] ::",
-                        node.kind.clone().label(crate::i18n::Lang::En),
-                        node.title
-                    ));
+                    if node.kind == crate::graph::NodeKind::TitlePage {
+                        continue;
+                    }
+                    if matches!(node.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::Quest | crate::graph::NodeKind::Dialogue)
+                        && !node.location.trim().is_empty()
+                    {
+                        lines.push(node.location.clone());
+                    }
+                    lines.push(format!(":: {} [{}] ::", node.kind.label(crate::i18n::Lang::En), node.title));
                     if !node.content.is_empty() {
                         lines.push(format!(":: {} ::", node.content));
                     }
@@ -161,11 +160,8 @@ fn generate_export_text(
 
                     lines.push(":: scene ::".to_string());
                     for port in &node.outputs {
-                        let target_desc = port
-                            .target
-                            .and_then(|tid| project.node(tid))
-                            .map(|n| n.title.clone())
-                            .unwrap_or_else(|| "неизвестно".to_string());
+                        let target_desc =
+                            port.target.and_then(|tid| project.node(tid)).map(|n| n.title.clone()).unwrap_or_else(|| "Unknown".to_string());
                         lines.push(format!(":: {} -> {} ::", port.label, target_desc));
                     }
                     lines.push("::".to_string());
@@ -184,13 +180,10 @@ fn generate_export_text(
                         lines.push(format!("{name}:\n{text}"));
                     }
                     lines.push("---".to_string());
-                    lines.push("Выходы:".to_string());
+                    lines.push("Outputs:".to_string());
                     for port in &node.outputs {
-                        let target_desc = port
-                            .target
-                            .and_then(|tid| project.node(tid))
-                            .map(|n| n.title.clone())
-                            .unwrap_or_else(|| "неизвестно".to_string());
+                        let target_desc =
+                            port.target.and_then(|tid| project.node(tid)).map(|n| n.title.clone()).unwrap_or_else(|| "Unknown".to_string());
                         lines.push(format!("- {}: {}", port.label, target_desc));
                     }
                     lines.push("".to_string());
@@ -201,4 +194,26 @@ fn generate_export_text(
     }
 
     Some(lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::{LoreCraftProject, NodeKind};
+
+    #[test]
+    fn fountain_export_includes_title_metadata_and_location() {
+        let mut project = LoreCraftProject::new_empty("Example");
+        if let Some(meta) = project.nodes.iter_mut().find(|node| node.kind == NodeKind::TitlePage).and_then(|node| node.title_page.as_mut()) {
+            meta.title = "Example Film".to_string();
+            meta.author = "A. Writer".to_string();
+        }
+        if let Some(scene) = project.nodes.iter_mut().find(|node| node.kind == NodeKind::Scene) {
+            scene.location = "INT. TAVERN - NIGHT".to_string();
+        }
+        let output = generate_export_text(&project, "fountain").unwrap_or_default();
+        assert!(output.contains("Title: Example Film"));
+        assert!(output.contains("Author: A. Writer"));
+        assert!(output.contains("INT. TAVERN - NIGHT"));
+    }
 }

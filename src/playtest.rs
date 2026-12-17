@@ -19,12 +19,7 @@ impl PlaytestState {
     }
 }
 
-pub fn show(
-    ctx: &egui::Context,
-    project: &LoreCraftProject,
-    state: &mut PlaytestState,
-    lang: Lang,
-) -> Option<u64> {
+pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut PlaytestState, lang: Lang) -> Option<u64> {
     if !state.open {
         return None;
     }
@@ -46,20 +41,10 @@ pub fn show(
             let node = state.current_id.and_then(|id| project.node(id));
             match &node {
                 Some(n) => {
-                    ui.label(format!(
-                        "{}: {}",
-                        t(lang, "playtest.step"),
-                        state.history.len() + 1
-                    ));
+                    ui.label(format!("{}: {}", t(lang, "playtest.step"), state.history.len() + 1));
 
                     ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(
-                                !state.history.is_empty(),
-                                egui::Button::new(t(lang, "playtest.back")),
-                            )
-                            .clicked()
-                        {
+                        if ui.add_enabled(!state.history.is_empty(), egui::Button::new(t(lang, "playtest.back"))).clicked() {
                             if let Some(prev_id) = state.history.pop() {
                                 state.current_id = Some(prev_id);
                             }
@@ -75,38 +60,58 @@ pub fn show(
 
                     ui.separator();
 
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .max_height(240.0)
-                        .show(ui, |ui| {
-                            ui.colored_label(n.kind.clone().color(), "●");
-                            ui.heading(&n.title);
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(240.0).show(ui, |ui| {
+                        ui.colored_label(n.kind.clone().color(), "●");
+                        ui.heading(&n.title);
+                        if matches!(n.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::Quest | crate::graph::NodeKind::Dialogue)
+                            && !n.location.trim().is_empty()
+                        {
+                            ui.label(egui::RichText::new(&n.location).small().weak());
+                        }
+                        if n.kind == crate::graph::NodeKind::TitlePage {
+                            if let Some(meta) = &n.title_page {
+                                for (label, value) in [
+                                    ("title_page.title", &meta.title),
+                                    ("title_page.author", &meta.author),
+                                    ("title_page.draft_date", &meta.draft_date),
+                                    ("title_page.contact", &meta.contact),
+                                    ("title_page.logline", &meta.logline),
+                                ] {
+                                    if !value.trim().is_empty() {
+                                        ui.label(format!("{}: {}", t(lang, label), value));
+                                    }
+                                }
+                            }
+                        } else {
                             ui.add(egui::Label::new(&n.content).wrap());
-                        });
+                        }
+                    });
 
                     ui.separator();
 
                     ui.horizontal_wrapped(|ui| {
-                        for output in &n.outputs {
+                        let mut outputs: Vec<_> = n
+                            .outputs
+                            .iter()
+                            .filter_map(|output| {
+                                let target = project.node(output.target?)?;
+                                Some((output, target))
+                            })
+                            .collect();
+                        outputs.sort_by_key(|(_, target)| !matches!(target.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::End));
+                        for (output, target) in outputs {
                             if let Some(tid) = output.target {
-                                if let Some(target) = project.node(tid) {
-                                    let button = egui::Button::new(
-                                        egui::RichText::new(&target.title)
-                                            .color(target.kind.header_text_color()),
-                                    )
+                                let button = egui::Button::new(egui::RichText::new(&target.title).color(target.kind.header_text_color()))
                                     .fill(target.kind.color());
-                                    if ui.add(button).clicked() {
-                                        state.history.push(n.id);
-                                        state.current_id = Some(tid);
-                                    }
+                                if ui.add(button).clicked() {
+                                    state.history.push(n.id);
+                                    state.current_id = Some(tid);
                                 }
                             }
                         }
                     });
 
-                    if n.kind == crate::graph::NodeKind::End
-                        || n.outputs.iter().all(|o| o.target.is_none())
-                    {
+                    if n.kind == crate::graph::NodeKind::End || n.outputs.iter().all(|o| o.target.is_none()) {
                         ui.weak(t(lang, "playtest.end"));
                     }
                 }

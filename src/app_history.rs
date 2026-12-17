@@ -5,8 +5,7 @@ use std::time::{Duration, Instant};
 
 impl LoreCraftApp {
     pub fn reset_history(&mut self) {
-        self.history
-            .reset(&self.project.nodes, self.active_id, self.project.next_id);
+        self.history.reset(&self.project.nodes, self.active_id, self.project.next_id);
     }
 
     pub fn undo(&mut self) {
@@ -37,8 +36,7 @@ impl LoreCraftApp {
         }
         self.last_autosave = now;
         if self.has_open_project && self.is_dirty() {
-            if let Err(error) = storage::write_autosave(&self.project, self.project_path.as_deref())
-            {
+            if let Err(error) = storage::write_autosave(&self.project, self.project_path.as_deref()) {
                 self.status_msg = error;
             }
         }

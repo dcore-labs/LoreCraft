@@ -131,5 +131,16 @@
   "welcome.feat_skel": "Scene skeleton",
   "welcome.feat_sprint": "Delete protection",
   "welcome.feat_nav": "Navigation",
-  "welcome.feat_nav_desc": "Space + LMB"
+  "welcome.feat_nav_desc": "Space + LMB",
+  "node.title_page": "Title Page",
+  "node.todo": "TODO",
+  "location.label": "Location",
+  "location.hint": "INT. TAVERN - NIGHT",
+  "title_page.title": "Title",
+  "title_page.author": "Author",
+  "title_page.draft_date": "Draft date",
+  "title_page.contact": "Contact",
+  "title_page.logline": "Logline",
+  "menu.add_todo": "Add TODO",
+  "create.todo": "A visible construction marker for unfinished story work."
 }

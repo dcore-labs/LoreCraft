@@ -25,11 +25,7 @@ pub fn load_icon() -> Option<egui::IconData> {
     let bytes = include_bytes!("../assets/icons/mascot.png");
     let img = image::load_from_memory(bytes).ok()?.into_rgba8();
     let (width, height) = img.dimensions();
-    Some(egui::IconData {
-        rgba: img.into_raw(),
-        width,
-        height,
-    })
+    Some(egui::IconData { rgba: img.into_raw(), width, height })
 }
 
 pub fn load_mascot_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {

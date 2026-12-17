@@ -131,5 +131,16 @@
   "welcome.feat_skel": "Скелет сцены",
   "welcome.feat_sprint": "Блокировка удаления",
   "welcome.feat_nav": "Навигация",
-  "welcome.feat_nav_desc": "Пробел + ЛКМ"
+  "welcome.feat_nav_desc": "Пробел + ЛКМ",
+  "node.title_page": "Титульный лист",
+  "node.todo": "TODO",
+  "location.label": "Место действия",
+  "location.hint": "ИНТ. ТАВЕРНА - НОЧЬ",
+  "title_page.title": "Название",
+  "title_page.author": "Автор",
+  "title_page.draft_date": "Дата черновика",
+  "title_page.contact": "Контакты",
+  "title_page.logline": "Логлайн",
+  "menu.add_todo": "Добавить TODO",
+  "create.todo": "Заметный маркер незавершённой работы над историей."
 }
