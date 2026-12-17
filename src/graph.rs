@@ -1,6 +1,7 @@
 #[path = "graph_branches.rs"]
 mod branches;
 use serde::{Deserialize, Serialize};
+use crate::characters::{Character, StateChange};
 use std::collections::{HashSet, VecDeque};
 
 pub fn default_node_width() -> f32 {
@@ -17,10 +18,12 @@ pub enum NodeKind {
     Todo,
     Lore,
     End,
+    State,
 }
 
 impl NodeKind {
-    pub const CREATABLE: [NodeKind; 5] = [NodeKind::Scene, NodeKind::Quest, NodeKind::Dialogue, NodeKind::Todo, NodeKind::End];
+    pub fn is_spine(self) -> bool { matches!(self, NodeKind::Scene | NodeKind::State | NodeKind::End) }
+    pub const CREATABLE: [NodeKind; 6] = [NodeKind::Scene, NodeKind::Quest, NodeKind::Dialogue, NodeKind::Todo, NodeKind::End, NodeKind::State];
     pub fn label(self, lang: crate::i18n::Lang) -> &'static str {
         match lang {
             crate::i18n::Lang::En => match self {
@@ -31,6 +34,7 @@ impl NodeKind {
                 NodeKind::Todo => "TODO",
                 NodeKind::Lore => "Lore",
                 NodeKind::End => "End",
+                NodeKind::State => "State",
             },
             crate::i18n::Lang::Ru => match self {
                 NodeKind::TitlePage => "Титульный лист",
@@ -40,6 +44,7 @@ impl NodeKind {
                 NodeKind::Todo => "TODO",
                 NodeKind::Lore => "Лор",
                 NodeKind::End => "Конец",
+                NodeKind::State => "Состояние",
             },
         }
     }
@@ -53,12 +58,13 @@ impl NodeKind {
             NodeKind::Dialogue => eframe::egui::Color32::from_rgb(155, 107, 255),
             NodeKind::Lore => eframe::egui::Color32::from_rgb(229, 169, 60),
             NodeKind::End => eframe::egui::Color32::from_rgb(14, 15, 18),
+            NodeKind::State => eframe::egui::Color32::from_rgb(232, 114, 72),
         }
     }
 
     pub fn header_text_color(&self) -> eframe::egui::Color32 {
         match self {
-            NodeKind::Scene | NodeKind::Dialogue => eframe::egui::Color32::WHITE,
+            NodeKind::Scene | NodeKind::Dialogue | NodeKind::State => eframe::egui::Color32::WHITE,
             NodeKind::TitlePage | NodeKind::Todo | NodeKind::Quest | NodeKind::Lore => eframe::egui::Color32::from_rgb(18, 20, 24),
             NodeKind::End => eframe::egui::Color32::WHITE,
         }
@@ -116,6 +122,8 @@ pub struct GraphNode {
     pub gameplay_hidden: bool,
     #[serde(default)]
     pub reference_hidden: bool,
+    #[serde(default)]
+    pub state_changes: Vec<StateChange>,
 }
 
 impl GraphNode {
@@ -167,6 +175,8 @@ pub struct LoreCraftProject {
     pub pan: [f32; 2],
     #[serde(default)]
     pub zoom: f32,
+    #[serde(default)]
+    pub characters: Vec<Character>,
 }
 
 impl LoreCraftProject {
@@ -190,10 +200,12 @@ impl LoreCraftProject {
                 lore_hidden: false,
                 gameplay_hidden: false,
                 reference_hidden: false,
+            state_changes: Vec::new(),
             }],
             next_id: 4,
             pan: [270.0, 210.0],
             zoom: 1.0,
+            characters: Vec::new(),
         }
         .with_initial_scene()
     }
@@ -215,6 +227,7 @@ impl LoreCraftProject {
             lore_hidden: false,
             gameplay_hidden: false,
             reference_hidden: false,
+            state_changes: Vec::new(),
         });
         if let Some(title) = self.node_mut(1) {
             title.outputs.push(OutputPort { id: 3, label: "Continue".to_string(), target: Some(2) });
@@ -225,6 +238,11 @@ impl LoreCraftProject {
     pub fn node(&self, id: u64) -> Option<&GraphNode> {
         self.nodes.iter().find(|n| n.id == id)
     }
+
+    pub fn character(&self, id: u64) -> Option<&Character> { self.characters.iter().find(|character| character.id == id) }
+    pub fn character_mut(&mut self, id: u64) -> Option<&mut Character> { self.characters.iter_mut().find(|character| character.id == id) }
+    pub fn add_character(&mut self, character: Character) { self.characters.push(character); }
+    pub fn delete_character(&mut self, id: u64) { self.characters.retain(|character| character.id != id); }
 
     pub fn node_mut(&mut self, id: u64) -> Option<&mut GraphNode> {
         self.nodes.iter_mut().find(|n| n.id == id)
@@ -249,6 +267,7 @@ impl LoreCraftProject {
             lore_hidden: false,
             gameplay_hidden: false,
             reference_hidden: false,
+            state_changes: Vec::new(),
         });
         id
     }
@@ -334,5 +353,12 @@ mod chronicle_tests {
         let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).map(|node| node.id).unwrap_or(0);
         let todo = project.add_typed_branch(scene, NodeKind::Todo, 300.0, "Branch", "TODO").unwrap_or(0);
         assert!(project.hidden_in_reading_mode().contains(&todo));
+    }
+
+    #[test]
+    fn state_remains_visible_in_reading_mode() {
+        let mut project = LoreCraftProject::new_empty("Example");
+        let state = project.add_node(NodeKind::State, "State", [0.0, 0.0]);
+        assert!(!project.hidden_in_reading_mode().contains(&state));
     }
 }

@@ -35,6 +35,7 @@ impl LoreCraftProject {
             lore_hidden: false,
             gameplay_hidden: false,
             reference_hidden: false,
+            state_changes: Vec::new(),
         });
         Some(new_id)
     }
@@ -42,12 +43,12 @@ impl LoreCraftProject {
     #[allow(dead_code)]
     pub fn insert_scene_before_end(&mut self, src: u64, below: f32, branch_word: &str, scene_word: &str) -> Option<u64> {
         let source = self.node(src)?;
-        if source.kind != NodeKind::Scene {
+        if !source.kind.is_spine() || source.kind == NodeKind::End {
             return None;
         }
         let (port_id, end_id, end_kind) = source.outputs.iter().find_map(|port| {
             let target = self.node(port.target?)?;
-            matches!(target.kind, NodeKind::Scene | NodeKind::End).then_some((port.id, target.id, target.kind))
+            target.kind.is_spine().then_some((port.id, target.id, target.kind))
         })?;
         if end_kind != NodeKind::End {
             return None;
@@ -76,17 +77,18 @@ impl LoreCraftProject {
             lore_hidden: false,
             gameplay_hidden: false,
             reference_hidden: false,
+            state_changes: Vec::new(),
         });
         Some(id)
     }
 
     pub fn insert_scene_between(&mut self, src: u64, next_id: u64, below: f32, branch_word: &str, scene_word: &str) -> Option<u64> {
         let source = self.node(src)?;
-        if source.kind != NodeKind::Scene {
+        if !source.kind.is_spine() || source.kind == NodeKind::End {
             return None;
         }
         let port_id = source.outputs.iter().find(|p| p.target == Some(next_id))?.id;
-        if !matches!(self.node(next_id)?.kind, NodeKind::Scene | NodeKind::End) {
+        if !self.node(next_id)?.kind.is_spine() {
             return None;
         }
         let pos = source.pos;
@@ -110,6 +112,7 @@ impl LoreCraftProject {
             lore_hidden: false,
             gameplay_hidden: false,
             reference_hidden: false,
+            state_changes: Vec::new(),
         });
         Some(id)
     }

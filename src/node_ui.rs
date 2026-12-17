@@ -28,15 +28,11 @@ pub fn show_wing(
         ui.painter().rect_filled(rect.translate(egui::vec2(3.0, 4.0)), egui::CornerRadius::same(2), egui::Color32::from_black_alpha(72));
     }
     let mut header_rect = rect;
+    let mut body_rect = rect;
     let response = ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
         egui::Frame::NONE.fill(body_color).stroke(egui::Stroke::NONE).show(ui, |ui| {
             ui.set_min_width(rect.width());
             ui.set_max_width(rect.width());
-            if lore {
-                let header_bottom = rect.top() + (12.0 * RENDER_SCALE + 8.0);
-                let strip = egui::Rect::from_min_max(egui::pos2(rect.left(), header_bottom), egui::pos2(rect.left() + 3.0 * RENDER_SCALE, rect.bottom()));
-                ui.painter().rect_filled(strip, 0.0, egui::Color32::from_rgb(214, 157, 65));
-            }
             let header = egui::Frame::NONE.fill(color).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
                 let mut label = egui::RichText::new(title).font(egui::FontId::proportional(12.0 * RENDER_SCALE)).color(egui::Color32::from_rgb(18, 20, 24));
                 if gameplay || lore {
@@ -52,7 +48,7 @@ pub fn show_wing(
                 }
             });
             header_rect = header.response.rect;
-            egui::Frame::NONE
+            let body = egui::Frame::NONE
                 .inner_margin(egui::Margin {
                     left: (8.0 * RENDER_SCALE + if lore { 4.0 * RENDER_SCALE } else { 0.0 }) as i8,
                     right: (8.0 * RENDER_SCALE) as i8,
@@ -70,8 +66,13 @@ pub fn show_wing(
                         .wrap(),
                     );
                 });
+            body_rect = body.response.rect;
         });
     });
+    if lore {
+        let strip = egui::Rect::from_min_max(egui::pos2(body_rect.min.x, body_rect.min.y), egui::pos2(body_rect.min.x + 3.0 * RENDER_SCALE, body_rect.max.y));
+        ui.painter().rect_filled(strip, 0.0, egui::Color32::from_rgb(214, 157, 65));
+    }
     if gameplay {
         let dot = egui::pos2(rect.right() - 8.0 * RENDER_SCALE, header_rect.center().y);
         ui.painter().circle_filled(dot, 3.0 * RENDER_SCALE, egui::Color32::from_rgb(137, 224, 190));
@@ -106,6 +107,7 @@ pub fn node_width(node: &GraphNode) -> f32 {
 pub fn show_node_content(
     ui: &mut egui::Ui,
     node: &mut GraphNode,
+    characters: &[crate::characters::Character],
     is_active: bool,
     active_id: &mut Option<u64>,
     port_pos: &mut HashMap<(u64, u64), egui::Pos2>,
@@ -208,6 +210,13 @@ pub fn show_node_content(
                     &node.content
                 };
                 if node.kind != NodeKind::TitlePage {
+                    if node.kind == NodeKind::State {
+                        for change in node.state_changes.iter().take(3) {
+                            let character = characters.iter().find(|character| character.id == change.character_id).map(|character| character.name.to_uppercase()).unwrap_or_else(|| change.character_id.to_string());
+                            let operation = match change.op { crate::characters::StateOp::Set => "=", crate::characters::StateOp::Add => "+" };
+                            ui.label(egui::RichText::new(format!("{}: {} {}{}", character, change.key, operation, change.value)).small().color(egui::Color32::from_rgb(230, 234, 240)));
+                        }
+                    }
                     ui.add_sized(
                         [width - 16.0 * RENDER_SCALE, 108.0 * RENDER_SCALE],
                         egui::Label::new(egui::RichText::new(text).font(egui::FontId::monospace(26.0)).color(if node.content.is_empty() {

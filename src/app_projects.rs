@@ -14,7 +14,7 @@ impl LoreCraftApp {
                 .iter()
                 .filter_map(|port| port.target)
                 .filter_map(|id| self.project.node(id))
-                .find(|child| matches!(child.kind, NodeKind::Scene | NodeKind::End))
+                .find(|child| child.kind.is_spine())
                 .map(|child| (child.id, child.kind))
         });
         let created = if kind == NodeKind::Scene && spine_child.is_some() {
@@ -26,7 +26,7 @@ impl LoreCraftApp {
                     .iter()
                     .filter_map(|port| port.target)
                     .filter_map(|id| self.project.node(id))
-                    .any(|child| matches!(child.kind, NodeKind::Scene | NodeKind::End))
+                    .any(|child| child.kind.is_spine())
             });
             if kind != NodeKind::Scene || !plot_child {
                 self.project.add_typed_branch(src, kind, below, branch, title)

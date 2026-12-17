@@ -128,7 +128,7 @@ pub fn show(
                     .iter()
                     .filter_map(|port| port.target)
                     .filter_map(|id| project.node(id))
-                    .any(|child| matches!(child.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::End))
+                    .any(|child| child.kind.is_spine())
         })
         .map(|node| node.id);
     if let Some(parent) = auto_parent {
@@ -157,6 +157,7 @@ pub fn show(
             let mut ports = HashMap::new();
             let mut rects = HashMap::new();
             let scene_rect = ui.max_rect();
+            let characters = &project.characters;
 
             for idx in 0..project.nodes.len() {
                 let node_id = project.nodes[idx].id;
@@ -170,7 +171,7 @@ pub fn show(
                     .filter_map(|port| {
                         port.target
                             .and_then(|id| project.node(id))
-                            .filter(|target| matches!(target.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::End))
+                            .filter(|target| target.kind.is_spine())
                             .map(|_| port.id)
                     })
                     .collect();
@@ -182,7 +183,7 @@ pub fn show(
                     egui::vec2(width * RENDER_SCALE, 4000.0),
                 );
                 ui.allocate_new_ui(egui::UiBuilder::new().max_rect(node_rect), |ui| {
-                    show_node_content(ui, node, is_active, active_id, &mut ports, &spine_ports, lang);
+                    show_node_content(ui, node, characters, is_active, active_id, &mut ports, &spine_ports, lang);
                     measured = ui.min_rect();
                 });
                 let card_rect = egui::Rect::from_min_size(node_rect.min, egui::vec2(width * RENDER_SCALE, measured.height()));

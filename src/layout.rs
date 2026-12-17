@@ -1,4 +1,4 @@
-use crate::graph::{LoreCraftProject, NodeKind};
+use crate::graph::LoreCraftProject;
 use crate::node_ui::{WING_GAP, WING_W};
 use std::collections::{HashMap, HashSet};
 
@@ -49,7 +49,7 @@ fn children(id: u64, project: &LoreCraftProject, ids: &HashSet<u64>) -> Vec<u64>
 
 fn split_children(id: u64, project: &LoreCraftProject, ids: &HashSet<u64>) -> (Option<u64>, Vec<u64>) {
     let kids = children(id, project, ids);
-    let spine = kids.iter().position(|child| project.node(*child).is_some_and(|node| matches!(node.kind, NodeKind::Scene | NodeKind::End)));
+    let spine = kids.iter().position(|child| project.node(*child).is_some_and(|node| node.kind.is_spine()));
     let spine_child = spine.map(|index| kids[index]);
     let sides = kids.into_iter().enumerate().filter_map(|(index, child)| (Some(index) != spine).then_some(child)).collect();
     (spine_child, sides)
@@ -139,6 +139,23 @@ mod tests {
         assert_eq!(p1[0], p2[0]);
         assert_eq!(p2[0], pe[0]);
         assert!(pq[0] > p1[0]);
+    }
+
+    #[test]
+    fn state_node_stays_on_the_main_spine() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let state = project.add_node(NodeKind::State, "state", [0.0, 0.0]);
+        let end = project.add_node(NodeKind::End, "end", [0.0, 0.0]);
+        connect(&mut project, scene, state);
+        connect(&mut project, state, end);
+        auto_layout(&mut project, false);
+        let scene_pos = project.node(scene).unwrap().pos;
+        let state_pos = project.node(state).unwrap().pos;
+        let end_pos = project.node(end).unwrap().pos;
+        assert_eq!(scene_pos[0], state_pos[0]);
+        assert_eq!(state_pos[0], end_pos[0]);
+        assert!(scene_pos[1] < state_pos[1] && state_pos[1] < end_pos[1]);
     }
 
     #[test]

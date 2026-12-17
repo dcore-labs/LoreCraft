@@ -5,6 +5,8 @@ mod app_projects;
 mod canvas;
 mod canvas_draw;
 mod canvas_nav;
+mod characters;
+mod characters_ui;
 mod export;
 mod focus;
 mod fonts;

@@ -104,6 +104,14 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     // Tree panel: only show in Editor mode, not in focus_mode
     if app.screen == Screen::Editor && !app.focus_mode {
         egui::SidePanel::left("tree_panel").resizable(true).default_width(240.0).width_range(180.0..=360.0).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                if ui.selectable_label(app.left_tab == crate::app::LeftTab::Tree, t(app.lang, "tree.title")).clicked() { app.left_tab = crate::app::LeftTab::Tree; }
+                if ui.selectable_label(app.left_tab == crate::app::LeftTab::Characters, t(app.lang, "menu.characters")).clicked() { app.left_tab = crate::app::LeftTab::Characters; }
+            });
+            ui.separator();
+            if app.left_tab == crate::app::LeftTab::Characters {
+                crate::characters_ui::render_panel(app, ui);
+            } else {
             ui.add_space(6.0);
             ui.heading(t(app.lang, "tree.title"));
             ui.separator();
@@ -132,6 +140,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                         }
                     }
                 }
+            }
             }
         });
     }

@@ -136,8 +136,8 @@ fn visit(
         .filter_map(|port| port.target)
         .filter(|target| (!reading_mode || !project.hidden_in_reading_mode().contains(target)) && (show_all || matched.contains(target)))
         .collect();
-    let spine = (node.kind == NodeKind::Scene)
-        .then(|| children.iter().copied().find(|target| project.node(*target).is_some_and(|n| matches!(n.kind, NodeKind::Scene | NodeKind::End))))
+    let spine = node.kind.is_spine()
+        .then(|| children.iter().copied().find(|target| project.node(*target).is_some_and(|n| n.kind.is_spine())))
         .flatten();
     let is_collapsed = show_all && collapsed_nodes.contains(&id);
     let (row_rect, row_resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::click());

@@ -121,8 +121,13 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     }
     ui.heading(t(app.lang, "props.title"));
     ui.separator();
+    if app.left_tab == crate::app::LeftTab::Characters {
+        crate::characters_ui::render_inspector(app, ui);
+        return;
+    }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let active_id = app.active_id;
+        let characters = app.project.characters.clone();
         if let Some(id) = active_id {
             if let Some(node) = app.project.node_mut(id) {
                 if node.kind == NodeKind::TitlePage {
@@ -140,6 +145,26 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     ui.add(egui::TextEdit::multiline(&mut meta.logline).desired_rows(4));
                     node.sync_title_page_title(t(app.lang, "node.title_page"));
                 } else {
+                    if node.kind == NodeKind::State {
+                        ui.label(t(app.lang, "state.title"));
+                        let mut remove = None;
+                        for (index, change) in node.state_changes.iter_mut().enumerate() {
+                            ui.horizontal_wrapped(|ui| {
+                                egui::ComboBox::from_id_salt(("state_character", id, index)).selected_text(characters.iter().find(|character| character.id == change.character_id).map(|character| character.name.to_uppercase()).unwrap_or_else(|| "—".to_string())).show_ui(ui, |ui| {
+                                    for character in &characters { ui.selectable_value(&mut change.character_id, character.id, character.name.to_uppercase()); }
+                                });
+                                ui.text_edit_singleline(&mut change.key);
+                                egui::ComboBox::from_id_salt(("state_op", id, index)).selected_text(match change.op { crate::characters::StateOp::Set => t(app.lang, "state.set"), crate::characters::StateOp::Add => t(app.lang, "state.add") }).show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut change.op, crate::characters::StateOp::Set, t(app.lang, "state.set"));
+                                    ui.selectable_value(&mut change.op, crate::characters::StateOp::Add, t(app.lang, "state.add"));
+                                });
+                                ui.text_edit_singleline(&mut change.value);
+                                if ui.small_button("×").clicked() { remove = Some(index); }
+                            });
+                        }
+                        if let Some(index) = remove { node.state_changes.remove(index); }
+                        if ui.button(t(app.lang, "state.add_change")).clicked() { node.state_changes.push(crate::characters::StateChange { character_id: characters.first().map(|character| character.id).unwrap_or(0), key: String::new(), op: crate::characters::StateOp::Set, value: String::new() }); }
+                    }
                     ui.label(t(app.lang, "props.type"));
                     egui::ComboBox::from_id_salt(("inspector_kind", id)).selected_text(node.kind.clone().label(app.lang)).show_ui(ui, |ui| {
                         for kind in NodeKind::CREATABLE {
@@ -257,6 +282,7 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 (NodeKind::Dialogue, "create.dialogue"),
                 (NodeKind::Todo, "create.todo"),
                 (NodeKind::End, "create.end"),
+                (NodeKind::State, "create.state"),
             ] {
                 ui.horizontal(|ui| {
                     ui.colored_label(kind.color(), "●");

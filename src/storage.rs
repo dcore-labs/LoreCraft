@@ -92,7 +92,7 @@ fn migrate_old_cards(text: &str) -> Option<LoreCraftProject> {
         return None;
     }
     let name = value.get("project_name").and_then(|v| v.as_str()).unwrap_or("Новый мир").to_string();
-    let mut project = LoreCraftProject { version: 1, project_name: name, nodes: Vec::new(), next_id: 1, pan: [270.0, 210.0], zoom: 1.0 };
+    let mut project = LoreCraftProject { version: 1, project_name: name, nodes: Vec::new(), next_id: 1, pan: [270.0, 210.0], zoom: 1.0, characters: Vec::new() };
     let mut prev_port: Option<(u64, u64)> = None;
     for (i, card) in cards.iter().enumerate() {
         let title = card.get("title").and_then(|v| v.as_str()).unwrap_or("Сцена").to_string();
@@ -115,6 +115,7 @@ fn migrate_old_cards(text: &str) -> Option<LoreCraftProject> {
             lore_hidden: false,
             gameplay_hidden: false,
             reference_hidden: false,
+            state_changes: Vec::new(),
         });
         if let Some((prev_node, prev_port_id)) = prev_port.take() {
             if let Some(prev) = project.node_mut(prev_node) {

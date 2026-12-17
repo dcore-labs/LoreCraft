@@ -16,6 +16,12 @@ pub enum Screen {
     Editor,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum LeftTab { #[default] Tree, Characters }
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum IconTool { #[default] Brush, Fill, Eraser }
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Preset {
     Scene,
@@ -61,6 +67,9 @@ pub struct LoreCraftApp {
     pub show_recovery_prompt: bool,
     pub recovery_info: Option<(String, usize)>,
     pub create_node_open: bool,
+    pub left_tab: LeftTab,
+    pub selected_character: Option<u64>,
+    pub icon_tool: IconTool,
 }
 
 impl Default for LoreCraftApp {
@@ -100,6 +109,9 @@ impl Default for LoreCraftApp {
                 (name, count)
             }),
             create_node_open: false,
+            left_tab: LeftTab::Tree,
+            selected_character: None,
+            icon_tool: IconTool::Brush,
         }
     }
 }
@@ -123,18 +135,16 @@ impl LoreCraftApp {
         }
         // Preserve a plot continuation when removing an intermediate spine node.
         let continuation = self.project.node(id).and_then(|node| {
-            if !matches!(node.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::End) {
+            if !node.kind.is_spine() {
                 return None;
             }
             let parent = self.project.nodes.iter().find_map(|candidate| {
-                if candidate.kind != crate::graph::NodeKind::Scene {
+                if !candidate.kind.is_spine() {
                     return None;
                 }
                 candidate.outputs.iter().any(|p| p.target == Some(id)).then_some(candidate.id)
             })?;
-            let next = node.outputs.iter().filter_map(|p| p.target).find(|target| {
-                self.project.node(*target).is_some_and(|n| matches!(n.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::End))
-            })?;
+            let next = node.outputs.iter().filter_map(|p| p.target).find(|target| self.project.node(*target).is_some_and(|n| n.kind.is_spine()))?;
             Some((parent, next))
         });
         if let Some((parent, next)) = continuation {
