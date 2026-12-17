@@ -273,28 +273,33 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
         .order(egui::Order::Foreground)
         .collapsible(false)
         .resizable(false)
+        .min_width(380.0)
+        .max_width(380.0)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .open(&mut open)
         .show(ctx, |ui| {
             let title_page_source = source.and_then(|id| app.project.node(id)).is_some_and(|node| node.kind == NodeKind::TitlePage);
-            for (kind, key) in [
-                (NodeKind::Scene, "create.scene"),
-                (NodeKind::Quest, "create.quest"),
-                (NodeKind::Dialogue, "create.dialogue"),
-                (NodeKind::Todo, "create.todo"),
-                (NodeKind::End, "create.end"),
-                (NodeKind::State, "create.state"),
-                (NodeKind::Chapter, "create.chapter"),
-            ] {
-                if title_page_source && !matches!(kind, NodeKind::Scene | NodeKind::Chapter) {
-                    continue;
+            let spine = [(NodeKind::Chapter, "create.chapter"), (NodeKind::Scene, "create.scene"), (NodeKind::State, "create.state"), (NodeKind::End, "create.end")];
+            let branches = [(NodeKind::Quest, "create.quest"), (NodeKind::Dialogue, "create.dialogue"), (NodeKind::Todo, "create.todo")];
+            for (group_key, nodes) in [("create.group_spine", spine.as_slice()), ("create.group_branch", branches.as_slice())] {
+                let visible: Vec<_> = nodes.iter().copied().filter(|(kind, _)| {
+                    !title_page_source || matches!(kind, NodeKind::Scene | NodeKind::Chapter)
+                }).collect();
+                if visible.is_empty() { continue; }
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new(t(app.lang, group_key)).strong().color(theme::ACCENT));
+                for (kind, key) in visible {
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.colored_label(kind.color(), "●");
+                            ui.vertical(|ui| {
+                                if ui.button(egui::RichText::new(kind.label(app.lang)).strong()).clicked() { selected = Some(kind); }
+                                ui.label(egui::RichText::new(t(app.lang, key)).small());
+                            });
+                        });
+                    });
                 }
-                ui.horizontal(|ui| {
-                    ui.colored_label(kind.color(), "●");
-                    if ui.button(kind.label(app.lang)).clicked() {
-                        selected = Some(kind);
-                    }
-                    ui.label(t(app.lang, key));
-                });
             }
             if ui.button(t(app.lang, "modal.cancel")).clicked() {
                 cancelled = true;

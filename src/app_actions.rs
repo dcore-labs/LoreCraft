@@ -85,8 +85,53 @@ impl LoreCraftApp {
 
     pub fn create_preset_project(&mut self, preset: Preset) {
         let mut project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "tab.untitled"));
+        if preset == Preset::Chronicle {
+            if let Some(title_page) = project.nodes.iter_mut().find(|node| node.kind == NodeKind::TitlePage) {
+                let title = crate::i18n::t(self.lang, "template.title");
+                title_page.title = title.to_string();
+                if let Some(meta) = title_page.title_page.as_mut() {
+                    meta.title = title.to_string();
+                    meta.author = crate::i18n::t(self.lang, "template.author").to_string();
+                    meta.draft_date = crate::i18n::t(self.lang, "template.date").to_string();
+                    meta.logline = crate::i18n::t(self.lang, "template.logline").to_string();
+                }
+            }
+            if let Some(chapter) = project.nodes.iter_mut().find(|node| node.kind == NodeKind::Scene) {
+                chapter.kind = NodeKind::Chapter;
+                chapter.title = crate::i18n::t(self.lang, "template.chapter").to_string();
+            }
+            let chapter_id = project.nodes.iter().find(|node| node.kind == NodeKind::Chapter).map(|node| node.id);
+            if let Some(chapter_id) = chapter_id {
+                let scene_id = project.add_typed_branch(chapter_id, NodeKind::Scene, 300.0, crate::i18n::t(self.lang, "node.branch"), crate::i18n::t(self.lang, "template.scene"));
+                if let Some(scene_id) = scene_id {
+                    if let Some(scene) = project.node_mut(scene_id) {
+                        scene.location = crate::i18n::t(self.lang, "template.location").to_string();
+                        scene.content = crate::i18n::t(self.lang, "template.content").to_string();
+                        scene.lore_note = Some(crate::i18n::t(self.lang, "template.lore").to_string());
+                        scene.gameplay_note = Some(crate::i18n::t(self.lang, "template.gameplay").to_string());
+                        scene.reference_note = Some(crate::i18n::t(self.lang, "template.reference").to_string());
+                    }
+                    let state_id = project.add_typed_branch(scene_id, NodeKind::State, 300.0, crate::i18n::t(self.lang, "node.branch"), crate::i18n::t(self.lang, "template.state"));
+                    if let Some(state_id) = state_id {
+                        let _ = project.add_typed_branch(state_id, NodeKind::End, 300.0, crate::i18n::t(self.lang, "node.branch"), crate::i18n::t(self.lang, "template.end"));
+                    }
+                    let _ = project.add_typed_branch(scene_id, NodeKind::Todo, 300.0, crate::i18n::t(self.lang, "node.branch"), crate::i18n::t(self.lang, "template.todo"));
+                }
+            }
+            project.characters.push(crate::characters::Character {
+                id: 1,
+                name: crate::i18n::t(self.lang, "template.character").to_string(),
+                role: crate::i18n::t(self.lang, "template.role").to_string(),
+                age: String::new(),
+                color: [78, 96, 178],
+                vars: Vec::new(),
+                icon: None,
+                icon_hidden: false,
+            });
+        }
         if let Some(n) = project.nodes.get_mut(0) {
             match preset {
+                Preset::Chronicle => {}
                 Preset::Scene => n.title = if self.lang == crate::i18n::Lang::En { "Scene 1" } else { "Сцена 1" }.to_string(),
                 Preset::QuestBranch => n.title = crate::i18n::t(self.lang, "node.scene").to_string(),
                 Preset::Dialogue => {

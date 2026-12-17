@@ -119,6 +119,10 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             if let Some(action) = crate::tree::show(ui, &app.project, app.active_id, app.lang, &mut app.collapsed_nodes, app.reading_mode) {
                 match action {
                     crate::tree::TreeAction::Add => app.create_node_open = true,
+                    crate::tree::TreeAction::CreateBranch(id) => {
+                        app.active_id = Some(id);
+                        app.create_node_open = true;
+                    }
                     crate::tree::TreeAction::Select(id) => app.select_and_center(id),
                     crate::tree::TreeAction::Branch(id, kind) => {
                         if let Some(new_id) = app.add_branch(id, kind) {

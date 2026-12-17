@@ -24,6 +24,7 @@ pub enum IconTool { #[default] Brush, Fill, Eraser }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Preset {
+    Chronicle,
     Scene,
     QuestBranch,
     Dialogue,

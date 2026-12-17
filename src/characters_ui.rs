@@ -131,12 +131,12 @@ pub fn render_inspector(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     });
 }
 
-fn draw_icon_preview(ui: &egui::Ui, icon: &[u32], rect: egui::Rect) {
+pub fn draw_icon_preview(ui: &egui::Ui, icon: &[u32], rect: egui::Rect) {
     for y in 0..ICON_SIZE { for x in 0..ICON_SIZE {
         let value = icon[y * ICON_SIZE + x];
         if value >> 24 > 0 {
             let color = egui::Color32::from_rgba_unmultiplied((value >> 16) as u8, (value >> 8) as u8, value as u8, (value >> 24) as u8);
-            let pixel_rect = egui::Rect::from_min_max(egui::pos2(rect.left() + x as f32 * 1.25, rect.top() + y as f32 * 1.25), egui::pos2(rect.left() + (x + 1) as f32 * 1.25, rect.top() + (y + 1) as f32 * 1.25));
+            let pixel_rect = egui::Rect::from_min_max(egui::pos2(rect.left() + x as f32 * 1.25, rect.top() + y as f32 * 1.25), egui::pos2(rect.left() + (x + 1) as f32 * 1.25 + 0.5, rect.top() + (y + 1) as f32 * 1.25 + 0.5));
             ui.painter().rect_filled(pixel_rect, 0.0, color);
         }
     }}
@@ -150,6 +150,6 @@ fn draw_icon_editor(ui: &egui::Ui, icon: &[u32], rect: egui::Rect, cell: f32) {
         let color = egui::Color32::from_rgba_unmultiplied((value >> 16) as u8, (value >> 8) as u8, value as u8, (value >> 24) as u8);
         let pixel_rect = egui::Rect::from_min_max(egui::pos2(rect.left() + x as f32 * cell, rect.top() + y as f32 * cell), egui::pos2(rect.left() + (x + 1) as f32 * cell, rect.top() + (y + 1) as f32 * cell));
         painter.rect_filled(pixel_rect, 0.0, if value == 0 { egui::Color32::from_gray(40) } else { color });
-        painter.rect_stroke(pixel_rect, 0.0, egui::Stroke::new(0.5_f32, egui::Color32::from_gray(65)), egui::StrokeKind::Inside);
+        painter.rect_stroke(pixel_rect, 0.0, egui::Stroke::new(0.5_f32, egui::Color32::from_gray(52)), egui::StrokeKind::Inside);
     }}
 }

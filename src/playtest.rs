@@ -70,7 +70,7 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                     egui::CollapsingHeader::new(t(lang, "state.title")).default_open(false).show(ui, |ui| {
                         for character in &project.characters {
                             ui.horizontal(|ui| {
-                                if !character.icon_hidden { if let Some(icon) = &character.icon { draw_icon(ui, icon); } }
+                                if !character.icon_hidden { if let Some(icon) = &character.icon { draw_character_icon(ui, icon); } }
                                 ui.colored_label(egui::Color32::from_rgb(character.color[0], character.color[1], character.color[2]), character.name.to_uppercase());
                                 if let Some(vars) = state.runtime_vars.get(&character.id) { for var in vars { ui.label(format!("{}: {}", var.key, var.value)); } }
                             });
@@ -146,8 +146,8 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
     jump_to
 }
 
-fn draw_icon(ui: &mut egui::Ui, icon: &[u32]) {
+fn draw_character_icon(ui: &mut egui::Ui, icon: &[u32]) {
     if icon.len() != crate::characters::ICON_SIZE * crate::characters::ICON_SIZE { return; }
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
-    for y in 0..crate::characters::ICON_SIZE { for x in 0..crate::characters::ICON_SIZE { let value = icon[y * crate::characters::ICON_SIZE + x]; let color = egui::Color32::from_rgba_unmultiplied((value >> 16) as u8, (value >> 8) as u8, value as u8, (value >> 24) as u8); ui.painter().rect_filled(egui::Rect::from_min_size(rect.min + egui::vec2(x as f32, y as f32), egui::vec2(1.0, 1.0)), 0.0, color); } }
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
+    crate::characters_ui::draw_icon_preview(ui, icon, rect);
 }

@@ -5,6 +5,7 @@ use std::collections::HashSet;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TreeAction {
     Add,
+    CreateBranch(u64),
     Select(u64),
     Branch(u64, NodeKind),
     Delete(u64),
@@ -223,17 +224,10 @@ fn visit(
         *action = Some(TreeAction::StartRename(id));
     }
     row_resp.context_menu(|ui| {
-        ui.menu_button(crate::i18n::t(lang, "tree.branch"), |ui| {
-            for kind in NodeKind::CREATABLE {
-                if node.kind == NodeKind::TitlePage && !matches!(kind, NodeKind::Scene | NodeKind::Chapter) {
-                    continue;
-                }
-                if ui.button(kind.label(lang)).clicked() {
-                    *action = Some(TreeAction::Branch(id, kind));
-                    ui.close_menu();
-                }
-            }
-        });
+        if ui.button(crate::i18n::t(lang, "tree.branch")).clicked() {
+            *action = Some(TreeAction::CreateBranch(id));
+            ui.close_menu();
+        }
         if ui.button(crate::i18n::t(lang, "tree.rename")).clicked() {
             *action = Some(TreeAction::StartRename(id));
             ui.close_menu();

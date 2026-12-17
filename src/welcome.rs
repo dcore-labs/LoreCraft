@@ -61,10 +61,7 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     let presets = [
-                        (Preset::Scene, t(app.lang, "node.scene")),
-                        (Preset::QuestBranch, t(app.lang, "node.scene")),
-                        (Preset::Dialogue, t(app.lang, "node.dialogue")),
-                        (Preset::LoreWorld, t(app.lang, "node.lore")),
+                        (Preset::Chronicle, t(app.lang, "welcome.chronicle")),
                     ];
                     for (preset, label) in presets {
                         egui::Frame::group(ui.style()).show(ui, |ui| {
