@@ -6,8 +6,11 @@ const RECENT_FILE: &str = "lorecraft_recent.json";
 pub const AUTOSAVE_FILE: &str = "lorecraft_autosave.lorecraft";
 const AUTOSAVE_PATH_FILE: &str = "lorecraft_autosave.path";
 
-pub fn pick_new_project_path() -> Option<PathBuf> {
-    rfd::FileDialog::new().add_filter("LoreCraft Project", &["lorecraft"]).set_file_name("my_world.lorecraft").save_file()
+pub fn pick_new_project_path(suggested_name: &str) -> Option<PathBuf> {
+    let safe: String = suggested_name.chars().filter(|character| !matches!(character, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
+    let safe = safe.trim();
+    let safe = if safe.is_empty() { "untitled" } else { safe };
+    rfd::FileDialog::new().add_filter("LoreCraft Project", &["lorecraft"]).set_file_name(format!("{safe}.lorecraft")).save_file()
 }
 
 pub fn pick_open_project_path() -> Option<PathBuf> {

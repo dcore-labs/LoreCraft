@@ -115,7 +115,8 @@ pub fn show_node_content(
     lang: crate::i18n::Lang,
 ) {
     let node_id = node.id;
-    let width = node_width(node) * RENDER_SCALE;
+    let width = node_width(node).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 }) * RENDER_SCALE;
+    let card_center_x = node.pos[0] * RENDER_SCALE + width * 0.5;
     let color = node.kind.color();
     let header_text_color = node.kind.header_text_color();
     ui.set_min_width(width);
@@ -140,13 +141,15 @@ pub fn show_node_content(
             let header = egui::Frame::NONE
                 .fill(color)
                 .corner_radius(egui::CornerRadius { nw: (4.0 * RENDER_SCALE) as u8, ne: (4.0 * RENDER_SCALE) as u8, sw: 0, se: 0 })
-                .inner_margin(egui::Margin::symmetric((8.0 * RENDER_SCALE) as i8, (2.5 * RENDER_SCALE) as i8))
+                .inner_margin(egui::Margin::symmetric((8.0 * RENDER_SCALE) as i8, if node.kind == NodeKind::Chapter { 0 } else { (2.5 * RENDER_SCALE) as i8 }))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.spacing_mut().interact_size.y = 0.0;
                     ui.set_min_width(width - 16.0);
                     ui.set_max_width(width - 16.0);
-                    if node.kind == NodeKind::Todo {
+                    if node.kind == NodeKind::Chapter {
+                        ui.allocate_exact_size(egui::vec2(width - 16.0, 3.0 * RENDER_SCALE), egui::Sense::hover()).0
+                    } else if node.kind == NodeKind::Todo {
                         ui.allocate_exact_size(egui::vec2(width - 16.0, 16.0 * RENDER_SCALE), egui::Sense::hover()).0
                     } else {
                         ui.add(
@@ -183,7 +186,28 @@ pub fn show_node_content(
                 painter.galley(title_rect.min + egui::vec2(6.0, 2.0), title_galley, header_text_color);
             }
             egui::Frame::NONE.inner_margin(egui::Margin::symmetric((8.0 * RENDER_SCALE) as i8, (5.0 * RENDER_SCALE) as i8)).show(ui, |ui| {
-                if node.kind == NodeKind::TitlePage {
+                if node.kind == NodeKind::Chapter {
+                    let title = node.title.to_uppercase();
+                    let title_font = egui::FontId::proportional(20.0 * RENDER_SCALE);
+                    let title_galley = ui.painter().layout_no_wrap(title, title_font, egui::Color32::WHITE);
+                    let banner_rect = ui.allocate_exact_size(egui::vec2(ui.available_width(), title_galley.size().y), egui::Sense::hover()).0;
+                    let line_y = banner_rect.center().y;
+                    let gap = 12.0;
+                    let title_rect = egui::Rect::from_center_size(banner_rect.center(), title_galley.size());
+                    let line_color = egui::Color32::from_rgba_unmultiplied(190, 200, 240, 90);
+                    if title_rect.left() - gap > banner_rect.left() {
+                        ui.painter().line_segment([egui::pos2(banner_rect.left(), line_y), egui::pos2(title_rect.left() - gap, line_y)], egui::Stroke::new(1.0_f32, line_color));
+                    }
+                    if title_rect.right() + gap < banner_rect.right() {
+                        ui.painter().line_segment([egui::pos2(title_rect.right() + gap, line_y), egui::pos2(banner_rect.right(), line_y)], egui::Stroke::new(1.0_f32, line_color));
+                    }
+                    ui.painter().galley(title_rect.min, title_galley, egui::Color32::WHITE);
+                    if !node.content.trim().is_empty() {
+                        ui.add_space(3.0);
+                        ui.label(egui::RichText::new(&node.content).size(11.0 * RENDER_SCALE).color(egui::Color32::from_rgb(205, 211, 230)));
+                    }
+                    ui.add_space(4.0);
+                } else if node.kind == NodeKind::TitlePage {
                     if let Some(meta) = &node.title_page {
                         for (label, value) in
                             [("Author", &meta.author), ("Draft date", &meta.draft_date), ("Contact", &meta.contact), ("Logline", &meta.logline)]
@@ -202,14 +226,14 @@ pub fn show_node_content(
                         ui.label(egui::RichText::new(&node.location).size(10.5 * RENDER_SCALE).color(egui::Color32::from_rgb(196, 204, 218)));
                     });
                 }
-                let text = if node.kind == NodeKind::TitlePage {
+                let text = if node.kind == NodeKind::TitlePage || node.kind == NodeKind::Chapter {
                     ""
                 } else if node.content.is_empty() {
                     t(lang, "node.content_hint")
                 } else {
                     &node.content
                 };
-                if node.kind != NodeKind::TitlePage {
+                if node.kind != NodeKind::TitlePage && node.kind != NodeKind::Chapter {
                     if node.kind == NodeKind::State {
                         for change in node.state_changes.iter().take(3) {
                             let character = characters.iter().find(|character| character.id == change.character_id).map(|character| character.name.to_uppercase()).unwrap_or_else(|| change.character_id.to_string());
@@ -239,7 +263,7 @@ pub fn show_node_content(
                 let branch_start = (left + right) * 0.5 + 10.0;
                 for port in connected_outputs {
                     let x = if spine_ports.contains(&port.id) {
-                        ui.min_rect().center().x
+                        card_center_x
                     } else if branch_ports.len() == 1 {
                         (branch_start + right) * 0.5
                     } else {

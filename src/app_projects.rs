@@ -6,6 +6,9 @@ use std::path::PathBuf;
 
 impl LoreCraftApp {
     pub fn add_branch(&mut self, src: u64, kind: NodeKind) -> Option<u64> {
+        if self.project.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage) && !matches!(kind, NodeKind::Scene | NodeKind::Chapter) {
+            return None;
+        }
         let below = self.canvas.node_rects.get(&src).map(|rect| rect.height() / self.project.zoom.max(0.01) + 50.0).unwrap_or(300.0);
         let branch = crate::i18n::t(self.lang, "node.branch");
         let title = kind.label(self.lang);
@@ -17,9 +20,12 @@ impl LoreCraftApp {
                 .find(|child| child.kind.is_spine())
                 .map(|child| (child.id, child.kind))
         });
-        let created = if kind == NodeKind::Scene && spine_child.is_some() {
-            let (next_id, _) = spine_child.unwrap();
-            self.project.insert_scene_between(src, next_id, below, branch, title)
+        let created = if kind.is_spine() && kind != NodeKind::End && spine_child.is_some() {
+            if let Some((next_id, _)) = spine_child {
+                self.project.insert_node_between(src, next_id, kind, below, branch, title)
+            } else {
+                None
+            }
         } else {
             let plot_child = self.project.node(src).is_some_and(|node| {
                 node.outputs
@@ -43,6 +49,9 @@ impl LoreCraftApp {
 
     pub fn create_new_project(&mut self) {
         self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "tab.untitled"));
+        if let Some(scene) = self.project.nodes.iter_mut().find(|node| node.kind == NodeKind::Scene) {
+            scene.title = format!("{} 1", crate::i18n::t(self.lang, "node.scene"));
+        }
         crate::layout::auto_layout(&mut self.project, self.reading_mode);
         self.project_path = None;
         self.canvas = CanvasState::default();
@@ -95,7 +104,9 @@ impl LoreCraftApp {
     pub fn save_current_project(&mut self) -> bool {
         let (path, is_new) = match &self.project_path {
             Some(p) => (p.clone(), false),
-            None => match storage::pick_new_project_path() {
+            None => match storage::pick_new_project_path(
+                self.project.nodes.iter().find(|node| node.kind == NodeKind::TitlePage).and_then(|node| node.title_page.as_ref()).map(|meta| meta.title.trim()).filter(|title| !title.is_empty()).unwrap_or(&self.project.project_name),
+            ) {
                 Some(p) => (p, true),
                 None => return false,
             },

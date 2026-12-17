@@ -10,8 +10,11 @@ impl LoreCraftProject {
     }
 
     pub fn add_typed_branch(&mut self, src: u64, kind: NodeKind, below: f32, branch_word: &str, title_word: &str) -> Option<u64> {
+        if self.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage) && !matches!(kind, NodeKind::Scene | NodeKind::Chapter) {
+            return None;
+        }
         let pos = self.nodes.iter().find(|n| n.id == src)?.pos;
-        let title = if kind == NodeKind::Scene { self.next_node_title(title_word) } else { format!("{} {}", title_word, self.next_id) };
+        let title = self.next_node_title(title_word);
         let new_id = self.alloc_id();
         let port_id = self.alloc_id();
         let offset_x = self.nodes.iter().find(|n| n.id == src).map(|n| n.outputs.len() as f32 * 300.0).unwrap_or(0.0);
@@ -82,9 +85,12 @@ impl LoreCraftProject {
         Some(id)
     }
 
-    pub fn insert_scene_between(&mut self, src: u64, next_id: u64, below: f32, branch_word: &str, scene_word: &str) -> Option<u64> {
+    pub fn insert_node_between(&mut self, src: u64, next_id: u64, kind: NodeKind, below: f32, branch_word: &str, title_word: &str) -> Option<u64> {
+        if !matches!(kind, NodeKind::Scene | NodeKind::State | NodeKind::Chapter) {
+            return None;
+        }
         let source = self.node(src)?;
-        if !source.kind.is_spine() || source.kind == NodeKind::End {
+        if !(source.kind.is_spine() && source.kind != NodeKind::End || source.kind == NodeKind::TitlePage && matches!(kind, NodeKind::Scene | NodeKind::Chapter)) {
             return None;
         }
         let port_id = source.outputs.iter().find(|p| p.target == Some(next_id))?.id;
@@ -92,13 +98,13 @@ impl LoreCraftProject {
             return None;
         }
         let pos = source.pos;
-        let title = self.next_node_title(scene_word);
+        let title = self.next_node_title(title_word);
         let id = self.alloc_id();
         let port = self.alloc_id();
         self.node_mut(src)?.outputs.iter_mut().find(|p| p.id == port_id)?.target = Some(id);
         self.nodes.push(GraphNode {
             id,
-            kind: NodeKind::Scene,
+            kind,
             title,
             content: String::new(),
             location: String::new(),

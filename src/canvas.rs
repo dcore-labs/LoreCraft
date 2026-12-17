@@ -177,7 +177,7 @@ pub fn show(
                     .collect();
                 let node = &mut project.nodes[idx];
                 let mut measured = egui::Rect::NOTHING;
-                let width = node.width.clamp(160.0, 720.0);
+                let width = node.width.clamp(160.0, 720.0).max(if node.kind == crate::graph::NodeKind::Chapter { 320.0 } else { 0.0 });
                 let node_rect = egui::Rect::from_min_size(
                     egui::pos2(node.pos[0] * RENDER_SCALE, node.pos[1] * RENDER_SCALE),
                     egui::vec2(width * RENDER_SCALE, 4000.0),

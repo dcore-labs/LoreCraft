@@ -19,11 +19,12 @@ pub enum NodeKind {
     Lore,
     End,
     State,
+    Chapter,
 }
 
 impl NodeKind {
-    pub fn is_spine(self) -> bool { matches!(self, NodeKind::Scene | NodeKind::State | NodeKind::End) }
-    pub const CREATABLE: [NodeKind; 6] = [NodeKind::Scene, NodeKind::Quest, NodeKind::Dialogue, NodeKind::Todo, NodeKind::End, NodeKind::State];
+    pub fn is_spine(self) -> bool { matches!(self, NodeKind::Scene | NodeKind::State | NodeKind::Chapter | NodeKind::End) }
+    pub const CREATABLE: [NodeKind; 7] = [NodeKind::Scene, NodeKind::Quest, NodeKind::Dialogue, NodeKind::Todo, NodeKind::End, NodeKind::State, NodeKind::Chapter];
     pub fn label(self, lang: crate::i18n::Lang) -> &'static str {
         match lang {
             crate::i18n::Lang::En => match self {
@@ -35,6 +36,7 @@ impl NodeKind {
                 NodeKind::Lore => "Lore",
                 NodeKind::End => "End",
                 NodeKind::State => "State",
+                NodeKind::Chapter => "Chapter",
             },
             crate::i18n::Lang::Ru => match self {
                 NodeKind::TitlePage => "Титульный лист",
@@ -45,6 +47,7 @@ impl NodeKind {
                 NodeKind::Lore => "Лор",
                 NodeKind::End => "Конец",
                 NodeKind::State => "Состояние",
+                NodeKind::Chapter => "Глава",
             },
         }
     }
@@ -59,12 +62,13 @@ impl NodeKind {
             NodeKind::Lore => eframe::egui::Color32::from_rgb(229, 169, 60),
             NodeKind::End => eframe::egui::Color32::from_rgb(14, 15, 18),
             NodeKind::State => eframe::egui::Color32::from_rgb(232, 114, 72),
+            NodeKind::Chapter => eframe::egui::Color32::from_rgb(78, 96, 178),
         }
     }
 
     pub fn header_text_color(&self) -> eframe::egui::Color32 {
         match self {
-            NodeKind::Scene | NodeKind::Dialogue | NodeKind::State => eframe::egui::Color32::WHITE,
+            NodeKind::Scene | NodeKind::Dialogue | NodeKind::State | NodeKind::Chapter => eframe::egui::Color32::WHITE,
             NodeKind::TitlePage | NodeKind::Todo | NodeKind::Quest | NodeKind::Lore => eframe::egui::Color32::from_rgb(18, 20, 24),
             NodeKind::End => eframe::egui::Color32::WHITE,
         }

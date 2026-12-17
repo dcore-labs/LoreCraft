@@ -166,10 +166,9 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         if ui.button(t(app.lang, "state.add_change")).clicked() { node.state_changes.push(crate::characters::StateChange { character_id: characters.first().map(|character| character.id).unwrap_or(0), key: String::new(), op: crate::characters::StateOp::Set, value: String::new() }); }
                     }
                     ui.label(t(app.lang, "props.type"));
-                    egui::ComboBox::from_id_salt(("inspector_kind", id)).selected_text(node.kind.clone().label(app.lang)).show_ui(ui, |ui| {
-                        for kind in NodeKind::CREATABLE {
-                            ui.selectable_value(&mut node.kind, kind.clone(), kind.label(app.lang));
-                        }
+                    ui.horizontal(|ui| {
+                        ui.colored_label(node.kind.color(), "●");
+                        ui.label(node.kind.label(app.lang));
                     });
                     ui.label(t(app.lang, "props.name"));
                     ui.text_edit_singleline(&mut node.title);
@@ -276,6 +275,7 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
         .resizable(false)
         .open(&mut open)
         .show(ctx, |ui| {
+            let title_page_source = source.and_then(|id| app.project.node(id)).is_some_and(|node| node.kind == NodeKind::TitlePage);
             for (kind, key) in [
                 (NodeKind::Scene, "create.scene"),
                 (NodeKind::Quest, "create.quest"),
@@ -283,7 +283,11 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 (NodeKind::Todo, "create.todo"),
                 (NodeKind::End, "create.end"),
                 (NodeKind::State, "create.state"),
+                (NodeKind::Chapter, "create.chapter"),
             ] {
+                if title_page_source && !matches!(kind, NodeKind::Scene | NodeKind::Chapter) {
+                    continue;
+                }
                 ui.horizontal(|ui| {
                     ui.colored_label(kind.color(), "●");
                     if ui.button(kind.label(app.lang)).clicked() {

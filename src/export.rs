@@ -101,7 +101,11 @@ fn generate_export_text(project: &crate::graph::LoreCraftProject, extension: &st
 
             for &node_id in &order {
                 if let Some(node) = project.node(node_id) {
-                    lines.push(format!("## {}", node.title));
+                    if node.kind == crate::graph::NodeKind::Chapter {
+                        lines.push(format!("# {}", node.title.to_uppercase()));
+                    } else {
+                        lines.push(format!("## {}", node.title));
+                    }
                     if !node.content.is_empty() {
                         lines.push(node.content.clone());
                         lines.push("".to_string());
@@ -148,7 +152,11 @@ fn generate_export_text(project: &crate::graph::LoreCraftProject, extension: &st
                     {
                         lines.push(node.location.clone());
                     }
-                    lines.push(format!(":: {} [{}] ::", node.kind.label(crate::i18n::Lang::En), node.title));
+                    if node.kind == crate::graph::NodeKind::Chapter {
+                        lines.push(format!("# {}", node.title.to_uppercase()));
+                    } else {
+                        lines.push(format!(":: {} [{}] ::", node.kind.label(crate::i18n::Lang::En), node.title));
+                    }
                     if !node.content.is_empty() {
                         lines.push(format!(":: {} ::", node.content));
                     }
@@ -172,7 +180,11 @@ fn generate_export_text(project: &crate::graph::LoreCraftProject, extension: &st
         "txt" => {
             for &node_id in &order {
                 if let Some(node) = project.node(node_id) {
-                    lines.push(format!("[{}]", node.title));
+                    if node.kind == crate::graph::NodeKind::Chapter {
+                        lines.push(format!("=== {} ===", node.title.to_uppercase()));
+                    } else {
+                        lines.push(format!("[{}]", node.title));
+                    }
                     if !node.content.is_empty() {
                         lines.push(node.content.clone());
                     }

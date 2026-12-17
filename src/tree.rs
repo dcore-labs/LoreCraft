@@ -143,6 +143,8 @@ fn visit(
     let (row_rect, row_resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::click());
     if active_id == Some(id) {
         ui.painter().rect_filled(row_rect, 3.0, egui::Color32::from_rgb(45, 56, 75));
+    } else if node.kind == NodeKind::Chapter {
+        ui.painter().rect_filled(row_rect, 3.0, egui::Color32::from_rgb(36, 42, 62));
     } else if row_resp.hovered() {
         ui.painter().rect_filled(row_rect, 3.0, egui::Color32::from_rgb(35, 39, 48));
     }
@@ -152,7 +154,7 @@ fn visit(
     let text_x = indent_x + 32.0;
     let row_painter = ui.painter().with_clip_rect(row_rect);
     let has_side_children = children.iter().any(|target| Some(*target) != spine);
-    if has_side_children {
+    if has_side_children || (node.kind == NodeKind::Chapter && spine.is_some()) {
         let arrow = if is_collapsed { "▶" } else { "▼" };
         let arrow_response = ui.interact(arrow_rect, egui::Id::new(("tree_arrow", id)), egui::Sense::click());
         row_painter.text(arrow_rect.center(), egui::Align2::CENTER_CENTER, arrow, egui::FontId::proportional(10.0), egui::Color32::GRAY);
@@ -198,7 +200,8 @@ fn visit(
             });
         }
     } else {
-        row_painter.with_clip_rect(text_rect).text(
+        let title_clip = egui::Rect::from_min_max(row_rect.min, egui::pos2(right_x - badge_width - 8.0, row_rect.max.y));
+        row_painter.with_clip_rect(title_clip).text(
             egui::pos2(text_x, row_rect.center().y),
             egui::Align2::LEFT_CENTER,
             &node.title,
@@ -222,6 +225,9 @@ fn visit(
     row_resp.context_menu(|ui| {
         ui.menu_button(crate::i18n::t(lang, "tree.branch"), |ui| {
             for kind in NodeKind::CREATABLE {
+                if node.kind == NodeKind::TitlePage && !matches!(kind, NodeKind::Scene | NodeKind::Chapter) {
+                    continue;
+                }
                 if ui.button(kind.label(lang)).clicked() {
                     *action = Some(TreeAction::Branch(id, kind));
                     ui.close_menu();
@@ -240,6 +246,13 @@ fn visit(
     let side_branches: Vec<u64> = children.iter().copied().filter(|target| Some(*target) != spine).collect();
     if is_collapsed {
         mark_descendants(project, &side_branches, visited);
+        if node.kind == NodeKind::Chapter {
+            if let Some(target) = spine {
+                if let Some(next_chapter) = mark_chapter_span(project, target, visited) {
+                    visit(ui, project, next_chapter, visited, depth, active_id, action, lang, collapsed_nodes, reading_mode, matched, show_all);
+                }
+            }
+        }
     } else {
         for target in side_branches {
             if !visited.contains(&target) {
@@ -266,4 +279,21 @@ fn mark_descendants(project: &LoreCraftProject, ids: &[u64], visited: &mut HashS
             mark_descendants(project, &children, visited);
         }
     }
+}
+
+fn mark_chapter_span(project: &LoreCraftProject, mut id: u64, visited: &mut HashSet<u64>) -> Option<u64> {
+    let mut seen = HashSet::new();
+    while seen.insert(id) {
+        let node = project.node(id)?;
+        if node.kind == NodeKind::Chapter {
+            return Some(id);
+        }
+        visited.insert(id);
+        let children: Vec<u64> = node.outputs.iter().filter_map(|port| port.target).collect();
+        let next = children.iter().copied().find(|target| project.node(*target).is_some_and(|candidate| candidate.kind.is_spine()));
+        let side: Vec<u64> = children.into_iter().filter(|target| Some(*target) != next).collect();
+        mark_descendants(project, &side, visited);
+        id = next?;
+    }
+    None
 }

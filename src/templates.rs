@@ -3,7 +3,7 @@ use crate::i18n::Lang;
 
 pub fn insert_skeleton_for(kind: NodeKind, content: &mut String, lang: Lang) {
     let tpl = match (kind, lang) {
-        (NodeKind::TitlePage | NodeKind::Todo | NodeKind::State, _) => "",
+        (NodeKind::TitlePage | NodeKind::Todo | NodeKind::State | NodeKind::Chapter, _) => "",
         (NodeKind::Scene, Lang::En) => {
             "[LOCATION & MOOD]\nWhere does the scene happen, and what does the player feel?\n\n[EVENT]\nWhat happens here?\n\n[HOOKS]\nWhere does this lead next?\n"
         }

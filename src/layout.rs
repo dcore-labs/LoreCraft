@@ -77,7 +77,7 @@ fn right_extra(project: &LoreCraftProject, id: u64, reading_mode: bool) -> f32 {
 }
 
 fn node_width(project: &LoreCraftProject, id: u64) -> f32 {
-    project.node(id).map(|n| n.width.clamp(160.0, 720.0)).unwrap_or(240.0)
+    project.node(id).map(|n| n.width.clamp(160.0, 720.0).max(if n.kind == crate::graph::NodeKind::Chapter { 320.0 } else { 0.0 })).unwrap_or(240.0)
 }
 
 fn place(
@@ -106,7 +106,10 @@ fn place(
         side_x += width + H_GAP;
     }
     if let Some(child) = spine {
-        max_bottom_y = max_bottom_y.max(place(child, x, max_bottom_y + V_GAP, project, ids, heights, reading_mode, visited, positions));
+        let parent_width = node_width(project, id);
+        let child_width = node_width(project, child);
+        let child_x = x + (parent_width - child_width) * 0.5;
+        max_bottom_y = max_bottom_y.max(place(child, child_x, max_bottom_y + V_GAP, project, ids, heights, reading_mode, visited, positions));
     }
     max_bottom_y
 }
@@ -156,6 +159,25 @@ mod tests {
         assert_eq!(scene_pos[0], state_pos[0]);
         assert_eq!(state_pos[0], end_pos[0]);
         assert!(scene_pos[1] < state_pos[1] && state_pos[1] < end_pos[1]);
+    }
+
+    #[test]
+    fn chapter_and_scene_spine_nodes_share_a_center_line() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let title_page = project.nodes.iter().find(|node| node.kind == NodeKind::TitlePage).unwrap().id;
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let chapter = project.add_node(NodeKind::Chapter, "chapter", [0.0, 0.0]);
+        let state = project.add_node(NodeKind::State, "state", [0.0, 0.0]);
+        project.node_mut(title_page).unwrap().outputs[0].target = Some(chapter);
+        connect(&mut project, chapter, scene);
+        connect(&mut project, scene, state);
+        auto_layout(&mut project, false);
+        let expected_center = project.node(title_page).unwrap().pos[0] + 120.0;
+        for id in [title_page, chapter, scene, state] {
+            let node = project.node(id).unwrap();
+            let width = node.width.clamp(160.0, 720.0).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 });
+            assert_eq!(node.pos[0] + width * 0.5, expected_center);
+        }
     }
 
     #[test]

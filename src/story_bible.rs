@@ -148,11 +148,12 @@ mod tests {
         node.reference_note = Some("Book source".into());
         node.location = "North Keep".into();
         project.nodes[0] = node;
-        if let Some(todo) = project.add_typed_branch(1, NodeKind::Todo, 0.0, "Task", "TODO") {
+        let scene_id = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).map(|node| node.id).unwrap_or(1);
+        if let Some(todo) = project.add_typed_branch(scene_id, NodeKind::Todo, 0.0, "Task", "TODO") {
             if let Some(todo_node) = project.node_mut(todo) { todo_node.content = "Find the key".into(); }
         }
         project.characters.push(character(7));
-        if let Some(state) = project.add_typed_branch(1, NodeKind::State, 0.0, "State", "State") {
+        if let Some(state) = project.add_typed_branch(scene_id, NodeKind::State, 0.0, "State", "State") {
             if let Some(state_node) = project.node_mut(state) { state_node.state_changes.push(StateChange { character_id: 7, key: "mood".into(), op: StateOp::Set, value: "calm".into() }); }
         }
 

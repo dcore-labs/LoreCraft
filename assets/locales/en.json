@@ -173,5 +173,6 @@
   "state.set": "Set",
   "state.add": "Add",
   "state.add_change": "+ Add change",
-  "create.state": "Changes character variables during playtest."
+  "create.state": "Changes character variables during playtest.",
+  "create.chapter": "A major divider in the main story spine."
 }
