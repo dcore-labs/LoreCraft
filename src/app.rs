@@ -70,6 +70,9 @@ pub struct LoreCraftApp {
     pub left_tab: LeftTab,
     pub selected_character: Option<u64>,
     pub icon_tool: IconTool,
+    pub show_story_bible: bool,
+    pub bible_tab: crate::story_bible::BibleTab,
+    pub bible_query: String,
 }
 
 impl Default for LoreCraftApp {
@@ -112,6 +115,9 @@ impl Default for LoreCraftApp {
             left_tab: LeftTab::Tree,
             selected_character: None,
             icon_tool: IconTool::Brush,
+            show_story_bible: false,
+            bible_tab: crate::story_bible::BibleTab::All,
+            bible_query: String::new(),
         }
     }
 }

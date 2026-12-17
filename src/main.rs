@@ -19,6 +19,7 @@ mod node_ui;
 mod playtest;
 mod properties_ui;
 mod storage;
+mod story_bible;
 mod templates;
 mod theme;
 mod timer;

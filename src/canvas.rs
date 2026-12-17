@@ -120,9 +120,9 @@ pub fn show(
         .nodes
         .iter()
         .find(|node| {
-            node.kind == crate::graph::NodeKind::Scene
-                && node.content.trim().chars().count() >= 15
-                && node.content.split_whitespace().count() >= 2
+            matches!(node.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::State)
+                && ((node.content.trim().chars().count() >= 15 && node.content.split_whitespace().count() >= 2)
+                    || (node.kind == crate::graph::NodeKind::State && !node.state_changes.is_empty()))
                 && !node
                     .outputs
                     .iter()
