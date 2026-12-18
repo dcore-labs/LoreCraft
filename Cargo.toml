@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/lorecraft-core", "crates/lorecraft-ui", "crates/lorecraft-cli"]
+members = ["crates/lorecraft-core", "crates/lorecraft-ui", "crates/lorecraft-cli", "crates/lorecraft-mcp"]
 default-members = ["crates/lorecraft-ui"]
 resolver = "2"
 

@@ -1770,6 +1770,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorecraft-mcp"
+version = "0.1.0"
+dependencies = [
+ "lorecraft-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lorecraft-ui"
 version = "0.1.0"
 dependencies = [
