@@ -3,13 +3,15 @@ use std::collections::HashMap;
 
 pub const ICON_SIZE: usize = 16;
 
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+#[serde(default)]
 pub struct StateVar {
     pub key: String,
     pub value: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+#[serde(default)]
 pub struct Character {
     pub id: u64,
     pub name: String,
@@ -55,13 +57,15 @@ pub fn flood_fill_icon(pixels: &mut [u32], x: usize, y: usize, new_color: u32) {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum StateOp {
+    #[default]
     Set,
     Add,
 }
 
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+#[serde(default)]
 pub struct StateChange {
     pub character_id: u64,
     pub key: String,

@@ -51,7 +51,7 @@ pub fn render_preferences(app: &mut LoreCraftApp, ctx: &egui::Context) {
 }
 pub fn render_pending_action(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if let Some(action) = app.pending_action.clone() {
-        egui::Window::new("Unsaved Changes")
+        egui::Window::new(t(app.lang, "modal.unsaved_title"))
             .order(egui::Order::Foreground)
             .collapsible(false)
             .resizable(false)

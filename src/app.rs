@@ -60,8 +60,7 @@ pub struct LoreCraftApp {
     pub lang: Lang,
     pub show_preferences: bool,
     pub mascot_texture: Option<egui::TextureHandle>,
-    pub saved_nodes: Vec<GraphNode>,
-    pub saved_project_name: String,
+    pub saved_project: Option<LoreCraftProject>,
     pub pending_action: Option<PendingAction>,
     pub allow_close: bool,
     pub has_open_project: bool,
@@ -87,7 +86,7 @@ impl Default for LoreCraftApp {
         let lang = prefs.lang;
         let project = LoreCraftProject::new_empty(crate::i18n::t(lang, "node.scene"));
         let active_id = project.nodes.first().map(|n| n.id);
-        let history = HistoryState::new(&project.nodes, active_id, project.next_id);
+        let history = HistoryState::new(&project, active_id);
         Self {
             screen: Screen::Welcome,
             project,
@@ -102,8 +101,7 @@ impl Default for LoreCraftApp {
             lang: prefs.lang,
             show_preferences: false,
             mascot_texture: None,
-            saved_nodes: Vec::new(),
-            saved_project_name: String::new(),
+            saved_project: None,
             pending_action: None,
             allow_close: false,
             has_open_project: false,
@@ -142,13 +140,13 @@ impl LoreCraftApp {
         if !self.project.can_delete_node(id) {
             return;
         }
-        self.history.record(&self.project.nodes, self.active_id, self.project.next_id);
+        self.history.record(&self.project, self.active_id);
         if !self.project.delete_node(id) {
             return;
         }
         crate::layout::auto_layout(&mut self.project, self.reading_mode);
         self.active_id = self.project.nodes.first().map(|n| n.id);
-        self.history.record(&self.project.nodes, self.active_id, self.project.next_id);
+        self.history.record(&self.project, self.active_id);
     }
 
     pub fn active_node(&self) -> Option<&GraphNode> {

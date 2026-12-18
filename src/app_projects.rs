@@ -115,7 +115,8 @@ impl LoreCraftApp {
             },
         };
         if is_new {
-            self.project.project_name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Проект").to_string();
+            self.project.project_name =
+                path.file_stem().and_then(|s| s.to_str()).unwrap_or_else(|| crate::i18n::t(self.lang, "tab.untitled")).to_string();
         }
         match storage::save_project(&path, &self.project) {
             Ok(()) => {
@@ -124,10 +125,12 @@ impl LoreCraftApp {
                     self.recent_files = storage::load_recent();
                     self.project_path = Some(path.clone());
                 }
-                let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("проект.lorecraft");
+                let name = path.file_name().map(|s| s.to_string_lossy()).unwrap_or_else(|| path.to_string_lossy());
                 self.status_msg = format!("{}: {}", crate::i18n::t(self.lang, "status.saved"), name);
                 self.mark_saved_snapshot();
-                storage::remove_autosave();
+                if !self.show_recovery_prompt {
+                    storage::remove_autosave();
+                }
                 true
             }
             Err(err) => {
@@ -138,42 +141,68 @@ impl LoreCraftApp {
     }
 
     pub fn mark_saved_snapshot(&mut self) {
-        self.saved_nodes = self.project.nodes.clone();
-        self.saved_project_name = self.project.project_name.clone();
+        self.saved_project = Some(self.project.clone());
     }
 
     pub fn is_dirty(&self) -> bool {
         self.has_open_project
-            && (!nodes_match_ignoring_position(&self.project.nodes, &self.saved_nodes) || self.project.project_name != self.saved_project_name)
+            && !self
+                .saved_project
+                .as_ref()
+                .is_some_and(|saved| self.project.same_content(saved) && self.project.pan == saved.pan && self.project.zoom == saved.zoom)
     }
-}
-
-fn nodes_match_ignoring_position(a: &[crate::graph::GraphNode], b: &[crate::graph::GraphNode]) -> bool {
-    a.len() == b.len()
-        && a.iter().zip(b).all(|(a, b)| {
-            a.id == b.id
-                && a.kind == b.kind
-                && a.title == b.title
-                && a.content == b.content
-                && a.width == b.width
-                && a.outputs == b.outputs
-                && a.lore_note == b.lore_note
-                && a.gameplay_note == b.gameplay_note
-                && a.reference_note == b.reference_note
-                && a.lore_hidden == b.lore_hidden
-                && a.gameplay_hidden == b.gameplay_hidden
-                && a.reference_hidden == b.reference_hidden
-        })
 }
 
 #[cfg(test)]
 mod dirty_tests {
     use super::*;
+    use crate::characters::{Character, StateChange, StateOp};
+    use crate::graph::OptionMode;
     #[test]
     fn position_change_does_not_make_project_dirty() {
         let mut app = LoreCraftApp { project: LoreCraftProject::new_empty("test"), has_open_project: true, ..Default::default() };
         app.mark_saved_snapshot();
         app.project.nodes[0].pos = [42.0, 84.0];
         assert!(!app.is_dirty());
+    }
+
+    #[test]
+    fn all_project_edits_are_dirty() {
+        let mut app = LoreCraftApp { project: LoreCraftProject::new_empty("test"), has_open_project: true, ..Default::default() };
+        app.project.characters.push(Character {
+            id: 42,
+            name: "Ada".into(),
+            role: "Guide".into(),
+            age: "30".into(),
+            color: [1, 2, 3],
+            vars: Vec::new(),
+            icon: None,
+            icon_hidden: false,
+        });
+        app.mark_saved_snapshot();
+        let original = app.project.clone();
+        let edits: &[fn(&mut LoreCraftProject)] = &[
+            |p| {
+                if let Some(meta) = p.nodes[0].title_page.as_mut() {
+                    meta.author = "Author".into();
+                    meta.draft_date = "Date".into();
+                    meta.contact = "Contact".into();
+                    meta.logline = "Logline".into();
+                }
+            },
+            |p| p.nodes[0].location = "Harbor".into(),
+            |p| p.nodes[0].state_changes.push(StateChange { character_id: 42, key: "mood".into(), op: StateOp::Set, value: "calm".into() }),
+            |p| p.nodes[0].option_mode = OptionMode::Branch,
+            |p| p.nodes[0].redirect_target = Some(2),
+            |p| p.project_name = "Renamed".into(),
+            |p| p.characters[0].name = "Bea".into(),
+            |p| p.characters[0].age = "31".into(),
+            |p| p.characters[0].icon = Some(vec![123]),
+        ];
+        for edit in edits {
+            app.project = original.clone();
+            edit(&mut app.project);
+            assert!(app.is_dirty());
+        }
     }
 }

@@ -5,10 +5,9 @@ use eframe::egui;
 pub fn render_panel(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         if ui.small_button(crate::i18n::t(app.lang, "characters.add")).clicked() {
-            let id = app.project.characters.iter().map(|character| character.id).max().unwrap_or(0) + 1;
-            app.project.add_character(Character {
-                id,
-                name: format!("{} {id}", crate::i18n::t(app.lang, "characters.title")).to_uppercase(),
+            let id = app.project.add_character(Character {
+                id: 0,
+                name: String::new(),
                 role: String::new(),
                 age: String::new(),
                 color: [100, 170, 220],
@@ -16,6 +15,9 @@ pub fn render_panel(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                 icon: Some(vec![0; ICON_SIZE * ICON_SIZE]),
                 icon_hidden: false,
             });
+            if let Some(character) = app.project.character_mut(id) {
+                character.name = format!("{} {id}", crate::i18n::t(app.lang, "characters.title")).to_uppercase();
+            }
             app.selected_character = Some(id);
         }
 

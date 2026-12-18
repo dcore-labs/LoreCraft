@@ -27,16 +27,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             app.reading_mode = !app.reading_mode;
         }
         if f5 {
-            let root = app
-                .project
-                .nodes
-                .iter()
-                .find(|node| {
-                    node.kind != crate::graph::NodeKind::TitlePage
-                        && !app.project.nodes.iter().any(|src| src.outputs.iter().any(|o| o.target == Some(node.id)))
-                })
-                .map(|n| n.id)
-                .or_else(|| app.project.nodes.first().map(|n| n.id));
+            let root = crate::playtest::story_start(&app.project);
             if let Some(id) = root {
                 app.playtest.start(id);
             }
@@ -223,7 +214,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
 
     let pointer_down = ctx.input(|i| i.pointer.any_down());
     let now = Instant::now();
-    app.history.observe(&app.project.nodes, app.active_id, app.project.next_id, pointer_down, now);
+    app.history.observe(&app.project, app.active_id, pointer_down, now);
     app.autosave_if_due(now);
     if app.has_open_project {
         let until_autosave = Duration::from_secs(30).saturating_sub(now.duration_since(app.last_autosave));

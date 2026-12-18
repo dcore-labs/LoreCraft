@@ -72,7 +72,9 @@ impl LoreCraftApp {
         self.pending_action = None;
         self.project_path = None;
         self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "node.scene"));
-        storage::remove_autosave();
+        if !self.show_recovery_prompt {
+            storage::remove_autosave();
+        }
         self.canvas = CanvasState::default();
         self.activate_first_node();
         self.reset_history();
@@ -194,7 +196,7 @@ impl LoreCraftApp {
                 }
             }
             let (mara_icon, thomas_icon) = crate::templates::glass_harbor_icons();
-            project.characters.push(crate::characters::Character {
+            project.add_character(crate::characters::Character {
                 id: 1,
                 name: crate::i18n::t(self.lang, "template.character").to_uppercase(),
                 role: crate::i18n::t(self.lang, "template.role").to_string(),
@@ -207,7 +209,7 @@ impl LoreCraftApp {
                 icon: Some(mara_icon),
                 icon_hidden: false,
             });
-            project.characters.push(crate::characters::Character {
+            project.add_character(crate::characters::Character {
                 id: 2,
                 name: crate::i18n::t(self.lang, "template.character2").to_uppercase(),
                 role: crate::i18n::t(self.lang, "template.role2").to_string(),
@@ -232,6 +234,8 @@ impl LoreCraftApp {
         self.reset_history();
         self.has_open_project = true;
         self.last_autosave = std::time::Instant::now();
-        storage::remove_autosave();
+        if !self.show_recovery_prompt {
+            storage::remove_autosave();
+        }
     }
 }

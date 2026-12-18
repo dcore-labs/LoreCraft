@@ -1,22 +1,9 @@
-use crate::graph::GraphNode;
+use crate::graph::LoreCraftProject;
 use std::time::{Duration, Instant};
 
-type Snapshot = (Vec<GraphNode>, Option<u64>, u64);
+type Snapshot = (LoreCraftProject, Option<u64>);
 const HISTORY_LIMIT: usize = 61;
 const TEXT_DEBOUNCE: Duration = Duration::from_millis(500);
-
-fn same_nodes(left: &[GraphNode], right: &[GraphNode]) -> bool {
-    left.len() == right.len()
-        && left.iter().zip(right).all(|(left, right)| {
-            if left.pos == right.pos {
-                left == right
-            } else {
-                let mut node = right.clone();
-                node.pos = left.pos;
-                left == &node
-            }
-        })
-}
 
 #[derive(Default)]
 pub struct HistoryState {
@@ -28,15 +15,15 @@ pub struct HistoryState {
 }
 
 impl HistoryState {
-    pub fn new(nodes: &[GraphNode], active_id: Option<u64>, next_id: u64) -> Self {
+    pub fn new(project: &LoreCraftProject, active_id: Option<u64>) -> Self {
         let mut history = Self::default();
-        history.reset(nodes, active_id, next_id);
+        history.reset(project, active_id);
         history
     }
 
-    pub fn reset(&mut self, nodes: &[GraphNode], active_id: Option<u64>, next_id: u64) {
+    pub fn reset(&mut self, project: &LoreCraftProject, active_id: Option<u64>) {
         self.snapshots.clear();
-        self.snapshots.push((nodes.to_vec(), active_id, next_id));
+        self.snapshots.push((project.clone(), active_id));
         self.cursor = 0;
         self.pending = None;
         self.pending_since = None;
@@ -55,23 +42,27 @@ impl HistoryState {
         self.pending_since.is_some()
     }
 
-    pub fn record(&mut self, nodes: &[GraphNode], active_id: Option<u64>, next_id: u64) {
+    pub fn record(&mut self, project: &LoreCraftProject, active_id: Option<u64>) {
         let committed = &self.snapshots[self.cursor];
-        if same_nodes(&committed.0, nodes) && committed.2 == next_id {
+        if committed.0.same_edit_content(project) {
             self.snapshots[self.cursor].1 = active_id;
             self.pending = None;
             self.pending_since = None;
             self.pointer_gesture = false;
         } else {
-            self.pending = Some((nodes.to_vec(), active_id, next_id));
+            self.pending = Some((project.clone(), active_id));
             self.commit_pending();
         }
     }
 
-    pub fn observe(&mut self, nodes: &[GraphNode], active_id: Option<u64>, next_id: u64, pointer_down: bool, now: Instant) {
+    pub fn observe(&mut self, project: &LoreCraftProject, active_id: Option<u64>, pointer_down: bool, now: Instant) {
         let committed = &self.snapshots[self.cursor];
-        let unchanged = if pointer_down || self.pointer_gesture { committed.0 == nodes } else { same_nodes(&committed.0, nodes) };
-        if unchanged && committed.2 == next_id {
+        let unchanged = if pointer_down || self.pointer_gesture {
+            committed.0.same_edit_content(project) && committed.0.nodes == project.nodes
+        } else {
+            committed.0.same_edit_content(project)
+        };
+        if unchanged {
             self.snapshots[self.cursor].1 = active_id;
             self.pending = None;
             self.pending_since = None;
@@ -86,11 +77,11 @@ impl HistoryState {
             return;
         }
 
-        let current = (nodes.to_vec(), active_id, next_id);
+        let current = (project.clone(), active_id);
         if self.pointer_gesture {
             self.pending = Some(current);
             self.commit_pending();
-        } else if !self.pending.as_ref().is_some_and(|pending| same_nodes(&pending.0, nodes) && pending.1 == active_id && pending.2 == next_id) {
+        } else if !self.pending.as_ref().is_some_and(|pending| pending.0.same_edit_content(project) && pending.1 == active_id) {
             self.pending = Some(current);
             self.pending_since = Some(now);
         } else if self.pending_since.is_some_and(|since| now.duration_since(since) >= TEXT_DEBOUNCE) {
@@ -140,38 +131,62 @@ mod tests {
     use std::time::{Duration, Instant};
 
     #[test]
+    fn undo_redo_restores_characters_and_project_name() {
+        use crate::characters::{Character, StateChange, StateOp};
+        let mut project = LoreCraftProject::new_empty("Before");
+        let before = project.clone();
+        let mut history = HistoryState::new(&project, Some(1));
+        project.characters.push(Character {
+            id: 42,
+            name: "Ada".into(),
+            role: "Guide".into(),
+            age: "30".into(),
+            color: [1, 2, 3],
+            vars: Vec::new(),
+            icon: Some(vec![1]),
+            icon_hidden: false,
+        });
+        project.nodes[0].state_changes.push(StateChange { character_id: 42, key: "mood".into(), op: StateOp::Set, value: "calm".into() });
+        project.project_name = "After".into();
+        history.record(&project, Some(1));
+        let restored = history.undo().unwrap().0;
+        assert!(restored == before);
+        assert!(history.redo().unwrap().0 == project);
+    }
+
+    #[test]
     fn layout_after_delete_does_not_add_an_undo_step() {
         let mut project = LoreCraftProject::new_empty("test");
         let parent = project.nodes.iter().find(|node| node.kind == crate::graph::NodeKind::Scene).unwrap().id;
         let choice = project.add_typed_branch(parent, crate::graph::NodeKind::Choice, 300.0, "Branch", "Choice").unwrap();
         let before = project.nodes.clone();
-        let mut history = HistoryState::new(&project.nodes, Some(choice), project.next_id);
+        let mut history = HistoryState::new(&project, Some(choice));
         assert!(project.delete_node(choice));
-        history.record(&project.nodes, Some(parent), project.next_id);
+        history.record(&project, Some(parent));
         for node in &mut project.nodes {
             node.pos[1] += 50.0;
         }
         let now = Instant::now();
-        history.observe(&project.nodes, Some(parent), project.next_id, false, now);
-        history.observe(&project.nodes, Some(parent), project.next_id, false, now + Duration::from_secs(1));
-        assert_eq!(history.undo().unwrap().0, before);
+        history.observe(&project, Some(parent), false, now);
+        history.observe(&project, Some(parent), false, now + Duration::from_secs(1));
+        assert_eq!(history.undo().unwrap().0.nodes, before);
         assert!(history.undo().is_none());
     }
 
     #[test]
     fn pointer_drag_is_one_history_step_on_release() {
         let project = LoreCraftProject::new_empty("test");
-        let mut history = HistoryState::new(&project.nodes, Some(1), project.next_id);
+        let mut history = HistoryState::new(&project, Some(1));
         let start = Instant::now();
-        let mut dragged = project.nodes.clone();
-        dragged[0].pos[0] = 25.0;
+        let mut dragged = project.clone();
+        dragged.nodes[0].pos[0] = 25.0;
         for millis in [0, 50, 100, 150] {
-            history.observe(&dragged, Some(1), project.next_id, true, start + Duration::from_millis(millis));
+            history.observe(&dragged, Some(1), true, start + Duration::from_millis(millis));
             assert!(!history.can_undo());
         }
-        history.observe(&dragged, Some(1), project.next_id, false, start + Duration::from_millis(151));
+        history.observe(&dragged, Some(1), false, start + Duration::from_millis(151));
         assert!(history.can_undo());
-        assert_eq!(history.undo().unwrap().0, project.nodes);
+        assert_eq!(history.undo().unwrap().0.nodes, project.nodes);
         assert_eq!(history.cursor, 0);
         assert!(history.can_redo());
     }
@@ -179,16 +194,16 @@ mod tests {
     #[test]
     fn text_edits_commit_after_debounce_and_redo() {
         let project = LoreCraftProject::new_empty("test");
-        let mut history = HistoryState::new(&project.nodes, Some(1), project.next_id);
+        let mut history = HistoryState::new(&project, Some(1));
         let start = Instant::now();
-        let mut edited = project.nodes.clone();
-        edited[0].content = "draft".to_string();
-        history.observe(&edited, Some(1), 2, false, start);
-        history.observe(&edited, Some(1), 2, false, start + Duration::from_millis(499));
+        let mut edited = project.clone();
+        edited.nodes[0].content = "draft".to_string();
+        history.observe(&edited, Some(1), false, start);
+        history.observe(&edited, Some(1), false, start + Duration::from_millis(499));
         assert_eq!(history.cursor, 0);
-        history.observe(&edited, Some(1), 2, false, start + Duration::from_millis(500));
+        history.observe(&edited, Some(1), false, start + Duration::from_millis(500));
         assert_eq!(history.cursor, 1);
-        assert_eq!(history.undo().unwrap().0, project.nodes);
-        assert_eq!(history.redo().unwrap().0, edited);
+        assert_eq!(history.undo().unwrap().0.nodes, project.nodes);
+        assert_eq!(history.redo().unwrap().0.nodes, edited.nodes);
     }
 }

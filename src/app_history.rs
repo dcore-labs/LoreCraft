@@ -5,14 +5,18 @@ use std::time::{Duration, Instant};
 
 impl LoreCraftApp {
     pub fn reset_history(&mut self) {
-        self.history.reset(&self.project.nodes, self.active_id, self.project.next_id);
+        self.history.reset(&self.project, self.active_id);
     }
 
     pub fn undo(&mut self) {
-        if let Some((nodes, active_id, next_id)) = self.history.undo() {
-            self.project.nodes = nodes;
+        if let Some((project, active_id)) = self.history.undo() {
+            let (pan, zoom) = (self.project.pan, self.project.zoom);
+            let next_character_id = self.project.next_character_id.max(project.next_character_id);
+            self.project = project;
+            self.project.next_character_id = next_character_id;
+            self.project.pan = pan;
+            self.project.zoom = zoom;
             self.active_id = active_id;
-            self.project.next_id = next_id;
             crate::layout::auto_layout(&mut self.project, self.reading_mode);
             self.canvas.node_rects.clear();
             self.canvas.pending_center_id = active_id;
@@ -20,10 +24,14 @@ impl LoreCraftApp {
     }
 
     pub fn redo(&mut self) {
-        if let Some((nodes, active_id, next_id)) = self.history.redo() {
-            self.project.nodes = nodes;
+        if let Some((project, active_id)) = self.history.redo() {
+            let (pan, zoom) = (self.project.pan, self.project.zoom);
+            let next_character_id = self.project.next_character_id.max(project.next_character_id);
+            self.project = project;
+            self.project.next_character_id = next_character_id;
+            self.project.pan = pan;
+            self.project.zoom = zoom;
             self.active_id = active_id;
-            self.project.next_id = next_id;
             crate::layout::auto_layout(&mut self.project, self.reading_mode);
             self.canvas.node_rects.clear();
             self.canvas.pending_center_id = active_id;
@@ -31,6 +39,9 @@ impl LoreCraftApp {
     }
 
     pub fn autosave_if_due(&mut self, now: Instant) {
+        if self.show_recovery_prompt {
+            return;
+        }
         if now.duration_since(self.last_autosave) < Duration::from_secs(30) {
             return;
         }
@@ -54,8 +65,7 @@ impl LoreCraftApp {
                 self.has_open_project = true;
                 self.focus_mode = false;
                 self.playtest.open = false;
-                self.saved_nodes.clear();
-                self.saved_project_name.clear();
+                self.saved_project = None;
                 self.reset_history();
                 self.show_recovery_prompt = false;
                 self.recovery_info = None;

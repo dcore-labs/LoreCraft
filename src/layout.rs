@@ -1,4 +1,4 @@
-use crate::graph::LoreCraftProject;
+use crate::graph::{GraphNode, LoreCraftProject, NodeKind, OptionMode};
 use crate::node_ui::{WING_GAP, WING_W};
 use std::collections::{HashMap, HashSet};
 
@@ -14,120 +14,205 @@ pub fn auto_layout_with_heights(project: &mut LoreCraftProject, heights: &HashMa
     auto_layout_filtered(project, heights, &HashSet::new(), reading_mode);
 }
 
-pub fn auto_layout_filtered(project: &mut LoreCraftProject, heights: &HashMap<u64, f32>, hidden: &HashSet<u64>, reading_mode: bool) {
-    let ids: HashSet<u64> = project.nodes.iter().map(|node| node.id).filter(|id| !hidden.contains(id)).collect();
-    let mut incoming = HashSet::new();
-    for node in &project.nodes {
-        for output in &node.outputs {
-            if let Some(target) = output.target.filter(|id| ids.contains(id)) {
-                incoming.insert(target);
+struct LayoutNode {
+    width: f32,
+    left: f32,
+    right: f32,
+    height: f32,
+    spine: Option<usize>,
+    sides: Vec<usize>,
+}
+
+fn card_width(node: &GraphNode) -> f32 {
+    node.width.clamp(160.0, 720.0).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 })
+}
+
+fn layout_nodes(project: &LoreCraftProject, heights: &HashMap<u64, f32>, hidden: &HashSet<u64>, reading: bool) -> Vec<LayoutNode> {
+    let index: HashMap<_, _> = project.nodes.iter().enumerate().map(|(i, node)| (node.id, i)).collect();
+    project
+        .nodes
+        .iter()
+        .map(|node| {
+            let mut seen = HashSet::new();
+            let kids: Vec<_> = node
+                .outputs
+                .iter()
+                .filter_map(|port| port.target)
+                .filter(|id| !hidden.contains(id) && seen.insert(*id))
+                .filter_map(|id| index.get(&id).copied())
+                .collect();
+            let find = |predicate: &dyn Fn(&GraphNode) -> bool| kids.iter().copied().find(|i| predicate(&project.nodes[*i]));
+            let spine = if node.kind == NodeKind::Choice {
+                find(&|n| n.kind == NodeKind::Option && n.option_mode == OptionMode::Merge)
+                    .or_else(|| find(&|n| n.kind == NodeKind::Option))
+                    .or_else(|| find(&|n| n.kind.is_spine()))
+            } else {
+                find(&|n| n.kind.is_spine() && n.kind != NodeKind::Choice).or_else(|| find(&|n| n.kind == NodeKind::Choice))
+            };
+            let sides = kids.into_iter().filter(|i| Some(*i) != spine).collect();
+            LayoutNode {
+                width: card_width(node),
+                left: if node.has_left_wing(reading) { WING_GAP + WING_W } else { 0.0 },
+                right: if node.has_right_wing(reading) { WING_GAP + WING_W } else { 0.0 },
+                height: heights.get(&node.id).copied().unwrap_or(DEFAULT_CARD_H).max(DEFAULT_CARD_H),
+                spine,
+                sides,
+            }
+        })
+        .collect()
+}
+
+fn subtree_widths(nodes: &[LayoutNode], edges: &[LayoutEdges]) -> Vec<f32> {
+    let base: Vec<_> = nodes.iter().map(|n| n.width + n.left + n.right).collect();
+    let mut widths = base.clone();
+    let mut state = vec![0u8; nodes.len()];
+    for root in 0..nodes.len() {
+        let mut stack = vec![(root, false)];
+        while let Some((i, finish)) = stack.pop() {
+            if finish {
+                let sides: f32 = edges[i].sides.iter().map(|&child| (if state[child] == 2 { widths[child] } else { base[child] }) + H_GAP).sum();
+                let spine = edges[i].spine.map(|child| if state[child] == 2 { widths[child] } else { base[child] }).unwrap_or(base[i]);
+                widths[i] = (base[i] + sides).max(spine);
+                state[i] = 2;
+            } else if state[i] == 0 {
+                state[i] = 1;
+                stack.push((i, true));
+                stack.extend(edges[i].sides.iter().rev().map(|&child| (child, false)));
+                if let Some(child) = edges[i].spine {
+                    stack.push((child, false));
+                }
             }
         }
     }
-    let roots: Vec<u64> = project.nodes.iter().map(|n| n.id).filter(|id| ids.contains(id) && !incoming.contains(id)).collect();
-    let mut visited = HashSet::new();
-    let mut positions = HashMap::new();
-    let mut root_x = 0.0;
-    for id in roots.into_iter().chain(project.nodes.iter().map(|n| n.id).filter(|id| ids.contains(id))) {
-        if visited.contains(&id) {
+    widths
+}
+
+#[derive(Default)]
+struct LayoutEdges {
+    spine: Option<usize>,
+    sides: Vec<usize>,
+}
+
+// Claim each spine once before visiting its side branches. Shared merges have one owner.
+fn layout_forest(nodes: &[LayoutNode], visible: &[bool]) -> (Vec<usize>, Vec<LayoutEdges>) {
+    let mut incoming = vec![false; nodes.len()];
+    for (_, node) in nodes.iter().enumerate().filter(|(i, _)| visible[*i]) {
+        for child in node.spine.iter().chain(&node.sides) {
+            incoming[*child] = true;
+        }
+    }
+    let mut claimed = vec![false; nodes.len()];
+    let mut edges: Vec<LayoutEdges> = (0..nodes.len()).map(|_| LayoutEdges::default()).collect();
+    let mut roots = Vec::new();
+    let candidates = (0..nodes.len()).filter(|&i| visible[i] && !incoming[i]).chain(0..nodes.len());
+    for root in candidates {
+        if !visible[root] || claimed[root] {
             continue;
         }
-        let width = subtree_width(id, project, &ids, reading_mode, &mut HashSet::new());
-        let mut context = Placement { project, ids: &ids, heights, reading_mode, visited: &mut visited, positions: &mut positions };
-        place(id, root_x, 0.0, &mut context);
-        root_x += width + H_GAP;
+        roots.push(root);
+        let mut tasks: Vec<(usize, Option<usize>)> = vec![(root, None)];
+        while let Some((start, parent)) = tasks.pop() {
+            if claimed[start] {
+                continue;
+            }
+            if let Some(parent) = parent {
+                edges[parent].sides.push(start);
+            }
+            let mut current = Some(start);
+            let mut sides = Vec::new();
+            while let Some(i) = current {
+                claimed[i] = true;
+                sides.extend(nodes[i].sides.iter().map(|&child| (child, Some(i))));
+                current = nodes[i].spine.filter(|&child| !claimed[child]);
+                edges[i].spine = current;
+            }
+            tasks.extend(sides.into_iter().rev());
+        }
     }
-    for node in &mut project.nodes {
-        if let Some(pos) = positions.get(&node.id) {
-            node.pos = *pos;
+    (roots, edges)
+}
+
+struct PlaceFrame {
+    node: usize,
+    x: f32,
+    side_x: f32,
+    bottom: f32,
+    child_y: f32,
+    next_side: usize,
+}
+
+enum PlaceTask {
+    Enter(usize, f32, f32),
+    Sides(PlaceFrame),
+    AfterSide(PlaceFrame),
+    AfterSpine(f32),
+}
+
+fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], widths: &[f32], positions: &mut [Option<[f32; 2]>]) {
+    let mut tasks = vec![PlaceTask::Enter(root, x, 0.0)];
+    let mut bottom: f32 = 0.0;
+    while let Some(task) = tasks.pop() {
+        match task {
+            PlaceTask::Enter(i, x, y) => {
+                positions[i] = Some([x, y]);
+                tasks.push(PlaceTask::Sides(PlaceFrame {
+                    node: i,
+                    x,
+                    side_x: x + nodes[i].width + nodes[i].right + H_GAP,
+                    bottom: y + nodes[i].height,
+                    child_y: y + nodes[i].height + 40.0,
+                    next_side: 0,
+                }));
+            }
+            PlaceTask::Sides(mut frame) => {
+                let i = frame.node;
+                if let Some(&child) = edges[i].sides.get(frame.next_side) {
+                    let x = frame.side_x + nodes[child].left;
+                    let y = frame.child_y;
+                    frame.side_x += widths[child] + H_GAP;
+                    frame.next_side += 1;
+                    tasks.push(PlaceTask::AfterSide(frame));
+                    tasks.push(PlaceTask::Enter(child, x, y));
+                } else if let Some(child) = edges[i].spine {
+                    let x = frame.x + (nodes[i].width - nodes[child].width) * 0.5;
+                    let y = frame.bottom + V_GAP;
+                    tasks.push(PlaceTask::AfterSpine(frame.bottom));
+                    tasks.push(PlaceTask::Enter(child, x, y));
+                } else {
+                    bottom = frame.bottom;
+                }
+            }
+            PlaceTask::AfterSide(mut frame) => {
+                frame.bottom = frame.bottom.max(bottom);
+                tasks.push(PlaceTask::Sides(frame));
+            }
+            PlaceTask::AfterSpine(previous) => bottom = bottom.max(previous),
         }
     }
 }
 
-fn children(id: u64, project: &LoreCraftProject, ids: &HashSet<u64>) -> Vec<u64> {
-    project.node(id).into_iter().flat_map(|n| n.outputs.iter()).filter_map(|p| p.target.filter(|target| ids.contains(target))).collect()
-}
-
-fn split_children(id: u64, project: &LoreCraftProject, ids: &HashSet<u64>) -> (Option<u64>, Vec<u64>) {
-    let kids = children(id, project, ids);
-    let spine_child = project.node(id).and_then(|node| project.spine_child(node, &kids));
-    let sides = kids.into_iter().filter(|child| Some(*child) != spine_child).collect();
-    (spine_child, sides)
-}
-
-fn subtree_width(id: u64, project: &LoreCraftProject, ids: &HashSet<u64>, reading_mode: bool, path: &mut HashSet<u64>) -> f32 {
-    if !path.insert(id) {
-        return node_width(project, id) + left_extra(project, id, reading_mode) + right_extra(project, id, reading_mode);
+pub fn auto_layout_filtered(project: &mut LoreCraftProject, heights: &HashMap<u64, f32>, hidden: &HashSet<u64>, reading_mode: bool) {
+    let nodes = layout_nodes(project, heights, hidden, reading_mode);
+    let visible: Vec<_> = project.nodes.iter().map(|node| !hidden.contains(&node.id)).collect();
+    let (roots, edges) = layout_forest(&nodes, &visible);
+    // Measure the ownership forest so shared merges contribute only once.
+    let widths = subtree_widths(&nodes, &edges);
+    let mut positions = vec![None; nodes.len()];
+    let mut x = 0.0;
+    for root in roots {
+        place(root, x, &nodes, &edges, &widths, &mut positions);
+        x += widths[root] + H_GAP;
     }
-    let (spine, sides) = split_children(id, project, ids);
-    let side_width: f32 = sides.iter().map(|child| subtree_width(*child, project, ids, reading_mode, path) + H_GAP).sum();
-    let spine_width = spine
-        .map(|child| subtree_width(child, project, ids, reading_mode, path))
-        .unwrap_or(node_width(project, id) + left_extra(project, id, reading_mode) + right_extra(project, id, reading_mode));
-    path.remove(&id);
-    (node_width(project, id) + left_extra(project, id, reading_mode) + right_extra(project, id, reading_mode) + side_width).max(spine_width)
+    for (node, pos) in project.nodes.iter_mut().zip(positions) {
+        if let Some(pos) = pos {
+            node.pos = pos;
+        }
+    }
 }
 
-fn left_extra(project: &LoreCraftProject, id: u64, reading_mode: bool) -> f32 {
-    project.node(id).filter(|node| node.has_left_wing(reading_mode)).map(|_| WING_GAP + WING_W).unwrap_or(0.0)
-}
-
-fn right_extra(project: &LoreCraftProject, id: u64, reading_mode: bool) -> f32 {
-    project.node(id).filter(|node| node.has_right_wing(reading_mode)).map(|_| WING_GAP + WING_W).unwrap_or(0.0)
-}
-
+#[cfg(test)]
 fn node_width(project: &LoreCraftProject, id: u64) -> f32 {
-    project.node(id).map(|n| n.width.clamp(160.0, 720.0).max(if n.kind == crate::graph::NodeKind::Chapter { 320.0 } else { 0.0 })).unwrap_or(240.0)
-}
-
-struct Placement<'a> {
-    project: &'a LoreCraftProject,
-    ids: &'a HashSet<u64>,
-    heights: &'a HashMap<u64, f32>,
-    reading_mode: bool,
-    visited: &'a mut HashSet<u64>,
-    positions: &'a mut HashMap<u64, [f32; 2]>,
-}
-
-fn place(id: u64, x: f32, y: f32, context: &mut Placement<'_>) -> f32 {
-    let project = context.project;
-    let ids = context.ids;
-    let heights = context.heights;
-    let reading_mode = context.reading_mode;
-    if !context.visited.insert(id) {
-        return context.positions.get(&id).map(|pos| pos[1] + heights.get(&id).copied().unwrap_or(DEFAULT_CARD_H).max(DEFAULT_CARD_H)).unwrap_or(y);
-    }
-    context.positions.insert(id, [x, y]);
-    let (spine, sides) = split_children(id, project, ids);
-    let bottom = y + heights.get(&id).copied().unwrap_or(DEFAULT_CARD_H).max(DEFAULT_CARD_H);
-    // Keep side branches from placing shared spine descendants first.
-    let mut reserved = Vec::new();
-    let mut next = spine;
-    while let Some(child) = next {
-        if !context.visited.insert(child) {
-            break;
-        }
-        reserved.push(child);
-        next = split_children(child, project, ids).0;
-    }
-    let mut side_x = x + node_width(project, id) + right_extra(project, id, reading_mode) + H_GAP;
-    let mut max_bottom_y = bottom;
-    for child in sides {
-        let child_left = left_extra(project, child, reading_mode);
-        let width = subtree_width(child, project, ids, reading_mode, &mut HashSet::new());
-        max_bottom_y = max_bottom_y.max(place(child, side_x + child_left, bottom + 40.0, context));
-        side_x += width + H_GAP;
-    }
-    for child in reserved {
-        context.visited.remove(&child);
-    }
-    if let Some(child) = spine {
-        let parent_width = node_width(project, id);
-        let child_width = node_width(project, child);
-        let child_x = x + (parent_width - child_width) * 0.5;
-        max_bottom_y = max_bottom_y.max(place(child, child_x, max_bottom_y + V_GAP, context));
-    }
-    max_bottom_y
+    project.node(id).map(card_width).unwrap_or(240.0)
 }
 
 #[cfg(test)]
@@ -138,6 +223,60 @@ mod tests {
     fn connect(project: &mut LoreCraftProject, from: u64, to: u64) {
         let id = project.alloc_id();
         project.node_mut(from).unwrap().outputs.push(OutputPort { id, label: String::new(), target: Some(to) });
+    }
+
+    #[test]
+    fn chained_merge_diamonds_layout() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let mut current = project.nodes[1].id;
+        let mut diamonds = Vec::new();
+        for _ in 0..25 {
+            let choice = project.add_node(NodeKind::Choice, "Choice", [0.0, 0.0]);
+            let left = project.add_node(NodeKind::Option, "Left", [0.0, 0.0]);
+            let right = project.add_node(NodeKind::Option, "Right", [0.0, 0.0]);
+            let merge = project.add_node(NodeKind::Scene, "Merge", [0.0, 0.0]);
+            for (from, to) in [(current, choice), (choice, left), (choice, right), (left, merge), (right, merge)] {
+                connect(&mut project, from, to);
+            }
+            diamonds.push((choice, left, right, merge));
+            current = merge;
+        }
+        auto_layout(&mut project, false);
+        for (choice, left, right, merge) in diamonds {
+            let choice = project.node(choice).unwrap().pos;
+            let left = project.node(left).unwrap().pos;
+            let right = project.node(right).unwrap().pos;
+            let merge = project.node(merge).unwrap().pos;
+            assert!(left[1] > choice[1] && right[1] > choice[1]);
+            assert!(merge[1] >= left[1].max(right[1]) + DEFAULT_CARD_H);
+            assert!(merge[0] > left[0].min(right[0]) - 1.0 && merge[0].abs() < 1_000_000.0);
+        }
+        for (i, node) in project.nodes.iter().enumerate() {
+            for other in &project.nodes[i + 1..] {
+                assert!(
+                    node.pos[0] + card_width(node) <= other.pos[0]
+                        || other.pos[0] + card_width(other) <= node.pos[0]
+                        || (node.pos[1] - other.pos[1]).abs() >= DEFAULT_CARD_H
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn long_linear_chain_layout() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let mut previous = project.nodes[1].id;
+        for _ in 2..500 {
+            let next = project.add_node(NodeKind::Scene, "Scene", [0.0, 0.0]);
+            connect(&mut project, previous, next);
+            previous = next;
+        }
+        auto_layout(&mut project, false);
+        assert_eq!(project.nodes.len(), 500);
+        for pair in project.nodes.windows(2) {
+            assert_eq!(pair[0].pos[0], pair[1].pos[0]);
+            assert!(pair[1].pos[1] >= pair[0].pos[1] + DEFAULT_CARD_H + V_GAP);
+        }
     }
 
     #[test]

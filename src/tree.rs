@@ -78,7 +78,7 @@ pub fn show(
             .map(|node| node.id)
             .collect();
         let mut visited = HashSet::new();
-        let context = TreeContext { project, active_id, lang, reading_mode, matched: &visible_in_filter, show_all: !filter_active };
+        let context = TreeContext { project, active_id, lang, hidden: &hidden, matched: &visible_in_filter, show_all: !filter_active };
         for id in roots {
             visit(ui, &context, id, &mut visited, 0, &mut action, collapsed_nodes);
         }
@@ -96,7 +96,7 @@ struct TreeContext<'a> {
     project: &'a LoreCraftProject,
     active_id: Option<u64>,
     lang: crate::i18n::Lang,
-    reading_mode: bool,
+    hidden: &'a HashSet<u64>,
     matched: &'a HashSet<u64>,
     show_all: bool,
 }
@@ -110,14 +110,14 @@ fn visit(
     action: &mut Option<TreeAction>,
     collapsed_nodes: &mut HashSet<u64>,
 ) {
-    let TreeContext { project, active_id, lang, reading_mode, matched, show_all } = *context;
+    let TreeContext { project, active_id, lang, hidden, matched, show_all } = *context;
     if !visited.insert(id) {
         return;
     }
     let Some(node) = project.node(id) else {
         return;
     };
-    if reading_mode && project.hidden_in_reading_mode().contains(&id) {
+    if hidden.contains(&id) {
         return;
     }
     if !show_all && !matched.contains(&id) {
@@ -127,7 +127,7 @@ fn visit(
         .outputs
         .iter()
         .filter_map(|port| port.target)
-        .filter(|target| (!reading_mode || !project.hidden_in_reading_mode().contains(target)) && (show_all || matched.contains(target)))
+        .filter(|target| !hidden.contains(target) && (show_all || matched.contains(target)))
         .collect();
     let spine = project.spine_child(node, &children);
     let is_collapsed = show_all && collapsed_nodes.contains(&id);
@@ -236,12 +236,8 @@ fn visit(
         }
         reserved.push(target);
         next = project.node(target).and_then(|child| {
-            let kids: Vec<_> = child
-                .outputs
-                .iter()
-                .filter_map(|port| port.target)
-                .filter(|id| (!reading_mode || !project.hidden_in_reading_mode().contains(id)) && (show_all || matched.contains(id)))
-                .collect();
+            let kids: Vec<_> =
+                child.outputs.iter().filter_map(|port| port.target).filter(|id| !hidden.contains(id) && (show_all || matched.contains(id))).collect();
             project.spine_child(child, &kids)
         });
     }

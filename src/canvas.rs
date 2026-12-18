@@ -100,20 +100,10 @@ pub fn show(
         node.id.hash(&mut signature);
         std::mem::discriminant(&node.kind).hash(&mut signature);
         std::mem::discriminant(&node.option_mode).hash(&mut signature);
-        node.title.hash(&mut signature);
-        node.content.hash(&mut signature);
-        node.location.hash(&mut signature);
-        node.title_page.hash(&mut signature);
-        node.lore_note.hash(&mut signature);
-        node.gameplay_note.hash(&mut signature);
-        node.reference_note.hash(&mut signature);
-        node.lore_hidden.hash(&mut signature);
-        node.gameplay_hidden.hash(&mut signature);
-        node.reference_hidden.hash(&mut signature);
+        node.has_left_wing(reading_mode).hash(&mut signature);
+        node.has_right_wing(reading_mode).hash(&mut signature);
         node.width.to_bits().hash(&mut signature);
         for output in &node.outputs {
-            output.id.hash(&mut signature);
-            output.label.hash(&mut signature);
             output.target.hash(&mut signature);
         }
     }
@@ -151,7 +141,8 @@ pub fn show(
         crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode);
         state.layout_signature = Some(signature);
     }
-    state.node_heights.retain(|id, _| project.nodes.iter().any(|node| node.id == *id));
+    let node_ids: std::collections::HashSet<_> = project.nodes.iter().map(|node| node.id).collect();
+    state.node_heights.retain(|id, _| node_ids.contains(id));
 
     ui.painter().rect_filled(rect, 0.0, theme::CANVAS_BG);
     project.zoom = (rect.width() / state.scene_rect.width().max(1.0) * RENDER_SCALE).clamp(0.25, 2.0);

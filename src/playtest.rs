@@ -21,6 +21,19 @@ fn navigation_targets<'a>(project: &'a LoreCraftProject, node: &GraphNode) -> Ve
     targets
 }
 
+pub fn story_start(project: &LoreCraftProject) -> Option<u64> {
+    project
+        .nodes
+        .iter()
+        .find(|node| node.kind == NodeKind::TitlePage)
+        .or_else(|| {
+            let incoming: HashSet<_> =
+                project.nodes.iter().flat_map(|node| node.outputs.iter().filter_map(|port| port.target).chain(node.redirect_target)).collect();
+            project.nodes.iter().find(|node| matches!(node.kind, NodeKind::Chapter | NodeKind::Scene) && !incoming.contains(&node.id))
+        })
+        .map(|node| node.id)
+}
+
 #[derive(Default)]
 pub struct PlaytestState {
     pub open: bool,
@@ -244,6 +257,17 @@ fn draw_character_icon(ui: &mut egui::Ui, icon: &[u32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn story_start_ignores_dangling_todo() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let title = project.nodes[0].id;
+        project.add_node(NodeKind::Todo, "Todo", [0.0, 0.0]);
+        project.nodes.rotate_right(1);
+        assert_eq!(story_start(&project), Some(title));
+        project.nodes.retain(|node| node.kind != NodeKind::TitlePage);
+        assert_eq!(story_start(&project), project.nodes.iter().find(|node| node.kind == NodeKind::Scene).map(|node| node.id));
+    }
 
     #[test]
     fn option_redirect_takes_precedence_over_outputs() {

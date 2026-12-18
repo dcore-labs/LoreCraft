@@ -49,58 +49,61 @@ impl LoreCraftProject {
         if kind == NodeKind::Choice {
             for child in node.outputs.iter().filter_map(|port| port.target).filter_map(|target| self.node(target)) {
                 if child.kind == NodeKind::Option {
-                    removed.insert(child.id);
+                    let shared = self.nodes.iter().any(|other| {
+                        other.id != id && (other.redirect_target == Some(child.id) || other.outputs.iter().any(|port| port.target == Some(child.id)))
+                    });
+                    if !shared {
+                        removed.insert(child.id);
+                    }
                     continuations.extend(
                         child
                             .outputs
                             .iter()
                             .filter_map(|port| port.target)
+                            .chain(child.redirect_target)
                             .filter(|target| self.node(*target).is_some_and(|next| next.kind != NodeKind::Option)),
                     );
                 } else {
                     continuations.push(child.id);
                 }
             }
-        } else if kind.is_spine() {
-            continuations.extend(
-                node.outputs
-                    .iter()
-                    .filter_map(|port| port.target)
-                    .filter(|target| self.node(*target).is_some_and(|next| next.kind.is_spine()))
-                    .take(1),
-            );
+        } else {
+            continuations.extend(node.outputs.iter().filter_map(|port| port.target).chain(node.redirect_target));
         }
-        continuations.retain(|target| !removed.contains(target));
+        continuations.retain(|target| !removed.contains(target) && self.node(*target).is_some());
         let mut seen = std::collections::HashSet::new();
         continuations.retain(|target| seen.insert(*target));
         continuations.sort_by_key(|target| !self.node(*target).is_some_and(|node| node.kind.is_spine()));
         self.nodes.retain(|node| !removed.contains(&node.id));
-        let mut extra_ports = Vec::new();
+        let mut next_id = self.next_id;
         for parent in &mut self.nodes {
             if parent.redirect_target.is_some_and(|target| removed.contains(&target)) {
-                parent.redirect_target = None;
+                parent.redirect_target = continuations.iter().copied().find(|target| *target != parent.id);
             }
-            let mut reconnected = false;
-            for port in &mut parent.outputs {
-                if port.target == Some(id) && !reconnected && !continuations.is_empty() {
-                    port.target = continuations.first().copied();
-                    reconnected = true;
-                } else if port.target.is_some_and(|target| removed.contains(&target)) {
-                    port.target = None;
+            let mut outputs = Vec::new();
+            for port in parent.outputs.drain(..) {
+                if !port.target.is_some_and(|target| removed.contains(&target)) {
+                    outputs.push(port);
+                    continue;
+                }
+                // A Choice must retain only its remaining options when an Option is deleted.
+                if kind == NodeKind::Option && parent.kind == NodeKind::Choice {
+                    continue;
+                }
+                for (index, target) in continuations.iter().copied().filter(|target| *target != parent.id).enumerate() {
+                    let mut replacement = port.clone();
+                    if index > 0 {
+                        replacement.id = next_id;
+                        next_id += 1;
+                        replacement.label.clear();
+                    }
+                    replacement.target = Some(target);
+                    outputs.push(replacement);
                 }
             }
-            if reconnected {
-                extra_ports.push((parent.id, continuations.iter().skip(1).copied().collect::<Vec<_>>()));
-            }
+            parent.outputs = outputs;
         }
-        for (parent, targets) in extra_ports {
-            for target in targets {
-                let port_id = self.alloc_id();
-                if let Some(node) = self.node_mut(parent) {
-                    node.outputs.push(OutputPort { id: port_id, label: String::new(), target: Some(target) });
-                }
-            }
-        }
+        self.next_id = next_id;
         true
     }
 
@@ -117,26 +120,9 @@ impl LoreCraftProject {
             let num = source.outputs.len() + 1;
             source.outputs.push(OutputPort { id: port_id, label: format!("{} {}", branch_word, num), target: Some(new_id) });
         }
-        self.nodes.push(GraphNode {
-            id: new_id,
-            kind,
-            title,
-            content: String::new(),
-            location: String::new(),
-            title_page: None,
-            pos: [pos[0] + offset_x, pos[1] + below],
-            width: crate::graph::default_node_width(),
-            outputs: Vec::new(),
-            lore_note: None,
-            gameplay_note: None,
-            reference_note: None,
-            lore_hidden: false,
-            gameplay_hidden: false,
-            reference_hidden: false,
-            state_changes: Vec::new(),
-            option_mode: Default::default(),
-            redirect_target: None,
-        });
+        let mut node = GraphNode::new(new_id, kind, title);
+        node.pos = [pos[0] + offset_x, pos[1] + below];
+        self.nodes.push(node);
         if kind == NodeKind::Choice {
             for index in 1..=2 {
                 let option_id = self.add_typed_branch(new_id, NodeKind::Option, 180.0, branch_word, "Option")?;
@@ -169,26 +155,10 @@ impl LoreCraftProject {
                 port.target = Some(id);
             }
         }
-        self.nodes.push(GraphNode {
-            id,
-            kind: NodeKind::Scene,
-            title: self.next_node_title(scene_word),
-            content: String::new(),
-            location: String::new(),
-            title_page: None,
-            pos: [pos[0], pos[1] + below],
-            width: crate::graph::default_node_width(),
-            outputs: vec![OutputPort { id: next_port, label: format!("{} 1", branch_word), target: Some(end_id) }],
-            lore_note: None,
-            gameplay_note: None,
-            reference_note: None,
-            lore_hidden: false,
-            gameplay_hidden: false,
-            reference_hidden: false,
-            state_changes: Vec::new(),
-            option_mode: Default::default(),
-            redirect_target: None,
-        });
+        let mut node = GraphNode::new(id, NodeKind::Scene, self.next_node_title(scene_word));
+        node.pos = [pos[0], pos[1] + below];
+        node.outputs.push(OutputPort { id: next_port, label: format!("{} 1", branch_word), target: Some(end_id) });
+        self.nodes.push(node);
         Some(id)
     }
 
@@ -211,26 +181,10 @@ impl LoreCraftProject {
         let id = self.alloc_id();
         let port = self.alloc_id();
         self.node_mut(src)?.outputs.iter_mut().find(|p| p.id == port_id)?.target = Some(id);
-        self.nodes.push(GraphNode {
-            id,
-            kind,
-            title,
-            content: String::new(),
-            location: String::new(),
-            title_page: None,
-            pos: [pos[0], pos[1] + below],
-            width: crate::graph::default_node_width(),
-            outputs: vec![OutputPort { id: port, label: format!("{} 1", branch_word), target: Some(next_id) }],
-            lore_note: None,
-            gameplay_note: None,
-            reference_note: None,
-            lore_hidden: false,
-            gameplay_hidden: false,
-            reference_hidden: false,
-            state_changes: Vec::new(),
-            option_mode: Default::default(),
-            redirect_target: None,
-        });
+        let mut node = GraphNode::new(id, kind, title);
+        node.pos = [pos[0], pos[1] + below];
+        node.outputs.push(OutputPort { id: port, label: format!("{} 1", branch_word), target: Some(next_id) });
+        self.nodes.push(node);
         Some(id)
     }
 }
@@ -245,6 +199,46 @@ mod tests {
         let choice = project.add_typed_branch(parent, NodeKind::Choice, 300.0, "Branch", "Choice").unwrap();
         let options = project.node(choice).unwrap().outputs.iter().filter_map(|port| port.target).collect();
         (project, parent, choice, options)
+    }
+
+    fn connect(project: &mut LoreCraftProject, from: u64, to: u64) {
+        let id = project.alloc_id();
+        project.node_mut(from).unwrap().outputs.push(OutputPort { id, label: String::new(), target: Some(to) });
+    }
+
+    #[test]
+    fn deleting_cycle_node_does_not_create_self_link() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let a = project.nodes[1].id;
+        let b = project.add_node(NodeKind::Scene, "B", [0.0, 0.0]);
+        connect(&mut project, a, b);
+        connect(&mut project, b, a);
+        assert!(project.delete_node(b));
+        assert!(project.node(a).unwrap().outputs.iter().all(|port| port.target != Some(a) && port.target.is_some()));
+    }
+
+    #[test]
+    fn deleting_choice_keeps_shared_option() {
+        let (mut project, parent, choice, options) = choice_project();
+        let other = project.add_typed_branch(parent, NodeKind::Choice, 300.0, "Branch", "Choice").unwrap();
+        connect(&mut project, other, options[0]);
+        assert!(project.delete_node(choice));
+        assert!(project.node(options[0]).is_some());
+        assert!(project.node(options[1]).is_none());
+        assert!(project.node(other).unwrap().outputs.iter().any(|port| port.target == Some(options[0])));
+    }
+
+    #[test]
+    fn deleting_spine_preserves_side_children() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let title = project.nodes[0].id;
+        let scene = project.nodes[1].id;
+        let next = project.add_typed_branch(scene, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+        let quest = project.add_typed_branch(scene, NodeKind::Quest, 300.0, "Branch", "Quest").unwrap();
+        assert!(project.delete_node(scene));
+        let outputs = &project.node(title).unwrap().outputs;
+        assert!(outputs.iter().any(|port| port.target == Some(next)));
+        assert!(outputs.iter().any(|port| port.target == Some(quest)));
     }
 
     #[test]
@@ -262,7 +256,7 @@ mod tests {
         let downstream: Vec<_> =
             options.iter().map(|option| project.add_typed_branch(*option, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap()).collect();
         let before = project.nodes.clone();
-        let mut history = crate::history::HistoryState::new(&project.nodes, Some(choice), project.next_id);
+        let mut history = crate::history::HistoryState::new(&project, Some(choice));
         assert!(project.delete_node(choice));
         assert!(project.node(choice).is_none());
         assert!(options.iter().all(|id| project.node(*id).is_none()));
@@ -271,10 +265,10 @@ mod tests {
             assert!(project.node(parent).unwrap().outputs.iter().any(|port| port.target == Some(*id)));
         }
         let after = project.nodes.clone();
-        history.record(&project.nodes, Some(parent), project.next_id);
-        assert_eq!(history.undo().unwrap().0, before);
+        history.record(&project, Some(parent));
+        assert_eq!(history.undo().unwrap().0.nodes, before);
         assert!(history.undo().is_none());
-        assert_eq!(history.redo().unwrap().0, after);
+        assert_eq!(history.redo().unwrap().0.nodes, after);
     }
 
     #[test]
