@@ -276,7 +276,7 @@ fn visit(
         if !visited.contains(&target) {
             let target_depth = match project.node(target).map(|n| n.kind) {
                 Some(NodeKind::Chapter) => chapter_depth.unwrap_or(depth + usize::from(node.kind == NodeKind::TitlePage)),
-                _ if matches!(node.kind, NodeKind::Chapter | NodeKind::TitlePage) => depth + 1,
+                _ if node.kind == NodeKind::TitlePage => depth + 1,
                 _ => depth,
             };
             visit(ui, context, target, visited, (target_depth, chapter_depth), action, collapsed_nodes);

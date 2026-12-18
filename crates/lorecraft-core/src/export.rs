@@ -1,197 +1,353 @@
+use crate::characters::{StateChange, StateOp, StateVar};
+use crate::graph::{GraphNode, LoreCraftProject, NodeKind, OptionMode};
+use serde::Serialize;
 use std::collections::HashSet;
 
-pub fn generate_export_text(project: &crate::graph::LoreCraftProject, extension: &str) -> Option<String> {
-    if extension == "json" {
-        return serde_json::to_string_pretty(project).ok();
-    }
+const ENGINE_SCHEMA_VERSION: u32 = 1;
+
+/// Visit structural links in story order. Redirects remain references and do not
+/// change the order of parallel acts or options.
+fn ordered_nodes(project: &LoreCraftProject) -> Vec<&GraphNode> {
     let mut visited = HashSet::new();
-    let mut order = Vec::new();
-
-    // Найти корневые узлы (без входящих связей)
-    let roots: Vec<u64> = project
-        .nodes
-        .iter()
-        .filter(|node| {
-            !project.nodes.iter().any(|other| {
-                if other.id == node.id {
-                    return false;
+    let mut ordered = Vec::new();
+    let title = project.nodes.iter().find(|node| node.kind == NodeKind::TitlePage).map(|node| node.id);
+    let roots = title.into_iter().chain(project.nodes.iter().map(|node| node.id));
+    for root in roots {
+        let mut pending = vec![root];
+        while let Some(id) = pending.pop() {
+            if !visited.insert(id) {
+                continue;
+            }
+            let Some(node) = project.node(id) else { continue };
+            ordered.push(node);
+            let children: Vec<_> = node.outputs.iter().filter_map(|port| port.target).collect();
+            let mut priority = Vec::new();
+            match node.kind {
+                NodeKind::TitlePage => {
+                    priority.extend(children.iter().copied().filter(|id| project.node(*id).is_some_and(|n| n.kind == NodeKind::Chapter)))
                 }
-                other.outputs.iter().any(|port| port.target == Some(node.id))
-            })
-        })
-        .map(|n| n.id)
+                NodeKind::Choice => {
+                    priority.extend(children.iter().copied().filter(|id| project.node(*id).is_some_and(|n| n.kind == NodeKind::Option)))
+                }
+                _ => priority.extend(project.spine_child(node, &children)),
+            }
+            let mut added = HashSet::new();
+            priority.extend(children);
+            let next: Vec<_> = priority.into_iter().filter(|id| added.insert(*id)).collect();
+            pending.extend(next.into_iter().rev());
+        }
+    }
+    ordered
+}
+
+fn components(node: &GraphNode) -> Vec<(&'static str, &str)> {
+    let mut result = Vec::new();
+    if node.is_lore_active() {
+        result.push(("Lore", node.lore_note.as_deref().unwrap_or_default()));
+    }
+    if node.is_gameplay_active() {
+        result.push(("Gameplay", node.gameplay_note.as_deref().unwrap_or_default()));
+    }
+    if node.is_reference_active() {
+        result.push(("Reference", node.reference_note.as_deref().unwrap_or_default()));
+    }
+    result
+}
+
+fn single_line(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn slugline(location: &str) -> String {
+    let location = single_line(location).to_uppercase();
+    if ["INT.", "EXT.", "EST.", "INT/EXT.", "INT./EXT.", "I/E."].iter().any(|prefix| location.starts_with(prefix)) {
+        location
+    } else {
+        format!(".{location}")
+    }
+}
+
+fn fountain(project: &LoreCraftProject, nodes: &[&GraphNode]) -> String {
+    let mut blocks = Vec::new();
+    if let Some(title) = nodes.iter().find(|node| node.kind == NodeKind::TitlePage) {
+        let meta = title.title_page.clone().unwrap_or_default();
+        let name = if meta.title.trim().is_empty() { &project.project_name } else { &meta.title };
+        let metadata: Vec<_> = [
+            ("Title", name.as_str()),
+            ("Author", meta.author.as_str()),
+            ("Draft date", meta.draft_date.as_str()),
+            ("Contact", meta.contact.as_str()),
+            ("Logline", meta.logline.as_str()),
+        ]
+        .into_iter()
+        .filter(|(_, value)| !value.trim().is_empty())
+        .map(|(key, value)| format!("{key}: {}", single_line(value)))
         .collect();
-
-    // DFS для обхода связных компонентов
-    for &root_id in &roots {
-        if !visited.contains(&root_id) {
-            let mut stack = vec![root_id];
-            while let Some(current_id) = stack.pop() {
-                if visited.contains(&current_id) {
-                    continue;
-                }
-                visited.insert(current_id);
-                order.push(current_id);
-
-                if let Some(node) = project.node(current_id) {
-                    for port in &node.outputs {
-                        if let Some(target) = port.target {
-                            if !visited.contains(&target) {
-                                stack.push(target);
-                            }
+        if !metadata.is_empty() {
+            blocks.push(metadata.join("\n"));
+        }
+    }
+    for node in nodes {
+        if matches!(node.kind, NodeKind::TitlePage | NodeKind::Todo | NodeKind::Lore | NodeKind::State) {
+            continue;
+        }
+        if !node.location.trim().is_empty() {
+            blocks.push(slugline(&node.location));
+        }
+        match node.kind {
+            NodeKind::Chapter => blocks.push(format!("# {}", single_line(&node.title).to_uppercase())),
+            NodeKind::Dialogue => {
+                for index in 0..node.dialogue_line_count() {
+                    if let Some(line) = node.dialogue_line(index) {
+                        let speaker = line
+                            .speaker_id
+                            .and_then(|id| project.characters.iter().find(|c| c.id == id))
+                            .map(|c| single_line(&c.name))
+                            .filter(|name| !name.is_empty())
+                            .unwrap_or_else(|| "NARRATOR".into())
+                            .to_uppercase();
+                        for paragraph in line.text.trim().split("\n\n").filter(|text| !text.trim().is_empty()) {
+                            blocks.push(format!("{speaker}\n{}", paragraph.trim()));
                         }
                     }
                 }
             }
+            NodeKind::Jump => {
+                let target = node.redirect_target.and_then(|id| project.node(id)).map(|n| single_line(&n.title)).unwrap_or_else(|| "Unknown".into());
+                blocks.push(format!("[[Jump -> {target}]]"));
+            }
+            _ => {
+                let text = node.story_text();
+                if !text.trim().is_empty() {
+                    blocks.push(text.trim().to_owned());
+                }
+            }
         }
     }
+    blocks.join("\n\n")
+}
 
-    // Добавить несвязанные узлы в конце
-    for node in &project.nodes {
-        if !visited.contains(&node.id) {
-            visited.insert(node.id);
-            order.push(node.id);
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum EngineKind {
+    TitlePage,
+    Scene,
+    Quest,
+    Choice,
+    Option,
+    Todo,
+    Lore,
+    End,
+    State,
+    Chapter,
+    Dialogue,
+    Jump,
+}
+
+impl From<NodeKind> for EngineKind {
+    fn from(kind: NodeKind) -> Self {
+        match kind {
+            NodeKind::TitlePage => Self::TitlePage,
+            NodeKind::Scene => Self::Scene,
+            NodeKind::Quest => Self::Quest,
+            NodeKind::Choice => Self::Choice,
+            NodeKind::Option => Self::Option,
+            NodeKind::Todo => Self::Todo,
+            NodeKind::Lore => Self::Lore,
+            NodeKind::End => Self::End,
+            NodeKind::State => Self::State,
+            NodeKind::Chapter => Self::Chapter,
+            NodeKind::Dialogue => Self::Dialogue,
+            NodeKind::Jump => Self::Jump,
         }
     }
+}
 
-    let mut lines = Vec::new();
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum EngineOptionMode {
+    Merge,
+    Branch,
+}
 
-    fn components(node: &crate::graph::GraphNode) -> Vec<(&'static str, &str)> {
-        let mut result = Vec::new();
-        if node.is_lore_active() {
-            result.push(("Lore", node.lore_note.as_deref().unwrap_or_default()));
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum EngineStateOp {
+    Set,
+    Add,
+}
+
+#[derive(Serialize)]
+struct EngineChange<'a> {
+    character_id: u64,
+    key: &'a str,
+    op: EngineStateOp,
+    value: &'a str,
+}
+
+impl<'a> From<&'a StateChange> for EngineChange<'a> {
+    fn from(change: &'a StateChange) -> Self {
+        Self {
+            character_id: change.character_id,
+            key: &change.key,
+            value: &change.value,
+            op: match change.op {
+                StateOp::Set => EngineStateOp::Set,
+                StateOp::Add => EngineStateOp::Add,
+            },
         }
-        if node.is_gameplay_active() {
-            result.push(("Gameplay", node.gameplay_note.as_deref().unwrap_or_default()));
-        }
-        if node.is_reference_active() {
-            result.push(("Reference", node.reference_note.as_deref().unwrap_or_default()));
-        }
-        result
     }
+}
 
+#[derive(Serialize)]
+struct EngineCharacter<'a> {
+    id: u64,
+    name: &'a str,
+    age: &'a str,
+    role: &'a str,
+    color: [u8; 3],
+    vars: &'a [StateVar],
+}
+
+#[derive(Serialize)]
+struct EngineOutput<'a> {
+    label: &'a str,
+    target_id: Option<u64>,
+}
+
+#[derive(Serialize)]
+struct EngineNode<'a> {
+    id: u64,
+    kind: EngineKind,
+    title: &'a str,
+    location: &'a str,
+    text: &'a str,
+    dialogue_lines: Vec<crate::graph::DialogueLine>,
+    outputs: Vec<EngineOutput<'a>>,
+    option_mode: EngineOptionMode,
+    redirect_target: Option<u64>,
+    state_changes: Vec<EngineChange<'a>>,
+    jump_target: Option<u64>,
+}
+
+#[derive(Serialize)]
+struct EngineProject<'a> {
+    schema_version: u32,
+    title: &'a str,
+    start_node_id: Option<u64>,
+    characters: Vec<EngineCharacter<'a>>,
+    nodes: Vec<EngineNode<'a>>,
+}
+
+fn engine_json(project: &LoreCraftProject, ordered: &[&GraphNode]) -> Option<String> {
+    let title_page = ordered.iter().find(|node| node.kind == NodeKind::TitlePage);
+    let title = title_page
+        .and_then(|node| node.title_page.as_ref())
+        .map(|meta| meta.title.as_str())
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or(&project.project_name);
+    let report = EngineProject {
+        schema_version: ENGINE_SCHEMA_VERSION,
+        title,
+        start_node_id: ordered.first().map(|node| node.id),
+        characters: project
+            .characters
+            .iter()
+            .map(|c| EngineCharacter { id: c.id, name: &c.name, age: &c.age, role: &c.role, color: c.color, vars: &c.vars })
+            .collect(),
+        nodes: ordered
+            .iter()
+            .map(|node| EngineNode {
+                id: node.id,
+                kind: node.kind.into(),
+                title: &node.title,
+                location: &node.location,
+                text: if node.kind == NodeKind::Dialogue { "" } else { &node.content },
+                dialogue_lines: (0..node.dialogue_line_count()).filter_map(|i| node.dialogue_line(i).map(|line| line.into_owned())).collect(),
+                outputs: node.outputs.iter().map(|port| EngineOutput { label: &port.label, target_id: port.target }).collect(),
+                option_mode: match node.option_mode {
+                    OptionMode::Merge => EngineOptionMode::Merge,
+                    OptionMode::Branch => EngineOptionMode::Branch,
+                },
+                redirect_target: if node.kind == NodeKind::Jump { None } else { node.redirect_target },
+                state_changes: node.state_changes.iter().map(EngineChange::from).collect(),
+                jump_target: if node.kind == NodeKind::Jump { node.redirect_target } else { None },
+            })
+            .collect(),
+    };
+    serde_json::to_string_pretty(&report).ok()
+}
+
+pub fn generate_export_text(project: &LoreCraftProject, extension: &str) -> Option<String> {
+    if extension == "json" {
+        return serde_json::to_string_pretty(project).ok();
+    }
+    let ordered = ordered_nodes(project);
     match extension {
-        "md" => {
-            lines.push(format!("# Project: {}", project.project_name));
-            lines.push("".to_string());
-            lines.push("".to_string());
-
-            for &node_id in &order {
-                if let Some(node) = project.node(node_id) {
-                    if node.kind == crate::graph::NodeKind::Chapter {
-                        lines.push(format!("# {}", node.title.to_uppercase()));
+        "fountain" => Some(fountain(project, &ordered)),
+        "engine-json" => engine_json(project, &ordered),
+        "md" | "txt" => {
+            let mut lines = Vec::new();
+            if extension == "md" {
+                lines.push(format!("# Project: {}", project.project_name));
+                lines.push(String::new());
+                lines.push(String::new());
+            }
+            for node in ordered {
+                if node.kind == NodeKind::Chapter {
+                    lines.push(if extension == "md" {
+                        format!("# {}", node.title.to_uppercase())
                     } else {
-                        lines.push(format!("## {}", node.title));
+                        format!("=== {} ===", node.title.to_uppercase())
+                    });
+                } else {
+                    lines.push(if extension == "md" { format!("## {}", node.title) } else { format!("[{}]", node.title) });
+                }
+                let content = node.story_text();
+                if !content.is_empty() {
+                    lines.push(content.into_owned());
+                    if extension == "md" {
+                        lines.push(String::new());
                     }
-                    let content = node.story_text();
-                    if !content.is_empty() {
-                        lines.push(content.into_owned());
-                        lines.push("".to_string());
-                    }
-                    let notes = components(node);
+                }
+                let notes = components(node);
+                if extension == "md" {
                     if !notes.is_empty() {
-                        lines.push("### Components".to_string());
+                        lines.push("### Components".into());
                         for (name, text) in notes {
                             lines.push(format!("#### {name}\n{text}"));
                         }
                         lines.push(String::new());
                     }
-                    lines.push("### Outputs:".to_string());
-                    for port in &node.outputs {
-                        let target_desc =
-                            port.target.and_then(|tid| project.node(tid)).map(|n| n.title.clone()).unwrap_or_else(|| "Unknown".to_string());
-                        lines.push(format!("- {}: {}", port.label, target_desc));
+                } else {
+                    for (name, text) in notes {
+                        lines.push(format!("{name}:\n{text}"));
                     }
-                    lines.push("".to_string());
+                    lines.push("---".into());
                 }
-            }
-        }
-        "fountain" => {
-            if let Some(node) = project.nodes.iter().find(|node| node.kind == crate::graph::NodeKind::TitlePage) {
-                let meta = node.title_page.clone().unwrap_or_default();
-                for (key, value) in [
-                    ("Title", if meta.title.is_empty() { &project.project_name } else { &meta.title }),
-                    ("Author", &meta.author),
-                    ("Draft date", &meta.draft_date),
-                    ("Contact", &meta.contact),
-                    ("Logline", &meta.logline),
-                ] {
-                    lines.push(format!("{key}: {value}"));
+                lines.push(if extension == "md" { "### Outputs:" } else { "Outputs:" }.into());
+                for port in &node.outputs {
+                    let target = port.target.and_then(|id| project.node(id)).map(|n| n.title.as_str()).unwrap_or("Unknown");
+                    lines.push(format!("- {}: {target}", port.label));
                 }
                 lines.push(String::new());
             }
-            for &node_id in &order {
-                if let Some(node) = project.node(node_id) {
-                    if node.kind == crate::graph::NodeKind::TitlePage {
-                        continue;
-                    }
-                    if matches!(node.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::Quest | crate::graph::NodeKind::Choice)
-                        && !node.location.trim().is_empty()
-                    {
-                        lines.push(node.location.clone());
-                    }
-                    if node.kind == crate::graph::NodeKind::Chapter {
-                        lines.push(format!("# {}", node.title.to_uppercase()));
-                    } else {
-                        lines.push(format!(":: {} [{}] ::", node.kind.english_name(), node.title));
-                    }
-                    let content = node.story_text();
-                    if !content.is_empty() {
-                        lines.push(format!(":: {content} ::"));
-                    }
-                    for (name, text) in components(node) {
-                        lines.push(format!(":: {name} ::\n{text}"));
-                    }
-                    lines.push("::".to_string());
-                    lines.push("".to_string());
-
-                    lines.push(":: scene ::".to_string());
-                    for port in &node.outputs {
-                        let target_desc =
-                            port.target.and_then(|tid| project.node(tid)).map(|n| n.title.clone()).unwrap_or_else(|| "Unknown".to_string());
-                        lines.push(format!(":: {} -> {} ::", port.label, target_desc));
-                    }
-                    lines.push("::".to_string());
-                    lines.push("".to_string());
-                }
-            }
+            Some(lines.join("\n"))
         }
-        "txt" => {
-            for &node_id in &order {
-                if let Some(node) = project.node(node_id) {
-                    if node.kind == crate::graph::NodeKind::Chapter {
-                        lines.push(format!("=== {} ===", node.title.to_uppercase()));
-                    } else {
-                        lines.push(format!("[{}]", node.title));
-                    }
-                    let content = node.story_text();
-                    if !content.is_empty() {
-                        lines.push(content.into_owned());
-                    }
-                    for (name, text) in components(node) {
-                        lines.push(format!("{name}:\n{text}"));
-                    }
-                    lines.push("---".to_string());
-                    lines.push("Outputs:".to_string());
-                    for port in &node.outputs {
-                        let target_desc =
-                            port.target.and_then(|tid| project.node(tid)).map(|n| n.title.clone()).unwrap_or_else(|| "Unknown".to_string());
-                        lines.push(format!("- {}: {}", port.label, target_desc));
-                    }
-                    lines.push("".to_string());
-                }
-            }
-        }
-        _ => return None,
+        _ => None,
     }
-
-    Some(lines.join("\n"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::{LoreCraftProject, NodeKind};
+    use crate::characters::Character;
+    use crate::graph::{DialogueLine, OutputPort};
+
+    fn connect(project: &mut LoreCraftProject, from: u64, to: u64, label: &str) {
+        let id = project.alloc_id();
+        project.node_mut(from).unwrap().outputs.push(OutputPort { id, label: label.into(), target: Some(to) });
+    }
 
     #[test]
     fn fountain_export_includes_title_metadata_and_location() {
@@ -207,5 +363,78 @@ mod tests {
         assert!(output.contains("Title: Example Film"));
         assert!(output.contains("Author: A. Writer"));
         assert!(output.contains("INT. TAVERN - NIGHT"));
+    }
+
+    #[test]
+    fn traversal_visits_options_in_declared_order() {
+        let mut project = LoreCraftProject::new_empty("Story");
+        let title = project.nodes[0].id;
+        let scene = project.nodes[1].id;
+        let choice = project.add_node(NodeKind::Choice, "Choice", [0.0, 0.0]);
+        let second = project.add_node(NodeKind::Option, "Option 2", [0.0, 0.0]);
+        let first = project.add_node(NodeKind::Option, "Option 1", [0.0, 0.0]);
+        connect(&mut project, scene, choice, "Continue");
+        connect(&mut project, choice, first, "First");
+        connect(&mut project, choice, second, "Second");
+        let ids: Vec<_> = ordered_nodes(&project).iter().map(|node| node.id).collect();
+        assert_eq!(&ids[..5], &[title, scene, choice, first, second]);
+        assert_eq!(ids, ordered_nodes(&project).iter().map(|node| node.id).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn fountain_is_clean_and_formats_dialogue_and_locations() {
+        let mut project = LoreCraftProject::new_empty("Example");
+        let speaker = project.add_character(Character { name: "Alex Smith".into(), ..Default::default() });
+        let scene = project.nodes[1].id;
+        let node = project.node_mut(scene).unwrap();
+        node.location = "INT. TAVERN - NIGHT".into();
+        node.content = "The door opens.".into();
+        node.lore_note = Some("Secret lore".into());
+        node.gameplay_note = Some("Secret gameplay".into());
+        node.reference_note = Some("Secret reference".into());
+        let chapter = project.add_node(NodeKind::Chapter, "Act One", [0.0, 0.0]);
+        let dialogue = project.add_node(NodeKind::Dialogue, "Conversation", [0.0, 0.0]);
+        project.node_mut(dialogue).unwrap().dialogue_lines = vec![
+            DialogueLine { speaker_id: Some(speaker), text: "Hello.".into() },
+            DialogueLine { speaker_id: Some(speaker), text: "Come in.".into() },
+        ];
+        let todo = project.add_node(NodeKind::Todo, "Task", [0.0, 0.0]);
+        project.node_mut(todo).unwrap().content = "Secret todo".into();
+        let jump = project.add_node(NodeKind::Jump, "Jump", [0.0, 0.0]);
+        project.node_mut(jump).unwrap().redirect_target = Some(chapter);
+        connect(&mut project, scene, chapter, "Continue");
+        connect(&mut project, chapter, dialogue, "Continue");
+        connect(&mut project, dialogue, jump, "Continue");
+        connect(&mut project, jump, todo, "Invalid");
+        let output = generate_export_text(&project, "fountain").unwrap();
+        assert!(output.contains("Title: Example"));
+        assert!(!output.contains("Author:"));
+        assert!(output.contains("INT. TAVERN - NIGHT\n\nThe door opens."));
+        assert!(output.contains("# ACT ONE"));
+        assert!(output.contains("ALEX SMITH\nHello.\n\nALEX SMITH\nCome in."));
+        assert!(output.contains("[[Jump -> Act One]]"));
+        assert!(!output.contains("Secret"));
+        assert!(!output.contains("::"));
+    }
+
+    #[test]
+    fn engine_json_has_typed_story_data_and_project_json_remains_lossless() {
+        let mut project = LoreCraftProject::new_empty("Story");
+        let speaker = project.add_character(Character { name: "Alex".into(), age: "30".into(), ..Default::default() });
+        let dialogue = project.add_node(NodeKind::Dialogue, "Line", [0.0, 0.0]);
+        project.node_mut(dialogue).unwrap().dialogue_lines.push(DialogueLine { speaker_id: Some(speaker), text: "Hello".into() });
+        let jump = project.add_node(NodeKind::Jump, "Jump", [0.0, 0.0]);
+        project.node_mut(jump).unwrap().redirect_target = Some(dialogue);
+        let engine: serde_json::Value = serde_json::from_str(&generate_export_text(&project, "engine-json").unwrap()).unwrap();
+        assert_eq!(engine["start_node_id"], project.nodes[0].id);
+        assert_eq!(engine["characters"][0]["id"], speaker);
+        let nodes = engine["nodes"].as_array().unwrap();
+        let line = nodes.iter().find(|n| n["id"] == dialogue).unwrap();
+        assert_eq!(line["kind"], "dialogue");
+        assert_eq!(line["dialogue_lines"][0]["speaker_id"], speaker);
+        assert_eq!(line["dialogue_lines"][0]["text"], "Hello");
+        assert_eq!(nodes.iter().find(|n| n["id"] == jump).unwrap()["jump_target"], dialogue);
+        let full: serde_json::Value = serde_json::from_str(&generate_export_text(&project, "json").unwrap()).unwrap();
+        assert_eq!(full, serde_json::to_value(project).unwrap());
     }
 }

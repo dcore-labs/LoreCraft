@@ -93,7 +93,7 @@ fn stats_reports_content_and_project_counts() {
 fn exports_all_formats_to_stdout_and_replaces_output() {
     let fixture = Fixture::new();
     let path = fixture.project();
-    for format in ["fountain", "json", "markdown", "txt"] {
+    for format in ["fountain", "json", "engine-json", "markdown", "txt"] {
         let result = cli("export", &path, &["--format", format]);
         assert!(result.status.success(), "{}", stderr(&result));
         assert!(stdout(&result).contains("A quiet morning"));

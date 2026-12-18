@@ -7,7 +7,7 @@ use std::process::ExitCode;
 const USAGE: &str = "Usage:
   lorecraft-cli validate <file.lorecraft> [--json]
   lorecraft-cli stats <file.lorecraft> [--json]
-  lorecraft-cli export <file.lorecraft> --format <fountain|json|markdown|txt> [--output <path>]
+  lorecraft-cli export <file.lorecraft> --format <fountain|json|engine-json|markdown|txt> [--output <path>]
 
 Stats count words in node content and characters in the project character list.";
 
@@ -51,7 +51,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command, Strin
             Some("--format") if format.is_none() => {
                 let value = args.next().ok_or("Missing --format value")?;
                 let value = value.to_str().ok_or("Invalid format")?;
-                if !matches!(value, "fountain" | "json" | "markdown" | "txt") {
+                if !matches!(value, "fountain" | "json" | "engine-json" | "markdown" | "txt") {
                     return Err(format!("Invalid format: {value}"));
                 }
                 format = Some(value.to_owned());

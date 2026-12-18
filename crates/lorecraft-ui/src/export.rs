@@ -8,7 +8,9 @@ pub fn export_project_dialog(project: &lorecraft_core::graph::LoreCraftProject) 
         .add_filter("Markdown", &["md"])
         .add_filter("Fountain", &["fountain"])
         .add_filter("Text", &["txt"])
-        .set_file_name(format!("{}.md", project.project_name));
+        .add_filter("Project JSON", &["json"])
+        .add_filter("Engine JSON", &["engine-json"])
+        .set_file_name(&project.project_name);
 
     match file_dialog.save_file() {
         Some(path) => {
