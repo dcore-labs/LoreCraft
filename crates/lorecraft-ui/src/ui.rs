@@ -8,6 +8,7 @@ use eframe::egui;
 use std::time::{Duration, Instant};
 
 pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
+    let active_before = app.active_id;
     let wants_keyboard_input = ctx.wants_keyboard_input();
     let (close_requested, save, undo, redo, f10, f5, f6, f2) = ctx.input(|i| {
         let ctrl = i.modifiers.ctrl;
@@ -228,6 +229,14 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     crate::properties_ui::render_create_node(app, ctx);
     crate::properties_ui::render_autosave_recovery(app, ctx);
     crate::story_bible::show(app, ctx);
+
+    if app.active_id != active_before {
+        ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+    }
 
     let pointer_down = ctx.input(|i| i.pointer.any_down());
     let now = Instant::now();

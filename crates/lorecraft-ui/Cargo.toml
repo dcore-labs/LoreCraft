@@ -11,7 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 lorecraft-core = { path = "../lorecraft-core" }
-eframe = "0.31"
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "persistence", "wayland", "x11"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 rfd = "0.15"

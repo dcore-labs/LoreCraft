@@ -136,10 +136,15 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let btn =
-                    egui::Button::new(crate::i18n::t(app.lang, "menu.community")).stroke(egui::Stroke::new(1.0_f32, theme::palette(ui.ctx()).accent));
-                if ui.add(btn).clicked() {
-                    app.status_msg = crate::i18n::t(app.lang, "status.community_soon").to_string();
+                    egui::Button::new(crate::i18n::t(app.lang, "menu.github")).stroke(egui::Stroke::new(1.0_f32, theme::palette(ui.ctx()).accent));
+                if ui.add(btn).on_hover_text(crate::i18n::t(app.lang, "menu.github_tooltip")).clicked() {
+                    ctx.open_url(egui::OpenUrl::new_tab(crate::i18n::GITHUB_URL));
                 }
+                ui.label(
+                    egui::RichText::new(crate::i18n::t(app.lang, "menu.github_prompt"))
+                        .small()
+                        .color(theme::palette(ui.ctx()).muted),
+                );
             });
         });
     });

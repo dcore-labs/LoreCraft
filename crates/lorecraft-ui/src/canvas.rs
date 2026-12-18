@@ -276,7 +276,7 @@ pub fn show(
                             "ref",
                             &mut double_clicked,
                         );
-                        let pin = egui::pos2(r.center().x, r.top() + 2.0 * RENDER_SCALE);
+                        let pin = crate::node_ui::reference_pin_position(r);
                         let end = egui::pos2(card_rect.left(), pin.y + 2.0 * RENDER_SCALE);
                         let control1 = egui::pos2(pin.x + 12.0 * RENDER_SCALE, pin.y + 6.0 * RENDER_SCALE);
                         let control2 = egui::pos2(end.x - 12.0 * RENDER_SCALE, end.y + 4.0 * RENDER_SCALE);

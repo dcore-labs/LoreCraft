@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+pub const GITHUB_URL: &str = "https://github.com/dcore-labs/LoreCraft";
+
 #[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Lang {

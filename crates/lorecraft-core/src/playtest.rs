@@ -14,23 +14,15 @@ pub enum JumpError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlaytestPosition {
     pub node_id: u64,
-    pub line_index: usize,
 }
 
 impl PlaytestPosition {
     pub fn at(node_id: u64) -> Self {
-        Self { node_id, line_index: 0 }
+        Self { node_id }
     }
 
-    pub fn has_next_line(self, project: &LoreCraftProject) -> bool {
-        project.node(self.node_id).is_some_and(|node| self.line_index.saturating_add(1) < node.dialogue_line_count())
-    }
-
-    /// Advance within dialogue before following the selected outgoing target.
+    /// Follow the selected outgoing target directly; a dialogue node is one complete beat.
     pub fn advance(self, project: &LoreCraftProject, target: Option<u64>, max_steps: usize) -> Result<Option<Self>, JumpError> {
-        if self.has_next_line(project) {
-            return Ok(Some(Self { node_id: self.node_id, line_index: self.line_index + 1 }));
-        }
         target.map(|id| resolve_playtest_target(project, id, max_steps).map(Self::at)).transpose()
     }
 }
@@ -60,19 +52,15 @@ mod tests {
     use crate::graph::DialogueLine;
 
     #[test]
-    fn advances_each_dialogue_line_before_following_the_next_node() {
+    fn dialogue_beat_advances_directly_without_line_steps() {
         let mut project = LoreCraftProject::new_empty("Story");
         let next = project.nodes[1].id;
         let dialogue = project.add_node(NodeKind::Dialogue, "Conversation", [0.0, 0.0]);
         project.node_mut(dialogue).unwrap().dialogue_lines =
             ["First", "Second", "Third"].into_iter().map(|text| DialogueLine { speaker_id: None, text: text.into() }).collect();
-        let first = PlaytestPosition::at(dialogue);
-        let second = first.advance(&project, Some(next), 10).unwrap().unwrap();
-        let third = second.advance(&project, Some(next), 10).unwrap().unwrap();
-        assert_eq!((second.node_id, second.line_index), (dialogue, 1));
-        assert_eq!((third.node_id, third.line_index), (dialogue, 2));
-        assert!(!third.has_next_line(&project));
-        assert_eq!(third.advance(&project, Some(next), 10).unwrap(), Some(PlaytestPosition::at(next)));
+        let beat = PlaytestPosition::at(dialogue);
+        assert_eq!(beat.advance(&project, Some(next), 10).unwrap(), Some(PlaytestPosition::at(next)));
+        assert_eq!(beat.advance(&project, None, 10).unwrap(), None);
     }
 
     #[test]

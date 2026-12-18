@@ -8,6 +8,79 @@ pub const RENDER_SCALE: f32 = 2.0;
 pub const WING_W: f32 = 176.0;
 pub const WING_GAP: f32 = 8.0;
 
+const REFERENCE_TILT_RADIANS: f32 = 0.043_633_23;
+
+fn rotate_around_center(center: egui::Pos2, rotation: egui::emath::Rot2, point: egui::Pos2) -> egui::Pos2 {
+    center + rotation * (point - center)
+}
+
+/// Top-center pushpin anchor in the rotated Reference sticker's local frame.
+pub fn reference_pin_position(rect: egui::Rect) -> egui::Pos2 {
+    let center = rect.center();
+    let rotation = egui::emath::Rot2::from_angle(REFERENCE_TILT_RADIANS);
+    rotate_around_center(center, rotation, egui::pos2(rect.center().x, rect.top() + 2.0 * RENDER_SCALE))
+}
+
+fn show_reference_wing(
+    ui: &mut egui::Ui,
+    content: WingContent<'_>,
+    active_id: &mut Option<u64>,
+    node_id: u64,
+    double_clicked: &mut Option<u64>,
+) -> egui::Rect {
+    let WingContent { rect, title, text, color } = content;
+    let palette = crate::theme::palette(ui.ctx());
+    let painter = ui.painter();
+    let header_font = egui::FontId::proportional(12.0 * RENDER_SCALE);
+    let body_font = egui::FontId::monospace(22.0);
+    let pad_x = 8.0 * RENDER_SCALE;
+    let header_pad_y = 4.0;
+    let header_galley = painter.layout_no_wrap(title.to_string(), header_font, palette.header_text_color(NodeKind::TitlePage));
+    let header_height = header_galley.size().y + header_pad_y * 2.0;
+    let body_text = if text.is_empty() { " " } else { text };
+    let body_galley = painter.layout(body_text.to_string(), body_font, palette.text, (rect.width() - pad_x * 2.0).max(1.0));
+    let body_pad_top = 4.0 * RENDER_SCALE;
+    let body_pad_y = 5.0 * RENDER_SCALE;
+    let body_height = body_pad_y * 2.0 + body_pad_top + body_galley.size().y;
+    let actual = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), header_height + body_height));
+    let center = actual.center();
+    let rotation = egui::emath::Rot2::from_angle(REFERENCE_TILT_RADIANS);
+    let rotate = |point: egui::Pos2| rotate_around_center(center, rotation, point);
+    let corners = vec![rotate(actual.left_top()), rotate(actual.right_top()), rotate(actual.right_bottom()), rotate(actual.left_bottom())];
+    let shadow_corners = corners.iter().map(|point| *point + egui::vec2(3.0, 4.0)).collect();
+    painter.add(egui::Shape::convex_polygon(shadow_corners, egui::Color32::from_black_alpha(38), egui::Stroke::NONE));
+    painter.add(egui::Shape::convex_polygon(corners.clone(), palette.reference_wing, egui::Stroke::NONE));
+    let header_bottom = actual.top() + header_height;
+    let header_corners = vec![
+        rotate(actual.left_top()),
+        rotate(actual.right_top()),
+        rotate(egui::pos2(actual.right(), header_bottom)),
+        rotate(egui::pos2(actual.left(), header_bottom)),
+    ];
+    painter.add(egui::Shape::convex_polygon(header_corners, color, egui::Stroke::NONE));
+    painter.add(egui::Shape::closed_line(corners, egui::Stroke::new(RENDER_SCALE, egui::Color32::from_rgb(138, 130, 114))));
+    let header_pos = egui::pos2(actual.left() + pad_x, actual.top() + header_pad_y);
+    painter.add(
+        egui::epaint::TextShape::new(rotate(header_pos), header_galley, palette.header_text_color(NodeKind::TitlePage))
+            .with_angle(REFERENCE_TILT_RADIANS),
+    );
+    let body_pos = egui::pos2(actual.left() + pad_x, actual.top() + header_height + body_pad_y + body_pad_top);
+    painter.add(egui::epaint::TextShape::new(rotate(body_pos), body_galley, palette.text).with_angle(REFERENCE_TILT_RADIANS));
+    let pin = reference_pin_position(actual);
+    painter.circle_filled(pin, 4.0 * RENDER_SCALE, egui::Color32::from_rgb(214, 62, 62));
+    painter.circle_stroke(pin, 4.0 * RENDER_SCALE, egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(62, 35, 34)));
+    painter.circle_filled(pin + egui::vec2(-2.0, -2.0), RENDER_SCALE, egui::Color32::from_rgb(255, 175, 166));
+    let hit = ui.interact(actual, egui::Id::new(("node_click", "ref", node_id)), egui::Sense::click());
+    if hit.clicked() {
+        *active_id = Some(node_id);
+    }
+    if hit.double_clicked() {
+        *active_id = Some(node_id);
+        *double_clicked = Some(node_id);
+    }
+    actual
+}
+
 pub struct WingContent<'a> {
     pub rect: egui::Rect,
     pub title: &'a str,
@@ -23,23 +96,20 @@ pub fn show_wing(
     kind_tag: &'static str,
     double_clicked: &mut Option<u64>,
 ) -> egui::Rect {
+    if kind_tag == "ref" {
+        return show_reference_wing(ui, content, active_id, node_id, double_clicked);
+    }
     let WingContent { rect, title, text, color } = content;
     let wing_stroke = egui::Stroke::new(RENDER_SCALE, crate::theme::palette(ui.ctx()).border);
-    let reference = kind_tag == "ref";
     let gameplay = kind_tag == "gameplay";
     let lore = kind_tag == "lore";
-    let body_color = if reference {
-        crate::theme::palette(ui.ctx()).reference_wing
-    } else if gameplay {
+    let body_color = if gameplay {
         crate::theme::palette(ui.ctx()).gameplay_wing
     } else if lore {
         crate::theme::palette(ui.ctx()).lore_wing
     } else {
         crate::theme::palette(ui.ctx()).card
     };
-    if reference {
-        ui.painter().rect_filled(rect.translate(egui::vec2(3.0, 4.0)), egui::CornerRadius::same(2), egui::Color32::from_black_alpha(72));
-    }
     let mut header_rect = rect;
     let mut body_rect = rect;
     let response = ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
@@ -97,21 +167,7 @@ pub fn show_wing(
             egui::Stroke::new(1.5 * RENDER_SCALE, egui::Color32::from_rgb(137, 224, 190)),
         );
     }
-    if reference {
-        let r = response.response.rect;
-        ui.painter().rect_stroke(
-            r,
-            egui::CornerRadius::ZERO,
-            egui::Stroke::new(RENDER_SCALE, egui::Color32::from_rgb(138, 130, 114)),
-            egui::StrokeKind::Inside,
-        );
-        let pin = egui::pos2(r.center().x, r.top() + 2.0 * RENDER_SCALE);
-        ui.painter().circle_filled(pin, 4.0 * RENDER_SCALE, egui::Color32::from_rgb(214, 62, 62));
-        ui.painter().circle_stroke(pin, 4.0 * RENDER_SCALE, egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(62, 35, 34)));
-        ui.painter().circle_filled(pin + egui::vec2(-2.0, -2.0), RENDER_SCALE, egui::Color32::from_rgb(255, 175, 166));
-    } else {
-        ui.painter().rect_stroke(response.response.rect, egui::CornerRadius::ZERO, wing_stroke, egui::StrokeKind::Inside);
-    }
+    ui.painter().rect_stroke(response.response.rect, egui::CornerRadius::ZERO, wing_stroke, egui::StrokeKind::Inside);
     let rect = response.response.rect;
     let hit = ui.interact(rect, egui::Id::new(("node_click", kind_tag, node_id)), egui::Sense::click());
     if hit.clicked() {
@@ -128,14 +184,32 @@ pub fn node_width(node: &GraphNode) -> f32 {
     node.width.clamp(160.0, 720.0)
 }
 
-pub fn format_dialogue_speaker(name: &str, age: &str) -> String {
+fn format_dialogue_speaker_body(name: &str, age: &str) -> String {
     let name = name.trim().to_uppercase();
     let age = age.trim();
     if age.is_empty() {
         format!("[{name}]")
     } else {
-        format!("[{name}] ({age})")
+        format!("[{name} ({age})]")
     }
+}
+
+pub fn format_dialogue_speaker(name: &str, age: &str) -> String {
+    format!("~~~~{}~~~~", format_dialogue_speaker_body(name, age))
+}
+
+pub fn show_dialogue_speaker_header(ui: &mut egui::Ui, name: &str, age: &str, tilde_color: egui::Color32, font_id: egui::FontId) {
+    let text_color = crate::theme::palette(ui.ctx()).text;
+    let header = format_dialogue_speaker(name, age);
+    let body = header.strip_prefix("~~~~").and_then(|text| text.strip_suffix("~~~~")).unwrap_or(&header);
+    let mut job = egui::text::LayoutJob::default();
+    let tilde_format = egui::TextFormat { font_id: font_id.clone(), color: tilde_color, ..Default::default() };
+    job.append("~~~~", 0.0, tilde_format.clone());
+    job.append(body, 0.0, egui::TextFormat { font_id, color: text_color, ..Default::default() });
+    job.append("~~~~", 0.0, tilde_format);
+    ui.vertical_centered(|ui| {
+        ui.add(egui::Label::new(job).wrap());
+    });
 }
 
 pub struct NodeContentContext<'a> {
@@ -332,14 +406,23 @@ pub fn show_node_content(
                     if node.kind == NodeKind::Dialogue {
                         for index in 0..node.dialogue_line_count() {
                             if let Some(line) = node.dialogue_line(index) {
-                                let speaker = line
-                                    .speaker_id
-                                    .and_then(|id| characters.iter().find(|character| character.id == id))
-                                    .map(|character| format_dialogue_speaker(&character.name, &character.age))
-                                    .unwrap_or_else(|| format!("[{}]", t(lang, "dialogue.narrator").to_uppercase()));
-                                ui.vertical_centered(|ui| {
-                                    ui.add(egui::Label::new(egui::RichText::new(speaker).font(body_font.clone()).color(body_color)).wrap());
-                                });
+                                if let Some(character) = line.speaker_id.and_then(|id| characters.iter().find(|character| character.id == id)) {
+                                    show_dialogue_speaker_header(
+                                        ui,
+                                        &character.name,
+                                        &character.age,
+                                        egui::Color32::from_rgb(character.color[0], character.color[1], character.color[2]),
+                                        body_font.clone(),
+                                    );
+                                } else {
+                                    show_dialogue_speaker_header(
+                                        ui,
+                                        t(lang, "dialogue.narrator"),
+                                        "",
+                                        crate::theme::palette(ui.ctx()).muted,
+                                        body_font.clone(),
+                                    );
+                                }
                                 ui.add(egui::Label::new(egui::RichText::new(&line.text).font(body_font.clone()).color(body_color)).wrap());
                                 ui.add_space(6.0);
                             }
@@ -412,7 +495,7 @@ mod tests {
 
     #[test]
     fn dialogue_speaker_uses_brackets_and_optional_age() {
-        assert_eq!(format_dialogue_speaker("Claude", "32"), "[CLAUDE] (32)");
-        assert_eq!(format_dialogue_speaker(" Claude ", " "), "[CLAUDE]");
+        assert_eq!(format_dialogue_speaker("Claude", "32"), "~~~~[CLAUDE (32)]~~~~");
+        assert_eq!(format_dialogue_speaker(" Claude ", " "), "~~~~[CLAUDE]~~~~");
     }
 }
