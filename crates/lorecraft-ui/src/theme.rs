@@ -22,14 +22,14 @@ pub fn configure_dark_theme(ctx: &egui::Context) {
 }
 
 pub fn load_icon() -> Option<egui::IconData> {
-    let bytes = include_bytes!("../assets/icons/mascot.png");
+    let bytes = include_bytes!("../../../assets/icons/mascot.png");
     let img = image::load_from_memory(bytes).ok()?.into_rgba8();
     let (width, height) = img.dimensions();
     Some(egui::IconData { rgba: img.into_raw(), width, height })
 }
 
 pub fn load_mascot_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let bytes = include_bytes!("../assets/icons/mascot.png");
+    let bytes = include_bytes!("../../../assets/icons/mascot.png");
     let img = image::load_from_memory(bytes).ok()?;
     // Ресайз до 256x256 с фильтром Lanczos3 для четкости
     let resized = img.resize_exact(256, 256, FilterType::Lanczos3);
@@ -37,4 +37,30 @@ pub fn load_mascot_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     let pixels = resized.into_rgba8().into_raw();
     let color_image = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
     Some(ctx.load_texture("mascot_logo", color_image, egui::TextureOptions::LINEAR))
+}
+
+use eframe::egui::Color32;
+use lorecraft_core::graph::NodeKind;
+
+pub fn node_color(kind: NodeKind) -> Color32 {
+    match kind {
+        NodeKind::TitlePage => Color32::from_rgb(200, 205, 214),
+        NodeKind::Todo => Color32::from_rgb(245, 196, 48),
+        NodeKind::Scene => Color32::from_rgb(0, 128, 255),
+        NodeKind::Quest => Color32::from_rgb(0, 196, 154),
+        NodeKind::Choice => Color32::from_rgb(155, 107, 255),
+        NodeKind::Option => Color32::from_rgb(112, 132, 232),
+        NodeKind::Lore => Color32::from_rgb(229, 169, 60),
+        NodeKind::End => Color32::from_rgb(14, 15, 18),
+        NodeKind::State => Color32::from_rgb(232, 114, 72),
+        NodeKind::Chapter => Color32::from_rgb(78, 96, 178),
+    }
+}
+
+pub fn header_text_color(kind: NodeKind) -> Color32 {
+    match kind {
+        NodeKind::Scene | NodeKind::Choice | NodeKind::Option | NodeKind::State | NodeKind::Chapter => Color32::WHITE,
+        NodeKind::TitlePage | NodeKind::Todo | NodeKind::Quest | NodeKind::Lore => Color32::from_rgb(18, 20, 24),
+        NodeKind::End => Color32::WHITE,
+    }
 }

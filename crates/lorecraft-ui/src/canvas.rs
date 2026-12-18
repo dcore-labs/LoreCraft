@@ -133,12 +133,12 @@ pub fn show(
             .add_typed_branch(parent, crate::graph::NodeKind::Scene, 300.0, crate::i18n::t(lang, "node.branch"), crate::i18n::t(lang, "node.scene"))
             .is_some()
         {
-            crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode);
+            crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
             state.layout_signature = None;
         }
     }
     if state.layout_signature != Some(signature) {
-        crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode);
+        crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
         state.layout_signature = Some(signature);
     }
     let node_ids: std::collections::HashSet<_> = project.nodes.iter().map(|node| node.id).collect();
@@ -211,7 +211,7 @@ pub fn show(
                             rect: egui::Rect::from_min_size(egui::pos2(left_x, left_y), egui::vec2(wing_width, h)),
                             title: crate::i18n::t(lang, "comp.lore"),
                             text: note,
-                            color: crate::graph::NodeKind::Lore.color(),
+                            color: crate::theme::node_color(crate::graph::NodeKind::Lore),
                         },
                         active_id,
                         node_id,
@@ -262,7 +262,7 @@ pub fn show(
                                 rect: egui::Rect::from_min_size(egui::pos2(x, top_y), egui::vec2(wing_width, h)),
                                 title: crate::i18n::t(lang, "comp.gameplay"),
                                 text: note,
-                                color: crate::graph::NodeKind::Quest.color(),
+                                color: crate::theme::node_color(crate::graph::NodeKind::Quest),
                             },
                             active_id,
                             node_id,
@@ -287,7 +287,7 @@ pub fn show(
                         continue;
                     }
                     if let Some(target_rect) = rects.get(&target_id) {
-                        draw_curve(&painter, *from, input_pos(target_rect), node.kind.color(), 2.0 * RENDER_SCALE);
+                        draw_curve(&painter, *from, input_pos(target_rect), crate::theme::node_color(node.kind), 2.0 * RENDER_SCALE);
                     }
                 }
             }
@@ -296,7 +296,11 @@ pub fn show(
                 if let Some(node_rect) = rects.get(&node.id) {
                     let center = input_pos(node_rect);
                     port_painter.circle_filled(center, 6.0 * RENDER_SCALE, egui::Color32::from_rgb(20, 22, 27));
-                    port_painter.circle_stroke(center, 6.0 * RENDER_SCALE, egui::Stroke::new(2.0_f32 * RENDER_SCALE, node.kind.color()));
+                    port_painter.circle_stroke(
+                        center,
+                        6.0 * RENDER_SCALE,
+                        egui::Stroke::new(2.0_f32 * RENDER_SCALE, crate::theme::node_color(node.kind)),
+                    );
                 }
             }
             (ports, rects)
@@ -327,7 +331,7 @@ pub fn show(
         }
     }
     if height_changed {
-        crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode);
+        crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
         ctx.request_repaint();
     }
 }

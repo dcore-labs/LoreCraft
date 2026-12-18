@@ -39,11 +39,11 @@ pub fn apply_font(ctx: &egui::Context, active: AppFont) {
 
     fonts
         .font_data
-        .insert("jetbrains_mono".to_owned(), egui::FontData::from_static(include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf")).into());
-    fonts.font_data.insert("pt_mono".to_owned(), egui::FontData::from_static(include_bytes!("../assets/fonts/PTMono-Regular.ttf")).into());
+        .insert("jetbrains_mono".to_owned(), egui::FontData::from_static(include_bytes!("../../../assets/fonts/JetBrainsMono-Regular.ttf")).into());
+    fonts.font_data.insert("pt_mono".to_owned(), egui::FontData::from_static(include_bytes!("../../../assets/fonts/PTMono-Regular.ttf")).into());
     fonts
         .font_data
-        .insert("courier_prime".to_owned(), egui::FontData::from_static(include_bytes!("../assets/fonts/CourierPrime-Regular.ttf")).into());
+        .insert("courier_prime".to_owned(), egui::FontData::from_static(include_bytes!("../../../assets/fonts/CourierPrime-Regular.ttf")).into());
 
     let key = active.key().to_owned();
     if let Some(list) = fonts.families.get_mut(&egui::FontFamily::Proportional) {

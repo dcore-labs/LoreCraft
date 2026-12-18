@@ -194,8 +194,8 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     }
                     ui.label(t(app.lang, "props.type"));
                     ui.horizontal(|ui| {
-                        ui.colored_label(node.kind.color(), "●");
-                        ui.label(node.kind.label(app.lang));
+                        ui.colored_label(crate::theme::node_color(node.kind), "●");
+                        ui.label(crate::i18n::node_label(node.kind, app.lang));
                     });
                     ui.label(t(app.lang, "props.name"));
                     ui.text_edit_singleline(&mut node.title);
@@ -349,9 +349,9 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     egui::Frame::group(ui.style()).show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.horizontal(|ui| {
-                            ui.colored_label(kind.color(), "●");
+                            ui.colored_label(crate::theme::node_color(kind), "●");
                             ui.vertical(|ui| {
-                                if ui.button(egui::RichText::new(kind.label(app.lang)).strong()).clicked() {
+                                if ui.button(egui::RichText::new(crate::i18n::node_label(kind, app.lang)).strong()).clicked() {
                                     selected = Some(kind);
                                 }
                                 ui.label(egui::RichText::new(t(app.lang, key)).small());

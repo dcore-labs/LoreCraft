@@ -158,8 +158,8 @@ fn visit(
             *action = Some(TreeAction::ToggleCollapse);
         }
     }
-    row_painter.circle_filled(dot_center, 4.0, node.kind.color());
-    let kind = node.kind.label(lang);
+    row_painter.circle_filled(dot_center, 4.0, crate::theme::node_color(node.kind));
+    let kind = crate::i18n::node_label(node.kind, lang);
     let badge_width = 52.0;
     let right_x = row_rect.max.x.min(ui.clip_rect().max.x) - 6.0;
     let text_rect = egui::Rect::from_min_max(egui::pos2(text_x, row_rect.min.y), egui::pos2(right_x - badge_width - 8.0, row_rect.max.y));

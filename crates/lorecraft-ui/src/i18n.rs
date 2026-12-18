@@ -16,8 +16,8 @@ static RU_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
 
 // Инициализация карт локалей
 pub fn _init_maps() {
-    let en_map = serde_json::from_str(include_str!("../assets/locales/en.json")).unwrap_or_default();
-    let ru_map = serde_json::from_str(include_str!("../assets/locales/ru.json")).unwrap_or_default();
+    let en_map = serde_json::from_str(include_str!("../../../assets/locales/en.json")).unwrap_or_default();
+    let ru_map = serde_json::from_str(include_str!("../../../assets/locales/ru.json")).unwrap_or_default();
     EN_MAP.set(en_map).ok();
     RU_MAP.set(ru_map).ok();
 }
@@ -64,14 +64,31 @@ pub fn save_prefs(prefs: &Prefs) {
     }
 }
 
+pub fn node_label(kind: lorecraft_core::graph::NodeKind, lang: Lang) -> &'static str {
+    use lorecraft_core::graph::NodeKind;
+    let key = match kind {
+        NodeKind::TitlePage => "node_kind.title_page",
+        NodeKind::Scene => "node_kind.scene",
+        NodeKind::Quest => "node_kind.quest",
+        NodeKind::Choice => "node_kind.choice",
+        NodeKind::Option => "node_kind.option",
+        NodeKind::Todo => "node_kind.todo",
+        NodeKind::Lore => "node_kind.lore",
+        NodeKind::End => "node_kind.end",
+        NodeKind::State => "node_kind.state",
+        NodeKind::Chapter => "node_kind.chapter",
+    };
+    t(lang, key)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
 
     #[test]
     fn locale_files_have_matching_keys_and_valid_json() {
-        let en: serde_json::Value = serde_json::from_str(include_str!("../assets/locales/en.json")).expect("en.json must be valid JSON");
-        let ru: serde_json::Value = serde_json::from_str(include_str!("../assets/locales/ru.json")).expect("ru.json must be valid JSON");
+        let en: serde_json::Value = serde_json::from_str(include_str!("../../../assets/locales/en.json")).expect("en.json must be valid JSON");
+        let ru: serde_json::Value = serde_json::from_str(include_str!("../../../assets/locales/ru.json")).expect("ru.json must be valid JSON");
         let en_keys: HashSet<_> = en.as_object().expect("en.json must be an object").keys().collect();
         let ru_keys: HashSet<_> = ru.as_object().expect("ru.json must be an object").keys().collect();
         assert_eq!(en_keys, ru_keys, "locale files must contain identical keys");

@@ -130,7 +130,7 @@ impl LoreCraftApp {
     pub(crate) fn activate_first_node(&mut self) {
         self.active_id = self.project.nodes.first().map(|n| n.id);
         self.canvas.reset_layout_cache();
-        crate::layout::auto_layout_with_heights(&mut self.project, &self.canvas.node_heights, self.reading_mode);
+        crate::layout::auto_layout_with_heights(&mut self.project, &self.canvas.node_heights, self.reading_mode, crate::node_ui::layout_metrics());
     }
 
     pub fn delete_active_node(&mut self) {
@@ -144,7 +144,7 @@ impl LoreCraftApp {
         if !self.project.delete_node(id) {
             return;
         }
-        crate::layout::auto_layout(&mut self.project, self.reading_mode);
+        crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
         self.active_id = self.project.nodes.first().map(|n| n.id);
         self.history.record(&self.project, self.active_id);
     }

@@ -1,17 +1,22 @@
 use crate::graph::{GraphNode, LoreCraftProject, NodeKind, OptionMode};
-use crate::node_ui::{WING_GAP, WING_W};
 use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Copy, Debug)]
+pub struct LayoutMetrics {
+    pub wing_width: f32,
+    pub wing_gap: f32,
+}
 
 const H_GAP: f32 = 48.0;
 const V_GAP: f32 = 64.0;
 const DEFAULT_CARD_H: f32 = 130.0;
 
-pub fn auto_layout(project: &mut LoreCraftProject, reading_mode: bool) {
-    auto_layout_with_heights(project, &HashMap::new(), reading_mode);
+pub fn auto_layout(project: &mut LoreCraftProject, reading_mode: bool, metrics: LayoutMetrics) {
+    auto_layout_with_heights(project, &HashMap::new(), reading_mode, metrics);
 }
 
-pub fn auto_layout_with_heights(project: &mut LoreCraftProject, heights: &HashMap<u64, f32>, reading_mode: bool) {
-    auto_layout_filtered(project, heights, &HashSet::new(), reading_mode);
+pub fn auto_layout_with_heights(project: &mut LoreCraftProject, heights: &HashMap<u64, f32>, reading_mode: bool, metrics: LayoutMetrics) {
+    auto_layout_filtered(project, heights, &HashSet::new(), reading_mode, metrics);
 }
 
 struct LayoutNode {
@@ -27,7 +32,13 @@ fn card_width(node: &GraphNode) -> f32 {
     node.width.clamp(160.0, 720.0).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 })
 }
 
-fn layout_nodes(project: &LoreCraftProject, heights: &HashMap<u64, f32>, hidden: &HashSet<u64>, reading: bool) -> Vec<LayoutNode> {
+fn layout_nodes(
+    project: &LoreCraftProject,
+    heights: &HashMap<u64, f32>,
+    hidden: &HashSet<u64>,
+    reading: bool,
+    metrics: LayoutMetrics,
+) -> Vec<LayoutNode> {
     let index: HashMap<_, _> = project.nodes.iter().enumerate().map(|(i, node)| (node.id, i)).collect();
     project
         .nodes
@@ -52,8 +63,8 @@ fn layout_nodes(project: &LoreCraftProject, heights: &HashMap<u64, f32>, hidden:
             let sides = kids.into_iter().filter(|i| Some(*i) != spine).collect();
             LayoutNode {
                 width: card_width(node),
-                left: if node.has_left_wing(reading) { WING_GAP + WING_W } else { 0.0 },
-                right: if node.has_right_wing(reading) { WING_GAP + WING_W } else { 0.0 },
+                left: if node.has_left_wing(reading) { metrics.wing_gap + metrics.wing_width } else { 0.0 },
+                right: if node.has_right_wing(reading) { metrics.wing_gap + metrics.wing_width } else { 0.0 },
                 height: heights.get(&node.id).copied().unwrap_or(DEFAULT_CARD_H).max(DEFAULT_CARD_H),
                 spine,
                 sides,
@@ -191,8 +202,14 @@ fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], width
     }
 }
 
-pub fn auto_layout_filtered(project: &mut LoreCraftProject, heights: &HashMap<u64, f32>, hidden: &HashSet<u64>, reading_mode: bool) {
-    let nodes = layout_nodes(project, heights, hidden, reading_mode);
+pub fn auto_layout_filtered(
+    project: &mut LoreCraftProject,
+    heights: &HashMap<u64, f32>,
+    hidden: &HashSet<u64>,
+    reading_mode: bool,
+    metrics: LayoutMetrics,
+) {
+    let nodes = layout_nodes(project, heights, hidden, reading_mode, metrics);
     let visible: Vec<_> = project.nodes.iter().map(|node| !hidden.contains(&node.id)).collect();
     let (roots, edges) = layout_forest(&nodes, &visible);
     // Measure the ownership forest so shared merges contribute only once.
@@ -218,6 +235,8 @@ fn node_width(project: &LoreCraftProject, id: u64) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const METRICS: LayoutMetrics = LayoutMetrics { wing_width: 176.0, wing_gap: 8.0 };
     use crate::graph::{LoreCraftProject, NodeKind, OutputPort};
 
     fn connect(project: &mut LoreCraftProject, from: u64, to: u64) {
@@ -241,7 +260,7 @@ mod tests {
             diamonds.push((choice, left, right, merge));
             current = merge;
         }
-        auto_layout(&mut project, false);
+        auto_layout(&mut project, false, METRICS);
         for (choice, left, right, merge) in diamonds {
             let choice = project.node(choice).unwrap().pos;
             let left = project.node(left).unwrap().pos;
@@ -271,7 +290,7 @@ mod tests {
             connect(&mut project, previous, next);
             previous = next;
         }
-        auto_layout(&mut project, false);
+        auto_layout(&mut project, false, METRICS);
         assert_eq!(project.nodes.len(), 500);
         for pair in project.nodes.windows(2) {
             assert_eq!(pair[0].pos[0], pair[1].pos[0]);
@@ -289,7 +308,7 @@ mod tests {
         let scene = project.add_typed_branch(option, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
         connect(&mut project, quest, scene);
         assert!(project.delete_node(choice));
-        auto_layout(&mut project, false);
+        auto_layout(&mut project, false, METRICS);
         let parent_node = project.node(parent).unwrap();
         let scene_node = project.node(scene).unwrap();
         let center = |node: &crate::graph::GraphNode| node.pos[0] + node.width.clamp(160.0, 720.0) * 0.5;
@@ -310,7 +329,7 @@ mod tests {
         assert!(project.delete_node(nested));
         let parent = project.node(option).unwrap();
         assert_eq!(project.spine_child(parent, &[continuation]), Some(continuation));
-        auto_layout(&mut project, false);
+        auto_layout(&mut project, false, METRICS);
         let parent = project.node(option).unwrap();
         let child = project.node(continuation).unwrap();
         assert_eq!(parent.pos[0] + parent.width * 0.5, child.pos[0] + child.width * 0.5);
@@ -327,7 +346,7 @@ mod tests {
         connect(&mut project, scene1, quest);
         connect(&mut project, scene1, scene2);
         connect(&mut project, scene2, end);
-        auto_layout(&mut project, false);
+        auto_layout(&mut project, false, METRICS);
         let p1 = project.node(scene1).unwrap().pos;
         let p2 = project.node(scene2).unwrap().pos;
         let pe = project.node(end).unwrap().pos;
@@ -345,7 +364,7 @@ mod tests {
         let end = project.add_node(NodeKind::End, "end", [0.0, 0.0]);
         connect(&mut project, scene, state);
         connect(&mut project, state, end);
-        auto_layout(&mut project, false);
+        auto_layout(&mut project, false, METRICS);
         let scene_pos = project.node(scene).unwrap().pos;
         let state_pos = project.node(state).unwrap().pos;
         let end_pos = project.node(end).unwrap().pos;
@@ -364,7 +383,7 @@ mod tests {
         project.node_mut(title_page).unwrap().outputs[0].target = Some(chapter);
         connect(&mut project, chapter, scene);
         connect(&mut project, scene, state);
-        auto_layout(&mut project, false);
+        auto_layout(&mut project, false, METRICS);
         let expected_center = project.node(title_page).unwrap().pos[0] + 120.0;
         for id in [title_page, chapter, scene, state] {
             let node = project.node(id).unwrap();
@@ -385,7 +404,7 @@ mod tests {
         connect(&mut project, scene2, dialogue);
         connect(&mut project, dialogue, child);
         connect(&mut project, scene2, scene3);
-        auto_layout(&mut project, false);
+        auto_layout(&mut project, false, METRICS);
         let p1 = project.node(scene1).unwrap().pos;
         let p2 = project.node(scene2).unwrap().pos;
         let p3 = project.node(scene3).unwrap().pos;
@@ -407,7 +426,7 @@ mod tests {
         connect(&mut project, root, right);
         connect(&mut project, left, leaf);
         connect(&mut project, leaf, root);
-        auto_layout(&mut project, false);
+        auto_layout(&mut project, false, METRICS);
         for i in 0..project.nodes.len() {
             for other in &project.nodes[i + 1..] {
                 let a = project.nodes[i].pos;

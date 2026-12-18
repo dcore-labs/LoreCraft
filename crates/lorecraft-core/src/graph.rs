@@ -29,55 +29,18 @@ impl NodeKind {
     pub fn is_spine(self) -> bool {
         matches!(self, NodeKind::Scene | NodeKind::State | NodeKind::Chapter | NodeKind::Choice | NodeKind::End)
     }
-    pub fn label(self, lang: crate::i18n::Lang) -> &'static str {
-        match lang {
-            crate::i18n::Lang::En => match self {
-                NodeKind::TitlePage => "Title Page",
-                NodeKind::Scene => "Scene",
-                NodeKind::Quest => "Quest",
-                NodeKind::Choice => "Choice",
-                NodeKind::Option => "Option",
-                NodeKind::Todo => "TODO",
-                NodeKind::Lore => "Lore",
-                NodeKind::End => "End",
-                NodeKind::State => "State",
-                NodeKind::Chapter => "Chapter",
-            },
-            crate::i18n::Lang::Ru => match self {
-                NodeKind::TitlePage => "Титульный лист",
-                NodeKind::Scene => "Сцена",
-                NodeKind::Quest => "Квест",
-                NodeKind::Choice => "Выбор",
-                NodeKind::Option => "Вариант",
-                NodeKind::Todo => "TODO",
-                NodeKind::Lore => "Лор",
-                NodeKind::End => "Конец",
-                NodeKind::State => "Состояние",
-                NodeKind::Chapter => "Глава",
-            },
-        }
-    }
-
-    pub fn color(self) -> eframe::egui::Color32 {
+    pub fn english_name(self) -> &'static str {
         match self {
-            NodeKind::TitlePage => eframe::egui::Color32::from_rgb(200, 205, 214),
-            NodeKind::Todo => eframe::egui::Color32::from_rgb(245, 196, 48),
-            NodeKind::Scene => eframe::egui::Color32::from_rgb(0, 128, 255),
-            NodeKind::Quest => eframe::egui::Color32::from_rgb(0, 196, 154),
-            NodeKind::Choice => eframe::egui::Color32::from_rgb(155, 107, 255),
-            NodeKind::Option => eframe::egui::Color32::from_rgb(112, 132, 232),
-            NodeKind::Lore => eframe::egui::Color32::from_rgb(229, 169, 60),
-            NodeKind::End => eframe::egui::Color32::from_rgb(14, 15, 18),
-            NodeKind::State => eframe::egui::Color32::from_rgb(232, 114, 72),
-            NodeKind::Chapter => eframe::egui::Color32::from_rgb(78, 96, 178),
-        }
-    }
-
-    pub fn header_text_color(&self) -> eframe::egui::Color32 {
-        match self {
-            NodeKind::Scene | NodeKind::Choice | NodeKind::Option | NodeKind::State | NodeKind::Chapter => eframe::egui::Color32::WHITE,
-            NodeKind::TitlePage | NodeKind::Todo | NodeKind::Quest | NodeKind::Lore => eframe::egui::Color32::from_rgb(18, 20, 24),
-            NodeKind::End => eframe::egui::Color32::WHITE,
+            NodeKind::TitlePage => "Title Page",
+            NodeKind::Scene => "Scene",
+            NodeKind::Quest => "Quest",
+            NodeKind::Choice => "Choice",
+            NodeKind::Option => "Option",
+            NodeKind::Todo => "TODO",
+            NodeKind::Lore => "Lore",
+            NodeKind::End => "End",
+            NodeKind::State => "State",
+            NodeKind::Chapter => "Chapter",
         }
     }
 }

@@ -210,5 +210,15 @@
   "state.add": "Добавить",
   "state.add_change": "+ Добавить изменение",
   "create.state": "Меняет переменные персонажей во время плейтеста.",
-  "create.chapter": "Крупный разделитель основной сюжетной линии."
+  "create.chapter": "Крупный разделитель основной сюжетной линии.",
+  "node_kind.title_page": "Титульный лист",
+  "node_kind.scene": "Сцена",
+  "node_kind.quest": "Квест",
+  "node_kind.choice": "Выбор",
+  "node_kind.option": "Вариант",
+  "node_kind.todo": "TODO",
+  "node_kind.lore": "Лор",
+  "node_kind.end": "Конец",
+  "node_kind.state": "Состояние",
+  "node_kind.chapter": "Глава"
 }

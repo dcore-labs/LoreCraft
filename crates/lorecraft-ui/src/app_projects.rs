@@ -11,7 +11,7 @@ impl LoreCraftApp {
         }
         let below = self.canvas.node_rects.get(&src).map(|rect| rect.height() / self.project.zoom.max(0.01) + 50.0).unwrap_or(300.0);
         let branch = crate::i18n::t(self.lang, "node.branch");
-        let title = kind.label(self.lang);
+        let title = crate::i18n::node_label(kind, self.lang);
         let spine_child = self.project.node(src).and_then(|node| {
             node.outputs
                 .iter()
@@ -38,7 +38,12 @@ impl LoreCraftApp {
         };
         if created.is_some() {
             self.canvas.reset_layout_cache();
-            crate::layout::auto_layout_with_heights(&mut self.project, &self.canvas.node_heights, self.reading_mode);
+            crate::layout::auto_layout_with_heights(
+                &mut self.project,
+                &self.canvas.node_heights,
+                self.reading_mode,
+                crate::node_ui::layout_metrics(),
+            );
         }
         created
     }
@@ -48,7 +53,7 @@ impl LoreCraftApp {
         if let Some(scene) = self.project.nodes.iter_mut().find(|node| node.kind == NodeKind::Scene) {
             scene.title = format!("{} 1", crate::i18n::t(self.lang, "node.scene"));
         }
-        crate::layout::auto_layout(&mut self.project, self.reading_mode);
+        crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
         self.project_path = None;
         self.canvas = CanvasState::default();
         self.activate_first_node();
@@ -77,7 +82,7 @@ impl LoreCraftApp {
                 storage::add_recent(&path);
                 self.recent_files = storage::load_recent();
                 self.project = project;
-                crate::layout::auto_layout(&mut self.project, self.reading_mode);
+                crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
                 self.project_path = Some(path);
                 self.canvas = CanvasState::default();
                 self.activate_first_node();

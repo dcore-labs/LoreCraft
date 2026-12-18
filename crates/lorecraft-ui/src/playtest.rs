@@ -120,7 +120,7 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                     egui::ScrollArea::vertical().id_salt("playtest_story_scroll").auto_shrink([false, false]).show(ui, |ui| {
                         if let Some(n) = node {
                             ui.horizontal(|ui| {
-                                ui.colored_label(n.kind.color(), "●");
+                                ui.colored_label(crate::theme::node_color(n.kind), "●");
                                 ui.heading(&n.title);
                             });
                             if !n.location.trim().is_empty() {
@@ -212,8 +212,9 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                     } else if !targets.is_empty() {
                         ui.horizontal_wrapped(|ui| {
                             for (target, target_id) in &targets {
-                                let button = egui::Button::new(egui::RichText::new(&target.title).color(target.kind.header_text_color()))
-                                    .fill(target.kind.color());
+                                let button =
+                                    egui::Button::new(egui::RichText::new(&target.title).color(crate::theme::header_text_color(target.kind)))
+                                        .fill(crate::theme::node_color(target.kind));
                                 if ui.add(button).clicked() {
                                     if let Some(current_id) = state.current_id {
                                         state.history.push(current_id);

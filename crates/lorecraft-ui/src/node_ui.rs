@@ -143,8 +143,8 @@ pub fn show_node_content(
     let node_id = node.id;
     let width = node_width(node).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 }) * RENDER_SCALE;
     let card_center_x = node.pos[0] * RENDER_SCALE + width * 0.5;
-    let color = node.kind.color();
-    let header_text_color = node.kind.header_text_color();
+    let color = crate::theme::node_color(node.kind);
+    let header_text_color = crate::theme::header_text_color(node.kind);
     ui.set_min_width(width);
     ui.set_max_width(width);
     let inactive_stroke = if node.kind == NodeKind::End { egui::Color32::from_rgb(95, 100, 112) } else { egui::Color32::from_rgb(56, 60, 70) };
@@ -346,4 +346,8 @@ pub fn show_node_content(
     if hit.double_clicked() {
         *active_id = Some(node_id);
     }
+}
+
+pub fn layout_metrics() -> lorecraft_core::layout::LayoutMetrics {
+    lorecraft_core::layout::LayoutMetrics { wing_width: WING_W, wing_gap: WING_GAP }
 }

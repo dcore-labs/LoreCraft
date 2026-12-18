@@ -17,7 +17,7 @@ impl LoreCraftApp {
             self.project.pan = pan;
             self.project.zoom = zoom;
             self.active_id = active_id;
-            crate::layout::auto_layout(&mut self.project, self.reading_mode);
+            crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
             self.canvas.node_rects.clear();
             self.canvas.pending_center_id = active_id;
         }
@@ -32,7 +32,7 @@ impl LoreCraftApp {
             self.project.pan = pan;
             self.project.zoom = zoom;
             self.active_id = active_id;
-            crate::layout::auto_layout(&mut self.project, self.reading_mode);
+            crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
             self.canvas.node_rects.clear();
             self.canvas.pending_center_id = active_id;
         }
@@ -57,7 +57,7 @@ impl LoreCraftApp {
         match storage::load_autosave() {
             Ok(project) => {
                 self.project = project;
-                crate::layout::auto_layout(&mut self.project, self.reading_mode);
+                crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
                 self.project_path = storage::load_autosave_source_path();
                 self.canvas = CanvasState::default();
                 self.activate_first_node();

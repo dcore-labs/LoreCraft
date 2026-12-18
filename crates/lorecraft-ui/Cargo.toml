@@ -1,0 +1,19 @@
+[package]
+name = "lorecraft-ui"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "lorecraft"
+path = "src/main.rs"
+
+[dependencies]
+lorecraft-core = { path = "../lorecraft-core" }
+eframe = "0.31"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[lints]
+workspace = true
