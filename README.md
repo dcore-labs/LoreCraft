@@ -1,66 +1,62 @@
 [Русский](README.ru.md)
 
 <p align="center">
-  <img src="assets/icons/mascot.png" width="128" height="128" alt="LoreCraft mascot: sea-blue dragon">
+  <img src="assets/icons/mascot.png" width="128" height="128" alt="LoreCraft mascot">
 </p>
 
-<h1 align="center">LoreCraft MVP 3.0</h1>
+<h1 align="center">LoreCraft v0.1.0</h1>
 
-<p align="center"><b>Offline narrative workshop for game stories, quests, dialogue and worldbuilding.</b></p>
+<p align="center"><b>A minimalist offline narrative editor for games and worldbuilding.</b></p>
 
-LoreCraft is a native desktop editor built with Rust, `eframe` and `egui`. It stores projects as readable `.lorecraft` JSON files and works offline.
+LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. MVP 5.0 Core brings story planning, dialogue writing, and branching playtests into a local workspace. Projects are saved as readable `.lorecraft` JSON files.
 
-## How the editor works
+## Features
 
-The canvas arranges scenes as a vertical, Git-like story spine. Attach optional wings to a node to keep related writing nearby: **Lore** on the left, **Reference** on the left, and **Gameplay** on the right. Each wing can be edited or hidden independently.
+- **Story canvas** — A vertical story spine with parallel Chapter acts under a Title Page. Nodes include Title Page, Chapter, Scene, Dialogue, Choice, Option, State, Quest, Jump, End, and TODO.
+- **Dialogue and branching** — Edit full dialogue lines inline or use the script Focus Mode (`F11`). Choice options support Merge and Branch behavior with `redirect_target`.
+- **Writing views** — Attach Lore, Gameplay, and Reference wings to nodes. Use Reading Mode (`F10`), the flat Tree outline with search, collapse, and rename (`F2`), and the Story Bible.
+- **Characters and playtesting** — Maintain character records with a 16×16 pixel icon editor. Playtest v2 supports `F5` and `F6`.
+- **Project editing** — Undo and redo with `Ctrl+Z` and `Ctrl+Y`. Atomic saves, `.bak` backups, and crash recovery protect project files.
+- **Appearance** — Choose Dark or Paper light themes and English or Russian UI localization.
+- **Exports** — Generate clean Fountain, lossless project JSON, typed engine JSON, Markdown, or plain text.
 
-The **Tree** provides a Godot-style hierarchy with a text filter, context actions and a **Create Node** modal. New branches can be Scene, Quest, Dialogue or End. Click a tree row to select the node and center it on the canvas.
+## Workspace
 
-**Reading Mode** focuses the main narrative and hides side branches and gameplay/reference wings. **Focus Mode (`F11`)** opens the selected node in a distraction-reduced writing view, with a writing skeleton and optional five-minute sprint.
-
-Start **Branch Playtest** from the top menu to follow choices through the story graph. Undo and redo are available with `Ctrl+Z` and `Ctrl+Y`; `Ctrl+S` saves the project. LoreCraft keeps an autosave recovery draft and protects unsaved projects when closing. Export the project to Markdown (`.md`), Fountain (`.fountain`) or plain text (`.txt`).
-
-## Philosophy and colors
-
-LoreCraft keeps the main plot readable from top to bottom while letting world notes, references and mechanics sit beside the scene where they matter. Color makes node roles easy to scan: Scene is blue, Quest is teal, Dialogue is violet, Lore is amber, and End is light. Wings use the matching amber for Lore, slate gray for Reference, and teal for Gameplay.
-
-## Controls
-
-| Action | Control |
+| Crate | Purpose |
 |---|---|
-| Pan canvas | Middle or right mouse button, or `Space` + left mouse button |
-| Zoom | Mouse wheel (`20%`–`200%`) |
-| Edit a node | Click or double-click, then use the Inspector |
-| Focus Mode | `F11` |
-| Save / undo / redo | `Ctrl+S` / `Ctrl+Z` / `Ctrl+Y` |
+| `crates/lorecraft-core` | Pure Rust domain, layout, validation, and export library |
+| `crates/lorecraft-ui` | Native eframe/egui desktop app, with `lorecraft` as its default binary |
+| `crates/lorecraft-cli` | Command-line validation, statistics, and export |
+| `crates/lorecraft-mcp` | Read-only stdio MCP server exposing `lorecraft_validate`, `lorecraft_stats`, and `lorecraft_export` |
 
 ## Quick Start
 
-Requires [Rust](https://www.rust-lang.org/tools/install).
+Install [Rust](https://www.rust-lang.org/tools/install), then run these commands from the workspace root.
 
 ```powershell
-git clone https://github.com/YOUR_NICK/lorecraft
-cd lorecraft
 cargo run
+cargo test --workspace
+```
 
-# Build a release executable
-cargo build --release
+Use the CLI with a saved project.
+
+```powershell
+cargo run -p lorecraft-cli -- validate story.lorecraft
+cargo run -p lorecraft-cli -- stats story.lorecraft --json
+cargo run -p lorecraft-cli -- export story.lorecraft --format markdown --output story.md
+```
+
+Launch the MCP server as a stdio process from an MCP client.
+
+```powershell
+cargo run -q -p lorecraft-mcp
 ```
 
 ## Roadmap
 
-### MVP 4.0
-
-- **Characters and State:** reusable character records and story state tracking.
-- **Chapters and Acts:** group the story spine into larger narrative sections.
-- **Interactive dialogue:** richer dialogue trees with conditions and choices.
-
-## Fonts and stack
-
-- GUI: `eframe` / `egui`
-- Project format and dialogs: `serde`, `serde_json`, `rfd`, `image`
-- Embedded fonts: JetBrains Mono, PT Mono and Courier Prime (SIL OFL 1.1)
+- **0.2.0** — Planned media and annotation nodes for Image, Drawing, and Comment.
+- **LoreHarness** — A future companion tool.
 
 ## License
 
-MIT. See [LICENSE-MIT](LICENSE-MIT).
+Copyright D-Core Labs. Licensed under [MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE).
