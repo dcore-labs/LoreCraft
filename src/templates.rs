@@ -46,7 +46,7 @@ fn set_icon_pixel(icon: &mut [u32], x: usize, y: usize, color: u32) {
 
 pub fn insert_skeleton_for(kind: NodeKind, content: &mut String, lang: Lang) {
     let tpl = match (kind, lang) {
-        (NodeKind::TitlePage | NodeKind::Todo | NodeKind::State | NodeKind::Chapter, _) => "",
+        (NodeKind::TitlePage | NodeKind::Todo | NodeKind::State | NodeKind::Chapter | NodeKind::Option, _) => "",
         (NodeKind::Scene, Lang::En) => {
             "[LOCATION & MOOD]\nWhere does the scene happen, and what does the player feel?\n\n[EVENT]\nWhat happens here?\n\n[HOOKS]\nWhere does this lead next?\n"
         }
@@ -59,10 +59,10 @@ pub fn insert_skeleton_for(kind: NodeKind, content: &mut String, lang: Lang) {
         (NodeKind::Quest, Lang::Ru) => {
             "[ЗАВЯЗКА]\nКто даёт квест и в чём проблема?\n\n[ЦЕЛЬ ИГРОКА]\nЧто нужно сделать?\n\n[ВЫБОР И РАЗВИЛКИ]\nКакие есть пути решения?\n\n[НАГРАДА / ИСХОД]\nЧем всё заканчивается?\n"
         }
-        (NodeKind::Dialogue, Lang::En) => {
+        (NodeKind::Choice, Lang::En) => {
             "[NPC STATE]\nMood, goal, and hidden motive.\n\n[LINES]\n- NPC: ...\n- Player: ...\n\n[PLAYER OPTIONS]\n1) ...\n2) ...\n"
         }
-        (NodeKind::Dialogue, Lang::Ru) => {
+        (NodeKind::Choice, Lang::Ru) => {
             "[СОСТОЯНИЕ NPC]\nНастроение, цель и скрытый мотив.\n\n[РЕПЛИКИ]\n— Персонаж: ...\n— Игрок: ...\n\n[ВАРИАНТЫ ОТВЕТА]\n1) ...\n2) ...\n"
         }
         (NodeKind::Lore, Lang::En) => {

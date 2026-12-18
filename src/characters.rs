@@ -24,25 +24,42 @@ pub struct Character {
 }
 
 pub fn flood_fill_icon(pixels: &mut [u32], x: usize, y: usize, new_color: u32) {
-    if x >= ICON_SIZE || y >= ICON_SIZE || pixels.len() != ICON_SIZE * ICON_SIZE { return; }
+    if x >= ICON_SIZE || y >= ICON_SIZE || pixels.len() != ICON_SIZE * ICON_SIZE {
+        return;
+    }
     let start = y * ICON_SIZE + x;
     let target = pixels[start];
-    if target == new_color { return; }
+    if target == new_color {
+        return;
+    }
     let mut pending = vec![start];
     while let Some(index) = pending.pop() {
-        if pixels.get(index).copied() != Some(target) { continue; }
+        if pixels.get(index).copied() != Some(target) {
+            continue;
+        }
         pixels[index] = new_color;
         let px = index % ICON_SIZE;
         let py = index / ICON_SIZE;
-        if px > 0 { pending.push(index - 1); }
-        if px + 1 < ICON_SIZE { pending.push(index + 1); }
-        if py > 0 { pending.push(index - ICON_SIZE); }
-        if py + 1 < ICON_SIZE { pending.push(index + ICON_SIZE); }
+        if px > 0 {
+            pending.push(index - 1);
+        }
+        if px + 1 < ICON_SIZE {
+            pending.push(index + 1);
+        }
+        if py > 0 {
+            pending.push(index - ICON_SIZE);
+        }
+        if py + 1 < ICON_SIZE {
+            pending.push(index + ICON_SIZE);
+        }
     }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
-pub enum StateOp { Set, Add }
+pub enum StateOp {
+    Set,
+    Add,
+}
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct StateChange {
@@ -78,11 +95,14 @@ mod tests {
     #[test]
     fn state_changes_set_add_and_create_keys() {
         let mut vars = HashMap::from([(1, vec![StateVar { key: "trust".into(), value: "2".into() }])]);
-        apply_state_changes(&mut vars, &[
-            StateChange { character_id: 1, key: "trust".into(), op: StateOp::Add, value: "10".into() },
-            StateChange { character_id: 1, key: "mood".into(), op: StateOp::Set, value: "calm".into() },
-            StateChange { character_id: 1, key: "trust".into(), op: StateOp::Set, value: "5".into() },
-        ]);
+        apply_state_changes(
+            &mut vars,
+            &[
+                StateChange { character_id: 1, key: "trust".into(), op: StateOp::Add, value: "10".into() },
+                StateChange { character_id: 1, key: "mood".into(), op: StateOp::Set, value: "calm".into() },
+                StateChange { character_id: 1, key: "trust".into(), op: StateOp::Set, value: "5".into() },
+            ],
+        );
         assert_eq!(vars[&1].iter().find(|var| var.key == "trust").map(|var| var.value.as_str()), Some("5"));
         assert_eq!(vars[&1].iter().find(|var| var.key == "mood").map(|var| var.value.as_str()), Some("calm"));
     }
@@ -90,7 +110,9 @@ mod tests {
     #[test]
     fn flood_fill_changes_only_connected_pixels_and_handles_invalid_input() {
         let mut pixels = vec![0; ICON_SIZE * ICON_SIZE];
-        for y in 0..ICON_SIZE { pixels[y * ICON_SIZE + 8] = 1; }
+        for y in 0..ICON_SIZE {
+            pixels[y * ICON_SIZE + 8] = 1;
+        }
         flood_fill_icon(&mut pixels, 0, 0, 2);
         assert_eq!(pixels[0], 2);
         assert_eq!(pixels[ICON_SIZE - 1], 0);

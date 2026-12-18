@@ -60,9 +60,7 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                 ui.label(egui::RichText::new(t(app.lang, "welcome.quickstart")).strong());
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
-                    let presets = [
-                        (Preset::Chronicle, t(app.lang, "welcome.chronicle")),
-                    ];
+                    let presets = [(Preset::Chronicle, t(app.lang, "welcome.chronicle"))];
                     for (preset, label) in presets {
                         egui::Frame::group(ui.style()).show(ui, |ui| {
                             let btn = egui::Button::new(format!("{}\n{}", label, t(app.lang, "welcome.template")))

@@ -147,7 +147,7 @@ fn generate_export_text(project: &crate::graph::LoreCraftProject, extension: &st
                     if node.kind == crate::graph::NodeKind::TitlePage {
                         continue;
                     }
-                    if matches!(node.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::Quest | crate::graph::NodeKind::Dialogue)
+                    if matches!(node.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::Quest | crate::graph::NodeKind::Choice)
                         && !node.location.trim().is_empty()
                     {
                         lines.push(node.location.clone());

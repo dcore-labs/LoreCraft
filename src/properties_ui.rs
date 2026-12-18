@@ -128,6 +128,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let active_id = app.active_id;
         let characters = app.project.characters.clone();
+        let redirect_nodes: Vec<_> = app.project.nodes.iter().filter(|node| node.kind.is_spine()).map(|node| (node.id, node.title.clone())).collect();
         if let Some(id) = active_id {
             if let Some(node) = app.project.node_mut(id) {
                 if node.kind == NodeKind::TitlePage {
@@ -150,20 +151,46 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         let mut remove = None;
                         for (index, change) in node.state_changes.iter_mut().enumerate() {
                             ui.horizontal_wrapped(|ui| {
-                                egui::ComboBox::from_id_salt(("state_character", id, index)).selected_text(characters.iter().find(|character| character.id == change.character_id).map(|character| character.name.to_uppercase()).unwrap_or_else(|| "—".to_string())).show_ui(ui, |ui| {
-                                    for character in &characters { ui.selectable_value(&mut change.character_id, character.id, character.name.to_uppercase()); }
-                                });
+                                egui::ComboBox::from_id_salt(("state_character", id, index))
+                                    .selected_text(
+                                        characters
+                                            .iter()
+                                            .find(|character| character.id == change.character_id)
+                                            .map(|character| character.name.to_uppercase())
+                                            .unwrap_or_else(|| "—".to_string()),
+                                    )
+                                    .show_ui(ui, |ui| {
+                                        for character in &characters {
+                                            ui.selectable_value(&mut change.character_id, character.id, character.name.to_uppercase());
+                                        }
+                                    });
                                 ui.text_edit_singleline(&mut change.key);
-                                egui::ComboBox::from_id_salt(("state_op", id, index)).selected_text(match change.op { crate::characters::StateOp::Set => t(app.lang, "state.set"), crate::characters::StateOp::Add => t(app.lang, "state.add") }).show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut change.op, crate::characters::StateOp::Set, t(app.lang, "state.set"));
-                                    ui.selectable_value(&mut change.op, crate::characters::StateOp::Add, t(app.lang, "state.add"));
-                                });
+                                egui::ComboBox::from_id_salt(("state_op", id, index))
+                                    .selected_text(match change.op {
+                                        crate::characters::StateOp::Set => t(app.lang, "state.set"),
+                                        crate::characters::StateOp::Add => t(app.lang, "state.add"),
+                                    })
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(&mut change.op, crate::characters::StateOp::Set, t(app.lang, "state.set"));
+                                        ui.selectable_value(&mut change.op, crate::characters::StateOp::Add, t(app.lang, "state.add"));
+                                    });
                                 ui.text_edit_singleline(&mut change.value);
-                                if ui.small_button("×").clicked() { remove = Some(index); }
+                                if ui.small_button("×").clicked() {
+                                    remove = Some(index);
+                                }
                             });
                         }
-                        if let Some(index) = remove { node.state_changes.remove(index); }
-                        if ui.button(t(app.lang, "state.add_change")).clicked() { node.state_changes.push(crate::characters::StateChange { character_id: characters.first().map(|character| character.id).unwrap_or(0), key: String::new(), op: crate::characters::StateOp::Set, value: String::new() }); }
+                        if let Some(index) = remove {
+                            node.state_changes.remove(index);
+                        }
+                        if ui.button(t(app.lang, "state.add_change")).clicked() {
+                            node.state_changes.push(crate::characters::StateChange {
+                                character_id: characters.first().map(|character| character.id).unwrap_or(0),
+                                key: String::new(),
+                                op: crate::characters::StateOp::Set,
+                                value: String::new(),
+                            });
+                        }
                     }
                     ui.label(t(app.lang, "props.type"));
                     ui.horizontal(|ui| {
@@ -172,7 +199,31 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     });
                     ui.label(t(app.lang, "props.name"));
                     ui.text_edit_singleline(&mut node.title);
-                    if matches!(node.kind, NodeKind::Scene | NodeKind::Quest | NodeKind::Dialogue) {
+                    if node.kind == NodeKind::Option {
+                        ui.label(t(app.lang, "option.mode"));
+                        egui::ComboBox::from_id_salt(("option_mode", id))
+                            .selected_text(match node.option_mode {
+                                crate::graph::OptionMode::Merge => t(app.lang, "option.merge"),
+                                crate::graph::OptionMode::Branch => t(app.lang, "option.branch"),
+                            })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut node.option_mode, crate::graph::OptionMode::Merge, t(app.lang, "option.merge"));
+                                ui.selectable_value(&mut node.option_mode, crate::graph::OptionMode::Branch, t(app.lang, "option.branch"));
+                            });
+                        ui.label(t(app.lang, "option.redirect"));
+                        let selected = node
+                            .redirect_target
+                            .and_then(|target| redirect_nodes.iter().find(|(id, _)| *id == target))
+                            .map(|(_, title)| title.as_str())
+                            .unwrap_or_else(|| t(app.lang, "option.none"));
+                        egui::ComboBox::from_id_salt(("option_redirect", id)).selected_text(selected).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut node.redirect_target, None, t(app.lang, "option.none"));
+                            for (target, title) in &redirect_nodes {
+                                ui.selectable_value(&mut node.redirect_target, Some(*target), title);
+                            }
+                        });
+                    }
+                    if matches!(node.kind, NodeKind::Scene | NodeKind::Quest | NodeKind::Choice) {
                         ui.label(t(app.lang, "location.label"));
                         ui.add(egui::TextEdit::singleline(&mut node.location).hint_text(t(app.lang, "location.hint")));
                     }
@@ -237,7 +288,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         if ui.add_sized([ui.available_width(), 26.0], egui::Button::new(t(app.lang, "props.skeleton"))).clicked() {
             let lang = app.lang;
             if let Some(node) = app.active_node_mut() {
-                let kind = node.kind.clone();
+                let kind = node.kind;
                 templates::insert_skeleton_for(kind, &mut node.content, lang);
             }
         }
@@ -279,13 +330,19 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
         .open(&mut open)
         .show(ctx, |ui| {
             let title_page_source = source.and_then(|id| app.project.node(id)).is_some_and(|node| node.kind == NodeKind::TitlePage);
-            let spine = [(NodeKind::Chapter, "create.chapter"), (NodeKind::Scene, "create.scene"), (NodeKind::State, "create.state"), (NodeKind::End, "create.end")];
-            let branches = [(NodeKind::Quest, "create.quest"), (NodeKind::Dialogue, "create.dialogue"), (NodeKind::Todo, "create.todo")];
+            let spine = [
+                (NodeKind::Chapter, "create.chapter"),
+                (NodeKind::Scene, "create.scene"),
+                (NodeKind::State, "create.state"),
+                (NodeKind::End, "create.end"),
+            ];
+            let branches = [(NodeKind::Quest, "create.quest"), (NodeKind::Choice, "create.dialogue"), (NodeKind::Todo, "create.todo")];
             for (group_key, nodes) in [("create.group_spine", spine.as_slice()), ("create.group_branch", branches.as_slice())] {
-                let visible: Vec<_> = nodes.iter().copied().filter(|(kind, _)| {
-                    !title_page_source || matches!(kind, NodeKind::Scene | NodeKind::Chapter)
-                }).collect();
-                if visible.is_empty() { continue; }
+                let visible: Vec<_> =
+                    nodes.iter().copied().filter(|(kind, _)| !title_page_source || matches!(kind, NodeKind::Scene | NodeKind::Chapter)).collect();
+                if visible.is_empty() {
+                    continue;
+                }
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new(t(app.lang, group_key)).strong().color(theme::ACCENT));
                 for (kind, key) in visible {
@@ -294,7 +351,9 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
                         ui.horizontal(|ui| {
                             ui.colored_label(kind.color(), "●");
                             ui.vertical(|ui| {
-                                if ui.button(egui::RichText::new(kind.label(app.lang)).strong()).clicked() { selected = Some(kind); }
+                                if ui.button(egui::RichText::new(kind.label(app.lang)).strong()).clicked() {
+                                    selected = Some(kind);
+                                }
                                 ui.label(egui::RichText::new(t(app.lang, key)).small());
                             });
                         });

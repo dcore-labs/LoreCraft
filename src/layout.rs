@@ -33,7 +33,8 @@ pub fn auto_layout_filtered(project: &mut LoreCraftProject, heights: &HashMap<u6
             continue;
         }
         let width = subtree_width(id, project, &ids, reading_mode, &mut HashSet::new());
-        place(id, root_x, 0.0, project, &ids, heights, reading_mode, &mut visited, &mut positions);
+        let mut context = Placement { project, ids: &ids, heights, reading_mode, visited: &mut visited, positions: &mut positions };
+        place(id, root_x, 0.0, &mut context);
         root_x += width + H_GAP;
     }
     for node in &mut project.nodes {
@@ -49,9 +50,8 @@ fn children(id: u64, project: &LoreCraftProject, ids: &HashSet<u64>) -> Vec<u64>
 
 fn split_children(id: u64, project: &LoreCraftProject, ids: &HashSet<u64>) -> (Option<u64>, Vec<u64>) {
     let kids = children(id, project, ids);
-    let spine = kids.iter().position(|child| project.node(*child).is_some_and(|node| node.kind.is_spine()));
-    let spine_child = spine.map(|index| kids[index]);
-    let sides = kids.into_iter().enumerate().filter_map(|(index, child)| (Some(index) != spine).then_some(child)).collect();
+    let spine_child = project.node(id).and_then(|node| project.spine_child(node, &kids));
+    let sides = kids.into_iter().filter(|child| Some(*child) != spine_child).collect();
     (spine_child, sides)
 }
 
@@ -80,36 +80,52 @@ fn node_width(project: &LoreCraftProject, id: u64) -> f32 {
     project.node(id).map(|n| n.width.clamp(160.0, 720.0).max(if n.kind == crate::graph::NodeKind::Chapter { 320.0 } else { 0.0 })).unwrap_or(240.0)
 }
 
-fn place(
-    id: u64,
-    x: f32,
-    y: f32,
-    project: &LoreCraftProject,
-    ids: &HashSet<u64>,
-    heights: &HashMap<u64, f32>,
+struct Placement<'a> {
+    project: &'a LoreCraftProject,
+    ids: &'a HashSet<u64>,
+    heights: &'a HashMap<u64, f32>,
     reading_mode: bool,
-    visited: &mut HashSet<u64>,
-    positions: &mut HashMap<u64, [f32; 2]>,
-) -> f32 {
-    if !visited.insert(id) {
-        return positions.get(&id).map(|pos| pos[1] + heights.get(&id).copied().unwrap_or(DEFAULT_CARD_H).max(DEFAULT_CARD_H)).unwrap_or(y);
+    visited: &'a mut HashSet<u64>,
+    positions: &'a mut HashMap<u64, [f32; 2]>,
+}
+
+fn place(id: u64, x: f32, y: f32, context: &mut Placement<'_>) -> f32 {
+    let project = context.project;
+    let ids = context.ids;
+    let heights = context.heights;
+    let reading_mode = context.reading_mode;
+    if !context.visited.insert(id) {
+        return context.positions.get(&id).map(|pos| pos[1] + heights.get(&id).copied().unwrap_or(DEFAULT_CARD_H).max(DEFAULT_CARD_H)).unwrap_or(y);
     }
-    positions.insert(id, [x, y]);
+    context.positions.insert(id, [x, y]);
     let (spine, sides) = split_children(id, project, ids);
     let bottom = y + heights.get(&id).copied().unwrap_or(DEFAULT_CARD_H).max(DEFAULT_CARD_H);
+    // Keep side branches from placing shared spine descendants first.
+    let mut reserved = Vec::new();
+    let mut next = spine;
+    while let Some(child) = next {
+        if !context.visited.insert(child) {
+            break;
+        }
+        reserved.push(child);
+        next = split_children(child, project, ids).0;
+    }
     let mut side_x = x + node_width(project, id) + right_extra(project, id, reading_mode) + H_GAP;
     let mut max_bottom_y = bottom;
     for child in sides {
         let child_left = left_extra(project, child, reading_mode);
         let width = subtree_width(child, project, ids, reading_mode, &mut HashSet::new());
-        max_bottom_y = max_bottom_y.max(place(child, side_x + child_left, bottom + 40.0, project, ids, heights, reading_mode, visited, positions));
+        max_bottom_y = max_bottom_y.max(place(child, side_x + child_left, bottom + 40.0, context));
         side_x += width + H_GAP;
+    }
+    for child in reserved {
+        context.visited.remove(&child);
     }
     if let Some(child) = spine {
         let parent_width = node_width(project, id);
         let child_width = node_width(project, child);
         let child_x = x + (parent_width - child_width) * 0.5;
-        max_bottom_y = max_bottom_y.max(place(child, child_x, max_bottom_y + V_GAP, project, ids, heights, reading_mode, visited, positions));
+        max_bottom_y = max_bottom_y.max(place(child, child_x, max_bottom_y + V_GAP, context));
     }
     max_bottom_y
 }
@@ -122,6 +138,44 @@ mod tests {
     fn connect(project: &mut LoreCraftProject, from: u64, to: u64) {
         let id = project.alloc_id();
         project.node_mut(from).unwrap().outputs.push(OutputPort { id, label: String::new(), target: Some(to) });
+    }
+
+    #[test]
+    fn deleting_choice_keeps_reparented_scene_on_spine() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let parent = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let choice = project.add_typed_branch(parent, NodeKind::Choice, 300.0, "Branch", "Choice").unwrap();
+        let option = project.node(choice).unwrap().outputs[0].target.unwrap();
+        let quest = project.add_typed_branch(option, NodeKind::Quest, 300.0, "Branch", "Quest").unwrap();
+        let scene = project.add_typed_branch(option, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+        connect(&mut project, quest, scene);
+        assert!(project.delete_node(choice));
+        auto_layout(&mut project, false);
+        let parent_node = project.node(parent).unwrap();
+        let scene_node = project.node(scene).unwrap();
+        let center = |node: &crate::graph::GraphNode| node.pos[0] + node.width.clamp(160.0, 720.0) * 0.5;
+        assert_eq!(center(parent_node), center(scene_node));
+        assert!(scene_node.pos[1] > parent_node.pos[1]);
+        assert!(project.node(quest).is_some());
+    }
+
+    #[test]
+    fn deleting_nested_choice_promotes_scene_under_option() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let choice = project.add_typed_branch(scene, NodeKind::Choice, 300.0, "Branch", "Choice").unwrap();
+        let option = project.node(choice).unwrap().outputs[0].target.unwrap();
+        let nested = project.add_typed_branch(option, NodeKind::Choice, 300.0, "Branch", "Choice").unwrap();
+        let nested_option = project.node(nested).unwrap().outputs[0].target.unwrap();
+        let continuation = project.add_typed_branch(nested_option, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+        assert!(project.delete_node(nested));
+        let parent = project.node(option).unwrap();
+        assert_eq!(project.spine_child(parent, &[continuation]), Some(continuation));
+        auto_layout(&mut project, false);
+        let parent = project.node(option).unwrap();
+        let child = project.node(continuation).unwrap();
+        assert_eq!(parent.pos[0] + parent.width * 0.5, child.pos[0] + child.width * 0.5);
+        assert!(child.pos[1] > parent.pos[1]);
     }
 
     #[test]
@@ -186,7 +240,7 @@ mod tests {
         let scene1 = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
         let scene2 = project.add_node(NodeKind::Scene, "scene 2", [0.0, 0.0]);
         let scene3 = project.add_node(NodeKind::Scene, "scene 3", [0.0, 0.0]);
-        let dialogue = project.add_node(NodeKind::Dialogue, "dialogue", [0.0, 0.0]);
+        let dialogue = project.add_node(NodeKind::Choice, "dialogue", [0.0, 0.0]);
         let child = project.add_node(NodeKind::Quest, "child", [0.0, 0.0]);
         connect(&mut project, scene1, scene2);
         connect(&mut project, scene2, dialogue);
@@ -208,7 +262,7 @@ mod tests {
         let mut project = LoreCraftProject::new_empty("test");
         let root = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
         let left = project.add_node(NodeKind::Quest, "left", [0.0, 0.0]);
-        let right = project.add_node(NodeKind::Dialogue, "right", [0.0, 0.0]);
+        let right = project.add_node(NodeKind::Choice, "right", [0.0, 0.0]);
         let leaf = project.add_node(NodeKind::Scene, "leaf", [0.0, 0.0]);
         connect(&mut project, root, left);
         connect(&mut project, root, right);

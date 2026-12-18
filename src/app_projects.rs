@@ -28,11 +28,7 @@ impl LoreCraftApp {
             }
         } else {
             let plot_child = self.project.node(src).is_some_and(|node| {
-                node.outputs
-                    .iter()
-                    .filter_map(|port| port.target)
-                    .filter_map(|id| self.project.node(id))
-                    .any(|child| child.kind.is_spine())
+                node.outputs.iter().filter_map(|port| port.target).filter_map(|id| self.project.node(id)).any(|child| child.kind.is_spine())
             });
             if kind != NodeKind::Scene || !plot_child {
                 self.project.add_typed_branch(src, kind, below, branch, title)
@@ -105,7 +101,14 @@ impl LoreCraftApp {
         let (path, is_new) = match &self.project_path {
             Some(p) => (p.clone(), false),
             None => match storage::pick_new_project_path(
-                self.project.nodes.iter().find(|node| node.kind == NodeKind::TitlePage).and_then(|node| node.title_page.as_ref()).map(|meta| meta.title.trim()).filter(|title| !title.is_empty()).unwrap_or(&self.project.project_name),
+                self.project
+                    .nodes
+                    .iter()
+                    .find(|node| node.kind == NodeKind::TitlePage)
+                    .and_then(|node| node.title_page.as_ref())
+                    .map(|meta| meta.title.trim())
+                    .filter(|title| !title.is_empty())
+                    .unwrap_or(&self.project.project_name),
             ) {
                 Some(p) => (p, true),
                 None => return false,
@@ -168,9 +171,7 @@ mod dirty_tests {
     use super::*;
     #[test]
     fn position_change_does_not_make_project_dirty() {
-        let mut app = LoreCraftApp::default();
-        app.project = LoreCraftProject::new_empty("test");
-        app.has_open_project = true;
+        let mut app = LoreCraftApp { project: LoreCraftProject::new_empty("test"), has_open_project: true, ..Default::default() };
         app.mark_saved_snapshot();
         app.project.nodes[0].pos = [42.0, 84.0];
         assert!(!app.is_dirty());

@@ -5,6 +5,19 @@ type Snapshot = (Vec<GraphNode>, Option<u64>, u64);
 const HISTORY_LIMIT: usize = 61;
 const TEXT_DEBOUNCE: Duration = Duration::from_millis(500);
 
+fn same_nodes(left: &[GraphNode], right: &[GraphNode]) -> bool {
+    left.len() == right.len()
+        && left.iter().zip(right).all(|(left, right)| {
+            if left.pos == right.pos {
+                left == right
+            } else {
+                let mut node = right.clone();
+                node.pos = left.pos;
+                left == &node
+            }
+        })
+}
+
 #[derive(Default)]
 pub struct HistoryState {
     snapshots: Vec<Snapshot>,
@@ -42,9 +55,23 @@ impl HistoryState {
         self.pending_since.is_some()
     }
 
+    pub fn record(&mut self, nodes: &[GraphNode], active_id: Option<u64>, next_id: u64) {
+        let committed = &self.snapshots[self.cursor];
+        if same_nodes(&committed.0, nodes) && committed.2 == next_id {
+            self.snapshots[self.cursor].1 = active_id;
+            self.pending = None;
+            self.pending_since = None;
+            self.pointer_gesture = false;
+        } else {
+            self.pending = Some((nodes.to_vec(), active_id, next_id));
+            self.commit_pending();
+        }
+    }
+
     pub fn observe(&mut self, nodes: &[GraphNode], active_id: Option<u64>, next_id: u64, pointer_down: bool, now: Instant) {
         let committed = &self.snapshots[self.cursor];
-        if committed.0 == nodes && committed.2 == next_id {
+        let unchanged = if pointer_down || self.pointer_gesture { committed.0 == nodes } else { same_nodes(&committed.0, nodes) };
+        if unchanged && committed.2 == next_id {
             self.snapshots[self.cursor].1 = active_id;
             self.pending = None;
             self.pending_since = None;
@@ -63,7 +90,7 @@ impl HistoryState {
         if self.pointer_gesture {
             self.pending = Some(current);
             self.commit_pending();
-        } else if self.pending.as_ref() != Some(&current) {
+        } else if !self.pending.as_ref().is_some_and(|pending| same_nodes(&pending.0, nodes) && pending.1 == active_id && pending.2 == next_id) {
             self.pending = Some(current);
             self.pending_since = Some(now);
         } else if self.pending_since.is_some_and(|since| now.duration_since(since) >= TEXT_DEBOUNCE) {
@@ -111,6 +138,25 @@ mod tests {
     use super::HistoryState;
     use crate::graph::LoreCraftProject;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn layout_after_delete_does_not_add_an_undo_step() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let parent = project.nodes.iter().find(|node| node.kind == crate::graph::NodeKind::Scene).unwrap().id;
+        let choice = project.add_typed_branch(parent, crate::graph::NodeKind::Choice, 300.0, "Branch", "Choice").unwrap();
+        let before = project.nodes.clone();
+        let mut history = HistoryState::new(&project.nodes, Some(choice), project.next_id);
+        assert!(project.delete_node(choice));
+        history.record(&project.nodes, Some(parent), project.next_id);
+        for node in &mut project.nodes {
+            node.pos[1] += 50.0;
+        }
+        let now = Instant::now();
+        history.observe(&project.nodes, Some(parent), project.next_id, false, now);
+        history.observe(&project.nodes, Some(parent), project.next_id, false, now + Duration::from_secs(1));
+        assert_eq!(history.undo().unwrap().0, before);
+        assert!(history.undo().is_none());
+    }
 
     #[test]
     fn pointer_drag_is_one_history_step_on_release() {

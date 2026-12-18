@@ -1,7 +1,7 @@
 #[path = "graph_branches.rs"]
 mod branches;
-use serde::{Deserialize, Serialize};
 use crate::characters::{Character, StateChange};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashSet, VecDeque};
 
 pub fn default_node_width() -> f32 {
@@ -14,7 +14,9 @@ pub enum NodeKind {
     #[default]
     Scene,
     Quest,
-    Dialogue,
+    #[serde(alias = "Dialogue")]
+    Choice,
+    Option,
     Todo,
     Lore,
     End,
@@ -23,14 +25,17 @@ pub enum NodeKind {
 }
 
 impl NodeKind {
-    pub fn is_spine(self) -> bool { matches!(self, NodeKind::Scene | NodeKind::State | NodeKind::Chapter | NodeKind::End) }
+    pub fn is_spine(self) -> bool {
+        matches!(self, NodeKind::Scene | NodeKind::State | NodeKind::Chapter | NodeKind::Choice | NodeKind::End)
+    }
     pub fn label(self, lang: crate::i18n::Lang) -> &'static str {
         match lang {
             crate::i18n::Lang::En => match self {
                 NodeKind::TitlePage => "Title Page",
                 NodeKind::Scene => "Scene",
                 NodeKind::Quest => "Quest",
-                NodeKind::Dialogue => "Dialogue",
+                NodeKind::Choice => "Choice",
+                NodeKind::Option => "Option",
                 NodeKind::Todo => "TODO",
                 NodeKind::Lore => "Lore",
                 NodeKind::End => "End",
@@ -41,7 +46,8 @@ impl NodeKind {
                 NodeKind::TitlePage => "Титульный лист",
                 NodeKind::Scene => "Сцена",
                 NodeKind::Quest => "Квест",
-                NodeKind::Dialogue => "Диалог",
+                NodeKind::Choice => "Выбор",
+                NodeKind::Option => "Вариант",
                 NodeKind::Todo => "TODO",
                 NodeKind::Lore => "Лор",
                 NodeKind::End => "Конец",
@@ -57,7 +63,8 @@ impl NodeKind {
             NodeKind::Todo => eframe::egui::Color32::from_rgb(245, 196, 48),
             NodeKind::Scene => eframe::egui::Color32::from_rgb(0, 128, 255),
             NodeKind::Quest => eframe::egui::Color32::from_rgb(0, 196, 154),
-            NodeKind::Dialogue => eframe::egui::Color32::from_rgb(155, 107, 255),
+            NodeKind::Choice => eframe::egui::Color32::from_rgb(155, 107, 255),
+            NodeKind::Option => eframe::egui::Color32::from_rgb(112, 132, 232),
             NodeKind::Lore => eframe::egui::Color32::from_rgb(229, 169, 60),
             NodeKind::End => eframe::egui::Color32::from_rgb(14, 15, 18),
             NodeKind::State => eframe::egui::Color32::from_rgb(232, 114, 72),
@@ -67,11 +74,18 @@ impl NodeKind {
 
     pub fn header_text_color(&self) -> eframe::egui::Color32 {
         match self {
-            NodeKind::Scene | NodeKind::Dialogue | NodeKind::State | NodeKind::Chapter => eframe::egui::Color32::WHITE,
+            NodeKind::Scene | NodeKind::Choice | NodeKind::Option | NodeKind::State | NodeKind::Chapter => eframe::egui::Color32::WHITE,
             NodeKind::TitlePage | NodeKind::Todo | NodeKind::Quest | NodeKind::Lore => eframe::egui::Color32::from_rgb(18, 20, 24),
             NodeKind::End => eframe::egui::Color32::WHITE,
         }
     }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum OptionMode {
+    #[default]
+    Merge,
+    Branch,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default, Hash)]
@@ -127,6 +141,10 @@ pub struct GraphNode {
     pub reference_hidden: bool,
     #[serde(default)]
     pub state_changes: Vec<StateChange>,
+    #[serde(default)]
+    pub option_mode: OptionMode,
+    #[serde(default)]
+    pub redirect_target: Option<u64>,
 }
 
 impl GraphNode {
@@ -203,7 +221,9 @@ impl LoreCraftProject {
                 lore_hidden: false,
                 gameplay_hidden: false,
                 reference_hidden: false,
-            state_changes: Vec::new(),
+                state_changes: Vec::new(),
+                option_mode: Default::default(),
+                redirect_target: None,
             }],
             next_id: 4,
             pan: [270.0, 210.0],
@@ -231,6 +251,8 @@ impl LoreCraftProject {
             gameplay_hidden: false,
             reference_hidden: false,
             state_changes: Vec::new(),
+            option_mode: Default::default(),
+            redirect_target: None,
         });
         if let Some(title) = self.node_mut(1) {
             title.outputs.push(OutputPort { id: 3, label: "Continue".to_string(), target: Some(2) });
@@ -242,9 +264,15 @@ impl LoreCraftProject {
         self.nodes.iter().find(|n| n.id == id)
     }
 
-    pub fn character_mut(&mut self, id: u64) -> Option<&mut Character> { self.characters.iter_mut().find(|character| character.id == id) }
-    pub fn add_character(&mut self, character: Character) { self.characters.push(character); }
-    pub fn delete_character(&mut self, id: u64) { self.characters.retain(|character| character.id != id); }
+    pub fn character_mut(&mut self, id: u64) -> Option<&mut Character> {
+        self.characters.iter_mut().find(|character| character.id == id)
+    }
+    pub fn add_character(&mut self, character: Character) {
+        self.characters.push(character);
+    }
+    pub fn delete_character(&mut self, id: u64) {
+        self.characters.retain(|character| character.id != id);
+    }
 
     pub fn node_mut(&mut self, id: u64) -> Option<&mut GraphNode> {
         self.nodes.iter_mut().find(|n| n.id == id)
@@ -270,6 +298,8 @@ impl LoreCraftProject {
             gameplay_hidden: false,
             reference_hidden: false,
             state_changes: Vec::new(),
+            option_mode: Default::default(),
+            redirect_target: None,
         });
         id
     }
@@ -362,5 +392,29 @@ mod chronicle_tests {
         let mut project = LoreCraftProject::new_empty("Example");
         let state = project.add_node(NodeKind::State, "State", [0.0, 0.0]);
         assert!(!project.hidden_in_reading_mode().contains(&state));
+    }
+
+    #[test]
+    fn old_dialogue_kind_deserializes_as_choice() {
+        let node: GraphNode = serde_json::from_str(r#"{"kind":"Dialogue"}"#).unwrap();
+        assert_eq!(node.kind, NodeKind::Choice);
+    }
+
+    #[test]
+    fn choice_branch_creates_two_default_options() {
+        let mut project = LoreCraftProject::new_empty("Example");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).map(|node| node.id).unwrap_or(0);
+        let choice = project.add_typed_branch(scene, NodeKind::Choice, 300.0, "Branch", "Choice").unwrap_or(0);
+        let count = project
+            .node(choice)
+            .map(|node| {
+                node.outputs
+                    .iter()
+                    .filter_map(|port| port.target)
+                    .filter(|id| project.node(*id).is_some_and(|child| child.kind == NodeKind::Option && child.option_mode == OptionMode::Merge))
+                    .count()
+            })
+            .unwrap_or(0);
+        assert_eq!(count, 2);
     }
 }

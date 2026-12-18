@@ -25,7 +25,7 @@ pub fn show(ui: &mut egui::Ui, node: &mut GraphNode, lang: Lang, sprint: &mut Sp
         ui.allocate_ui(egui::vec2(width, available_height), |ui| {
             // Шапка
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(node.kind.clone().label(lang)).color(node.kind.clone().color()));
+                ui.label(egui::RichText::new(node.kind.label(lang)).color(node.kind.color()));
                 ui.label(egui::RichText::new(&node.title).strong());
                 ui.add_enabled_ui(!sprint.is_active(), |ui| {
                     if ui.button(t(lang, "props.skeleton")).clicked() {

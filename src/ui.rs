@@ -105,41 +105,48 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if app.screen == Screen::Editor && !app.focus_mode {
         egui::SidePanel::left("tree_panel").resizable(true).default_width(240.0).width_range(180.0..=360.0).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                if ui.selectable_label(app.left_tab == crate::app::LeftTab::Tree, t(app.lang, "tree.title")).clicked() { app.left_tab = crate::app::LeftTab::Tree; }
-                if ui.selectable_label(app.left_tab == crate::app::LeftTab::Characters, t(app.lang, "menu.characters")).clicked() { app.left_tab = crate::app::LeftTab::Characters; }
+                if ui.selectable_label(app.left_tab == crate::app::LeftTab::Tree, t(app.lang, "tree.title")).clicked() {
+                    app.left_tab = crate::app::LeftTab::Tree;
+                }
+                if ui.selectable_label(app.left_tab == crate::app::LeftTab::Characters, t(app.lang, "menu.characters")).clicked() {
+                    app.left_tab = crate::app::LeftTab::Characters;
+                }
             });
             ui.separator();
             if app.left_tab == crate::app::LeftTab::Characters {
                 crate::characters_ui::render_panel(app, ui);
             } else {
-            ui.add_space(6.0);
-            ui.heading(t(app.lang, "tree.title"));
-            ui.separator();
-            ui.add_sized([ui.available_width(), 18.0], egui::Label::new(egui::RichText::new(&app.project.project_name).small().weak()).truncate());
-            if let Some(action) = crate::tree::show(ui, &app.project, app.active_id, app.lang, &mut app.collapsed_nodes, app.reading_mode) {
-                match action {
-                    crate::tree::TreeAction::Add => app.create_node_open = true,
-                    crate::tree::TreeAction::CreateBranch(id) => {
-                        app.active_id = Some(id);
-                        app.create_node_open = true;
-                    }
-                    crate::tree::TreeAction::Select(id) => app.select_and_center(id),
-                    crate::tree::TreeAction::Delete(id) => {
-                        app.active_id = Some(id);
-                        app.delete_active_node();
-                    }
-                    crate::tree::TreeAction::ToggleCollapse => {}
-                    crate::tree::TreeAction::StartRename(id) => ctx.data_mut(|d| {
-                        d.insert_temp(egui::Id::new("tree_rename_active"), id);
-                        d.insert_temp(egui::Id::new("tree_rename_focus"), true);
-                    }),
-                    crate::tree::TreeAction::Rename(id, title) => {
-                        if let Some(node) = app.project.node_mut(id) {
-                            node.title = title;
+                ui.add_space(6.0);
+                ui.heading(t(app.lang, "tree.title"));
+                ui.separator();
+                ui.add_sized(
+                    [ui.available_width(), 18.0],
+                    egui::Label::new(egui::RichText::new(&app.project.project_name).small().weak()).truncate(),
+                );
+                if let Some(action) = crate::tree::show(ui, &app.project, app.active_id, app.lang, &mut app.collapsed_nodes, app.reading_mode) {
+                    match action {
+                        crate::tree::TreeAction::Add => app.create_node_open = true,
+                        crate::tree::TreeAction::CreateBranch(id) => {
+                            app.active_id = Some(id);
+                            app.create_node_open = true;
+                        }
+                        crate::tree::TreeAction::Select(id) => app.select_and_center(id),
+                        crate::tree::TreeAction::Delete(id) => {
+                            app.active_id = Some(id);
+                            app.delete_active_node();
+                        }
+                        crate::tree::TreeAction::ToggleCollapse => {}
+                        crate::tree::TreeAction::StartRename(id) => ctx.data_mut(|d| {
+                            d.insert_temp(egui::Id::new("tree_rename_active"), id);
+                            d.insert_temp(egui::Id::new("tree_rename_focus"), true);
+                        }),
+                        crate::tree::TreeAction::Rename(id, title) => {
+                            if let Some(node) = app.project.node_mut(id) {
+                                node.title = title;
+                            }
                         }
                     }
                 }
-            }
             }
         });
     }
@@ -176,24 +183,21 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 let lang = app.lang;
                 if let Some(node) = app.active_id.and_then(|id| app.project.node_mut(id)) {
                     let output = crate::focus::show(ui, node, lang, &mut app.sprint, words, minutes);
-                    match output {
-                        crate::focus::FocusOutput { exit, toggle_sprint, insert_skeleton } => {
-                            if exit {
-                                app.focus_mode = false;
-                            }
-                            if toggle_sprint {
-                                if app.sprint.is_active() {
-                                    app.sprint.stop();
-                                } else {
-                                    app.sprint.start();
-                                }
-                            }
-                            if insert_skeleton {
-                                if let Some(node) = app.active_node_mut() {
-                                    let kind = node.kind.clone();
-                                    templates::insert_skeleton_for(kind, &mut node.content, lang);
-                                }
-                            }
+                    let crate::focus::FocusOutput { exit, toggle_sprint, insert_skeleton } = output;
+                    if exit {
+                        app.focus_mode = false;
+                    }
+                    if toggle_sprint {
+                        if app.sprint.is_active() {
+                            app.sprint.stop();
+                        } else {
+                            app.sprint.start();
+                        }
+                    }
+                    if insert_skeleton {
+                        if let Some(node) = app.active_node_mut() {
+                            let kind = node.kind;
+                            templates::insert_skeleton_for(kind, &mut node.content, lang);
                         }
                     }
                 } else {

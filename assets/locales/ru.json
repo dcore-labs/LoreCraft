@@ -1,4 +1,9 @@
 {
+  "option.mode": "Режим варианта",
+  "option.merge": "Слияние",
+  "option.branch": "Ветка",
+  "option.redirect": "Перейти к",
+  "option.none": "Нет",
   "project.new": "Новый проект",
   "file.open": "Открыть...",
   "file.save": "Сохранить",

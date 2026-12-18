@@ -1,4 +1,9 @@
 {
+  "option.mode": "Option mode",
+  "option.merge": "Merge",
+  "option.branch": "Branch",
+  "option.redirect": "Redirect to",
+  "option.none": "None",
   "project.new": "New Project",
   "file.open": "Open...",
   "file.save": "Save",

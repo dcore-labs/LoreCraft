@@ -17,10 +17,19 @@ pub enum Screen {
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub enum LeftTab { #[default] Tree, Characters }
+pub enum LeftTab {
+    #[default]
+    Tree,
+    Characters,
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub enum IconTool { #[default] Brush, Fill, Eraser }
+pub enum IconTool {
+    #[default]
+    Brush,
+    Fill,
+    Eraser,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Preset {
@@ -130,41 +139,16 @@ impl LoreCraftApp {
         let Some(id) = self.active_id else {
             return;
         };
-        if self.project.node(id).is_some_and(|node| !node.is_deletable()) {
+        if !self.project.can_delete_node(id) {
             return;
         }
-        if self.project.nodes.len() <= 1 {
+        self.history.record(&self.project.nodes, self.active_id, self.project.next_id);
+        if !self.project.delete_node(id) {
             return;
-        }
-        // Preserve a plot continuation when removing an intermediate spine node.
-        let continuation = self.project.node(id).and_then(|node| {
-            if !node.kind.is_spine() {
-                return None;
-            }
-            let parent = self.project.nodes.iter().find_map(|candidate| {
-                if !candidate.kind.is_spine() {
-                    return None;
-                }
-                candidate.outputs.iter().any(|p| p.target == Some(id)).then_some(candidate.id)
-            })?;
-            let next = node.outputs.iter().filter_map(|p| p.target).find(|target| self.project.node(*target).is_some_and(|n| n.kind.is_spine()))?;
-            Some((parent, next))
-        });
-        if let Some((parent, next)) = continuation {
-            if let Some(port) = self.project.node_mut(parent).and_then(|n| n.outputs.iter_mut().find(|p| p.target == Some(id))) {
-                port.target = Some(next);
-            }
-        }
-        self.project.nodes.retain(|n| n.id != id);
-        for n in &mut self.project.nodes {
-            for p in &mut n.outputs {
-                if p.target == Some(id) {
-                    p.target = None;
-                }
-            }
         }
         crate::layout::auto_layout(&mut self.project, self.reading_mode);
         self.active_id = self.project.nodes.first().map(|n| n.id);
+        self.history.record(&self.project.nodes, self.active_id, self.project.next_id);
     }
 
     pub fn active_node(&self) -> Option<&GraphNode> {
@@ -197,7 +181,7 @@ impl LoreCraftApp {
             return (0, 0);
         };
         let words = node.content.split_whitespace().count();
-        let minutes = if words == 0 { 0 } else { (words + 179) / 180 };
+        let minutes = words.div_ceil(180);
         (words, minutes)
     }
 }

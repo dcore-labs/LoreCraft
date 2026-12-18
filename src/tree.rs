@@ -78,46 +78,39 @@ pub fn show(
             .map(|node| node.id)
             .collect();
         let mut visited = HashSet::new();
+        let context = TreeContext { project, active_id, lang, reading_mode, matched: &visible_in_filter, show_all: !filter_active };
         for id in roots {
-            visit(ui, project, id, &mut visited, 0, active_id, &mut action, lang, collapsed_nodes, reading_mode, &visible_in_filter, !filter_active);
+            visit(ui, &context, id, &mut visited, 0, &mut action, collapsed_nodes);
         }
         // Include disconnected components and cycles after traversing roots.
         for node in &project.nodes {
             if !hidden.contains(&node.id) && !visited.contains(&node.id) {
-                visit(
-                    ui,
-                    project,
-                    node.id,
-                    &mut visited,
-                    0,
-                    active_id,
-                    &mut action,
-                    lang,
-                    collapsed_nodes,
-                    reading_mode,
-                    &visible_in_filter,
-                    !filter_active,
-                );
+                visit(ui, &context, node.id, &mut visited, 0, &mut action, collapsed_nodes);
             }
         }
     });
     action
 }
 
+struct TreeContext<'a> {
+    project: &'a LoreCraftProject,
+    active_id: Option<u64>,
+    lang: crate::i18n::Lang,
+    reading_mode: bool,
+    matched: &'a HashSet<u64>,
+    show_all: bool,
+}
+
 fn visit(
     ui: &mut egui::Ui,
-    project: &LoreCraftProject,
+    context: &TreeContext<'_>,
     id: u64,
     visited: &mut HashSet<u64>,
     depth: usize,
-    active_id: Option<u64>,
     action: &mut Option<TreeAction>,
-    lang: crate::i18n::Lang,
     collapsed_nodes: &mut HashSet<u64>,
-    reading_mode: bool,
-    matched: &HashSet<u64>,
-    show_all: bool,
 ) {
+    let TreeContext { project, active_id, lang, reading_mode, matched, show_all } = *context;
     if !visited.insert(id) {
         return;
     }
@@ -136,9 +129,7 @@ fn visit(
         .filter_map(|port| port.target)
         .filter(|target| (!reading_mode || !project.hidden_in_reading_mode().contains(target)) && (show_all || matched.contains(target)))
         .collect();
-    let spine = node.kind.is_spine()
-        .then(|| children.iter().copied().find(|target| project.node(*target).is_some_and(|n| n.kind.is_spine())))
-        .flatten();
+    let spine = project.spine_child(node, &children);
     let is_collapsed = show_all && collapsed_nodes.contains(&id);
     let (row_rect, row_resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::click());
     if active_id == Some(id) {
@@ -168,7 +159,7 @@ fn visit(
         }
     }
     row_painter.circle_filled(dot_center, 4.0, node.kind.color());
-    let kind = node.kind.clone().label(lang);
+    let kind = node.kind.label(lang);
     let badge_width = 52.0;
     let right_x = row_rect.max.x.min(ui.clip_rect().max.x) - 6.0;
     let text_rect = egui::Rect::from_min_max(egui::pos2(text_x, row_rect.min.y), egui::pos2(right_x - badge_width - 8.0, row_rect.max.y));
@@ -231,33 +222,51 @@ fn visit(
             *action = Some(TreeAction::StartRename(id));
             ui.close_menu();
         }
-        if node.is_deletable() && project.nodes.len() > 1 && ui.button(crate::i18n::t(lang, "tree.delete")).clicked() {
+        if project.can_delete_node(id) && ui.button(crate::i18n::t(lang, "tree.delete")).clicked() {
             *action = Some(TreeAction::Delete(id));
             ui.close_menu();
         }
     });
     let side_branches: Vec<u64> = children.iter().copied().filter(|target| Some(*target) != spine).collect();
+    let mut reserved = Vec::new();
+    let mut next = spine;
+    while let Some(target) = next {
+        if !visited.insert(target) {
+            break;
+        }
+        reserved.push(target);
+        next = project.node(target).and_then(|child| {
+            let kids: Vec<_> = child
+                .outputs
+                .iter()
+                .filter_map(|port| port.target)
+                .filter(|id| (!reading_mode || !project.hidden_in_reading_mode().contains(id)) && (show_all || matched.contains(id)))
+                .collect();
+            project.spine_child(child, &kids)
+        });
+    }
     if is_collapsed {
         mark_descendants(project, &side_branches, visited);
-        if node.kind == NodeKind::Chapter {
-            if let Some(target) = spine {
-                if let Some(next_chapter) = mark_chapter_span(project, target, visited) {
-                    visit(ui, project, next_chapter, visited, depth, active_id, action, lang, collapsed_nodes, reading_mode, matched, show_all);
-                }
-            }
-        }
     } else {
         for target in side_branches {
             if !visited.contains(&target) {
-                visit(ui, project, target, visited, depth + 1, active_id, action, lang, collapsed_nodes, reading_mode, matched, show_all);
+                visit(ui, context, target, visited, depth + 1, action, collapsed_nodes);
             }
+        }
+    }
+    for target in reserved {
+        visited.remove(&target);
+    }
+    if is_collapsed && node.kind == NodeKind::Chapter {
+        if let Some(next_chapter) = spine.and_then(|target| mark_chapter_span(project, target, visited)) {
+            visit(ui, context, next_chapter, visited, depth, action, collapsed_nodes);
         }
     }
     // Keep the main story visible and at the current depth, even when this
     // scene's side branches are collapsed.
     if let Some(target) = spine {
         if !visited.contains(&target) {
-            visit(ui, project, target, visited, depth, active_id, action, lang, collapsed_nodes, reading_mode, matched, show_all);
+            visit(ui, context, target, visited, depth, action, collapsed_nodes);
         }
     }
 }
@@ -283,7 +292,7 @@ fn mark_chapter_span(project: &LoreCraftProject, mut id: u64, visited: &mut Hash
         }
         visited.insert(id);
         let children: Vec<u64> = node.outputs.iter().filter_map(|port| port.target).collect();
-        let next = children.iter().copied().find(|target| project.node(*target).is_some_and(|candidate| candidate.kind.is_spine()));
+        let next = project.spine_child(node, &children);
         let side: Vec<u64> = children.into_iter().filter(|target| Some(*target) != next).collect();
         mark_descendants(project, &side, visited);
         id = next?;

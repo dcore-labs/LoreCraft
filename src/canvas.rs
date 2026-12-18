@@ -11,6 +11,7 @@ pub struct CanvasState {
     pub port_pos: HashMap<(u64, u64), egui::Pos2>,
     pub node_rects: HashMap<u64, egui::Rect>,
     pub node_heights: HashMap<u64, f32>,
+    story_content: HashMap<u64, (String, Vec<crate::characters::StateChange>)>,
     pub pending_add: bool,
     pub pending_center_active: bool,
     pub pending_center_id: Option<u64>,
@@ -26,6 +27,7 @@ impl Default for CanvasState {
             port_pos: HashMap::new(),
             node_rects: HashMap::new(),
             node_heights: HashMap::new(),
+            story_content: HashMap::new(),
             pending_add: false,
             pending_center_active: false,
             pending_center_id: None,
@@ -96,6 +98,8 @@ pub fn show(
     let mut signature = std::collections::hash_map::DefaultHasher::new();
     for node in &project.nodes {
         node.id.hash(&mut signature);
+        std::mem::discriminant(&node.kind).hash(&mut signature);
+        std::mem::discriminant(&node.option_mode).hash(&mut signature);
         node.title.hash(&mut signature);
         node.content.hash(&mut signature);
         node.location.hash(&mut signature);
@@ -116,19 +120,22 @@ pub fn show(
     reading_mode.hash(&mut signature);
     let signature = signature.finish();
     let hidden = if reading_mode { project.hidden_in_reading_mode() } else { Default::default() };
+    let changed_story: std::collections::HashSet<_> = project
+        .nodes
+        .iter()
+        .filter(|node| state.story_content.get(&node.id).is_some_and(|(content, changes)| content != &node.content || changes != &node.state_changes))
+        .map(|node| node.id)
+        .collect();
+    state.story_content = project.nodes.iter().map(|node| (node.id, (node.content.clone(), node.state_changes.clone()))).collect();
     let auto_parent = project
         .nodes
         .iter()
         .find(|node| {
-            matches!(node.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::State)
+            changed_story.contains(&node.id)
+                && matches!(node.kind, crate::graph::NodeKind::Scene | crate::graph::NodeKind::State)
                 && ((node.content.trim().chars().count() >= 15 && node.content.split_whitespace().count() >= 2)
                     || (node.kind == crate::graph::NodeKind::State && !node.state_changes.is_empty()))
-                && !node
-                    .outputs
-                    .iter()
-                    .filter_map(|port| port.target)
-                    .filter_map(|id| project.node(id))
-                    .any(|child| child.kind.is_spine())
+                && !node.outputs.iter().filter_map(|port| port.target).filter_map(|id| project.node(id)).any(|child| child.kind.is_spine())
         })
         .map(|node| node.id);
     if let Some(parent) = auto_parent {
@@ -165,16 +172,11 @@ pub fn show(
                     continue;
                 }
                 let is_active = *active_id == Some(node_id);
-                let spine_ports: std::collections::HashSet<u64> = project.nodes[idx]
-                    .outputs
-                    .iter()
-                    .filter_map(|port| {
-                        port.target
-                            .and_then(|id| project.node(id))
-                            .filter(|target| target.kind.is_spine())
-                            .map(|_| port.id)
-                    })
-                    .collect();
+                let source = &project.nodes[idx];
+                let children: Vec<_> = source.outputs.iter().filter_map(|port| port.target).filter(|id| !hidden.contains(id)).collect();
+                let spine = project.spine_child(source, &children);
+                let spine_ports: std::collections::HashSet<u64> =
+                    source.outputs.iter().find(|port| port.target.is_some() && port.target == spine).map(|port| port.id).into_iter().collect();
                 let node = &mut project.nodes[idx];
                 let mut measured = egui::Rect::NOTHING;
                 let width = node.width.clamp(160.0, 720.0).max(if node.kind == crate::graph::NodeKind::Chapter { 320.0 } else { 0.0 });
@@ -183,7 +185,13 @@ pub fn show(
                     egui::vec2(width * RENDER_SCALE, 4000.0),
                 );
                 ui.allocate_new_ui(egui::UiBuilder::new().max_rect(node_rect), |ui| {
-                    show_node_content(ui, node, characters, is_active, active_id, &mut ports, &spine_ports, lang);
+                    show_node_content(
+                        ui,
+                        node,
+                        crate::node_ui::NodeContentContext { characters, is_active, spine_ports: &spine_ports, lang },
+                        active_id,
+                        &mut ports,
+                    );
                     measured = ui.min_rect();
                 });
                 let card_rect = egui::Rect::from_min_size(node_rect.min, egui::vec2(width * RENDER_SCALE, measured.height()));
@@ -208,10 +216,12 @@ pub fn show(
                     let h = wing_height(note);
                     let r = show_wing(
                         ui,
-                        egui::Rect::from_min_size(egui::pos2(left_x, left_y), egui::vec2(wing_width, h)),
-                        crate::i18n::t(lang, "comp.lore"),
-                        note,
-                        crate::graph::NodeKind::Lore.color(),
+                        crate::node_ui::WingContent {
+                            rect: egui::Rect::from_min_size(egui::pos2(left_x, left_y), egui::vec2(wing_width, h)),
+                            title: crate::i18n::t(lang, "comp.lore"),
+                            text: note,
+                            color: crate::graph::NodeKind::Lore.color(),
+                        },
                         active_id,
                         node_id,
                         "lore",
@@ -226,10 +236,12 @@ pub fn show(
                         let h = wing_height(note);
                         let r = show_wing(
                             ui,
-                            egui::Rect::from_min_size(egui::pos2(left_x, left_y), egui::vec2(wing_width, h)),
-                            crate::i18n::t(lang, "comp.reference"),
-                            note,
-                            egui::Color32::from_rgb(138, 148, 168),
+                            crate::node_ui::WingContent {
+                                rect: egui::Rect::from_min_size(egui::pos2(left_x, left_y), egui::vec2(wing_width, h)),
+                                title: crate::i18n::t(lang, "comp.reference"),
+                                text: note,
+                                color: egui::Color32::from_rgb(138, 148, 168),
+                            },
                             active_id,
                             node_id,
                             "ref",
@@ -239,14 +251,12 @@ pub fn show(
                         let end = egui::pos2(card_rect.left(), pin.y + 2.0 * RENDER_SCALE);
                         let control1 = egui::pos2(pin.x + 12.0 * RENDER_SCALE, pin.y + 6.0 * RENDER_SCALE);
                         let control2 = egui::pos2(end.x - 12.0 * RENDER_SCALE, end.y + 4.0 * RENDER_SCALE);
-                        ui.painter().add(egui::Shape::CubicBezier(
-                            egui::epaint::CubicBezierShape::from_points_stroke(
-                                [pin, control1, control2, end],
-                                false,
-                                egui::Color32::TRANSPARENT,
-                                egui::Stroke::new(1.5 * RENDER_SCALE, egui::Color32::from_rgb(205, 58, 58)),
-                            ),
-                        ));
+                        ui.painter().add(egui::Shape::CubicBezier(egui::epaint::CubicBezierShape::from_points_stroke(
+                            [pin, control1, control2, end],
+                            false,
+                            egui::Color32::TRANSPARENT,
+                            egui::Stroke::new(1.5 * RENDER_SCALE, egui::Color32::from_rgb(205, 58, 58)),
+                        )));
                         ui.painter().circle_filled(end, 4.0 * RENDER_SCALE, egui::Color32::from_rgb(28, 30, 36));
                         ui.painter().circle_stroke(end, 4.0 * RENDER_SCALE, egui::Stroke::new(RENDER_SCALE, egui::Color32::from_rgb(205, 58, 58)));
                         max_height = max_height.max(r.max.y - top_y);
@@ -257,10 +267,12 @@ pub fn show(
                         let x = (node.pos[0] + width + WING_GAP) * RENDER_SCALE;
                         let r = show_wing(
                             ui,
-                            egui::Rect::from_min_size(egui::pos2(x, top_y), egui::vec2(wing_width, h)),
-                            crate::i18n::t(lang, "comp.gameplay"),
-                            note,
-                            crate::graph::NodeKind::Quest.color(),
+                            crate::node_ui::WingContent {
+                                rect: egui::Rect::from_min_size(egui::pos2(x, top_y), egui::vec2(wing_width, h)),
+                                title: crate::i18n::t(lang, "comp.gameplay"),
+                                text: note,
+                                color: crate::graph::NodeKind::Quest.color(),
+                            },
                             active_id,
                             node_id,
                             "gameplay",

@@ -103,7 +103,13 @@ impl LoreCraftApp {
             }
             let chapter_id = project.nodes.iter().find(|node| node.kind == NodeKind::Chapter).map(|node| node.id);
             if let Some(chapter_id) = chapter_id {
-                let scene_id = project.add_typed_branch(chapter_id, NodeKind::Scene, 300.0, crate::i18n::t(self.lang, "node.branch"), crate::i18n::t(self.lang, "template.scene"));
+                let scene_id = project.add_typed_branch(
+                    chapter_id,
+                    NodeKind::Scene,
+                    300.0,
+                    crate::i18n::t(self.lang, "node.branch"),
+                    crate::i18n::t(self.lang, "template.scene"),
+                );
                 if let Some(scene_id) = scene_id {
                     if let Some(scene) = project.node_mut(scene_id) {
                         scene.title = crate::i18n::t(self.lang, "template.scene").to_string();
@@ -113,32 +119,72 @@ impl LoreCraftApp {
                         scene.gameplay_note = Some(crate::i18n::t(self.lang, "template.gameplay").to_string());
                         scene.reference_note = Some(crate::i18n::t(self.lang, "template.reference").to_string());
                     }
-                    if let Some(quest_id) = project.add_typed_branch(scene_id, NodeKind::Quest, 300.0, crate::i18n::t(self.lang, "node.branch"), crate::i18n::t(self.lang, "template.quest")) {
+                    if let Some(quest_id) = project.add_typed_branch(
+                        scene_id,
+                        NodeKind::Quest,
+                        300.0,
+                        crate::i18n::t(self.lang, "node.branch"),
+                        crate::i18n::t(self.lang, "template.quest"),
+                    ) {
                         if let Some(quest) = project.node_mut(quest_id) {
                             quest.content = crate::i18n::t(self.lang, "template.quest_content").to_string();
                         }
                     }
-                    if let Some(todo_id) = project.add_typed_branch(scene_id, NodeKind::Todo, 300.0, crate::i18n::t(self.lang, "node.branch"), crate::i18n::t(self.lang, "template.todo")) {
+                    if let Some(todo_id) = project.add_typed_branch(
+                        scene_id,
+                        NodeKind::Todo,
+                        300.0,
+                        crate::i18n::t(self.lang, "node.branch"),
+                        crate::i18n::t(self.lang, "template.todo"),
+                    ) {
                         if let Some(todo) = project.node_mut(todo_id) {
                             todo.content = crate::i18n::t(self.lang, "template.todo_content").to_string();
                         }
                     }
-                    let state_id = project.add_typed_branch(scene_id, NodeKind::State, 300.0, crate::i18n::t(self.lang, "node.branch"), crate::i18n::t(self.lang, "template.state"));
+                    let state_id = project.add_typed_branch(
+                        scene_id,
+                        NodeKind::State,
+                        300.0,
+                        crate::i18n::t(self.lang, "node.branch"),
+                        crate::i18n::t(self.lang, "template.state"),
+                    );
                     if let Some(state_id) = state_id {
                         if let Some(state) = project.node_mut(state_id) {
                             state.state_changes = vec![
-                                crate::characters::StateChange { character_id: 1, key: "clues".to_string(), op: crate::characters::StateOp::Add, value: "1".to_string() },
-                                crate::characters::StateChange { character_id: 2, key: "suspicion".to_string(), op: crate::characters::StateOp::Add, value: "15".to_string() },
+                                crate::characters::StateChange {
+                                    character_id: 1,
+                                    key: "clues".to_string(),
+                                    op: crate::characters::StateOp::Add,
+                                    value: "1".to_string(),
+                                },
+                                crate::characters::StateChange {
+                                    character_id: 2,
+                                    key: "suspicion".to_string(),
+                                    op: crate::characters::StateOp::Add,
+                                    value: "15".to_string(),
+                                },
                             ];
                         }
-                        let scene2_id = project.add_typed_branch(state_id, NodeKind::Scene, 300.0, crate::i18n::t(self.lang, "node.branch"), crate::i18n::t(self.lang, "template.scene"));
+                        let scene2_id = project.add_typed_branch(
+                            state_id,
+                            NodeKind::Scene,
+                            300.0,
+                            crate::i18n::t(self.lang, "node.branch"),
+                            crate::i18n::t(self.lang, "template.scene"),
+                        );
                         if let Some(scene2_id) = scene2_id {
                             if let Some(scene2) = project.node_mut(scene2_id) {
                                 scene2.title = crate::i18n::t(self.lang, "template.scene2").to_string();
                                 scene2.location = crate::i18n::t(self.lang, "template.scene2_location").to_string();
                                 scene2.content = crate::i18n::t(self.lang, "template.scene2_content").to_string();
                             }
-                            if let Some(end_id) = project.add_typed_branch(scene2_id, NodeKind::End, 300.0, crate::i18n::t(self.lang, "node.branch"), crate::i18n::t(self.lang, "template.end_title")) {
+                            if let Some(end_id) = project.add_typed_branch(
+                                scene2_id,
+                                NodeKind::End,
+                                300.0,
+                                crate::i18n::t(self.lang, "node.branch"),
+                                crate::i18n::t(self.lang, "template.end_title"),
+                            ) {
                                 if let Some(end) = project.node_mut(end_id) {
                                     end.content = crate::i18n::t(self.lang, "template.end_content").to_string();
                                 }

@@ -8,22 +8,33 @@ pub const RENDER_SCALE: f32 = 2.0;
 pub const WING_W: f32 = 176.0;
 pub const WING_GAP: f32 = 8.0;
 
+pub struct WingContent<'a> {
+    pub rect: egui::Rect,
+    pub title: &'a str,
+    pub text: &'a str,
+    pub color: egui::Color32,
+}
+
 pub fn show_wing(
     ui: &mut egui::Ui,
-    rect: egui::Rect,
-    title: &str,
-    text: &str,
-    color: egui::Color32,
+    content: WingContent<'_>,
     active_id: &mut Option<u64>,
     node_id: u64,
     kind_tag: &'static str,
     double_clicked: &mut Option<u64>,
 ) -> egui::Rect {
+    let WingContent { rect, title, text, color } = content;
     let wing_stroke = egui::Stroke::new(RENDER_SCALE, egui::Color32::from_rgb(70, 74, 84));
     let reference = kind_tag == "ref";
     let gameplay = kind_tag == "gameplay";
     let lore = kind_tag == "lore";
-    let body_color = if reference { egui::Color32::from_rgb(44, 42, 38) } else if gameplay { egui::Color32::from_rgb(30, 35, 42) } else { egui::Color32::from_rgb(28, 30, 36) };
+    let body_color = if reference {
+        egui::Color32::from_rgb(44, 42, 38)
+    } else if gameplay {
+        egui::Color32::from_rgb(30, 35, 42)
+    } else {
+        egui::Color32::from_rgb(28, 30, 36)
+    };
     if reference {
         ui.painter().rect_filled(rect.translate(egui::vec2(3.0, 4.0)), egui::CornerRadius::same(2), egui::Color32::from_black_alpha(72));
     }
@@ -34,7 +45,8 @@ pub fn show_wing(
             ui.set_min_width(rect.width());
             ui.set_max_width(rect.width());
             let header = egui::Frame::NONE.fill(color).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
-                let mut label = egui::RichText::new(title).font(egui::FontId::proportional(12.0 * RENDER_SCALE)).color(egui::Color32::from_rgb(18, 20, 24));
+                let mut label =
+                    egui::RichText::new(title).font(egui::FontId::proportional(12.0 * RENDER_SCALE)).color(egui::Color32::from_rgb(18, 20, 24));
                 if gameplay || lore {
                     ui.set_min_width(rect.width() - 16.0);
                     ui.set_max_width(rect.width() - 16.0);
@@ -70,17 +82,26 @@ pub fn show_wing(
         });
     });
     if lore {
-        let strip = egui::Rect::from_min_max(egui::pos2(body_rect.min.x, body_rect.min.y), egui::pos2(body_rect.min.x + 3.0 * RENDER_SCALE, body_rect.max.y));
+        let strip =
+            egui::Rect::from_min_max(egui::pos2(body_rect.min.x, body_rect.min.y), egui::pos2(body_rect.min.x + 3.0 * RENDER_SCALE, body_rect.max.y));
         ui.painter().rect_filled(strip, 0.0, egui::Color32::from_rgb(214, 157, 65));
     }
     if gameplay {
         let dot = egui::pos2(rect.right() - 8.0 * RENDER_SCALE, header_rect.center().y);
         ui.painter().circle_filled(dot, 3.0 * RENDER_SCALE, egui::Color32::from_rgb(137, 224, 190));
-        ui.painter().line_segment([header_rect.left_top(), header_rect.right_top()], egui::Stroke::new(1.5 * RENDER_SCALE, egui::Color32::from_rgb(137, 224, 190)));
+        ui.painter().line_segment(
+            [header_rect.left_top(), header_rect.right_top()],
+            egui::Stroke::new(1.5 * RENDER_SCALE, egui::Color32::from_rgb(137, 224, 190)),
+        );
     }
     if reference {
         let r = response.response.rect;
-        ui.painter().rect_stroke(r, egui::CornerRadius::ZERO, egui::Stroke::new(RENDER_SCALE, egui::Color32::from_rgb(138, 130, 114)), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            r,
+            egui::CornerRadius::ZERO,
+            egui::Stroke::new(RENDER_SCALE, egui::Color32::from_rgb(138, 130, 114)),
+            egui::StrokeKind::Inside,
+        );
         let pin = egui::pos2(r.center().x, r.top() + 2.0 * RENDER_SCALE);
         ui.painter().circle_filled(pin, 4.0 * RENDER_SCALE, egui::Color32::from_rgb(214, 62, 62));
         ui.painter().circle_stroke(pin, 4.0 * RENDER_SCALE, egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(62, 35, 34)));
@@ -104,16 +125,21 @@ pub fn node_width(node: &GraphNode) -> f32 {
     node.width.clamp(160.0, 720.0)
 }
 
+pub struct NodeContentContext<'a> {
+    pub characters: &'a [crate::characters::Character],
+    pub is_active: bool,
+    pub spine_ports: &'a HashSet<u64>,
+    pub lang: crate::i18n::Lang,
+}
+
 pub fn show_node_content(
     ui: &mut egui::Ui,
     node: &mut GraphNode,
-    characters: &[crate::characters::Character],
-    is_active: bool,
+    context: NodeContentContext<'_>,
     active_id: &mut Option<u64>,
     port_pos: &mut HashMap<(u64, u64), egui::Pos2>,
-    spine_ports: &HashSet<u64>,
-    lang: crate::i18n::Lang,
 ) {
+    let NodeContentContext { characters, is_active, spine_ports, lang } = context;
     let node_id = node.id;
     let width = node_width(node).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 }) * RENDER_SCALE;
     let card_center_x = node.pos[0] * RENDER_SCALE + width * 0.5;
@@ -141,7 +167,10 @@ pub fn show_node_content(
             let header = egui::Frame::NONE
                 .fill(color)
                 .corner_radius(egui::CornerRadius { nw: (4.0 * RENDER_SCALE) as u8, ne: (4.0 * RENDER_SCALE) as u8, sw: 0, se: 0 })
-                .inner_margin(egui::Margin::symmetric((8.0 * RENDER_SCALE) as i8, if node.kind == NodeKind::Chapter { 0 } else { (2.5 * RENDER_SCALE) as i8 }))
+                .inner_margin(egui::Margin::symmetric(
+                    (8.0 * RENDER_SCALE) as i8,
+                    if node.kind == NodeKind::Chapter { 0 } else { (2.5 * RENDER_SCALE) as i8 },
+                ))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.spacing_mut().interact_size.y = 0.0;
@@ -157,7 +186,8 @@ pub fn show_node_content(
                                 egui::RichText::new(header_title).font(egui::FontId::proportional(12.5 * RENDER_SCALE)).color(header_text_color),
                             )
                             .halign(egui::Align::Center),
-                        ).rect
+                        )
+                        .rect
                     }
                 });
             if node.kind == NodeKind::Todo {
@@ -175,8 +205,16 @@ pub fn show_node_content(
                 while y < rect.top() + radius {
                     let dy = y - rect.top();
                     let inset = radius - (radius * radius - (radius - dy) * (radius - dy)).sqrt();
-                    painter.rect_filled(egui::Rect::from_min_max(egui::pos2(rect.left(), y), egui::pos2(rect.left() + inset, y + 1.0)), 0.0, egui::Color32::from_rgb(28, 30, 36));
-                    painter.rect_filled(egui::Rect::from_min_max(egui::pos2(rect.right() - inset, y), egui::pos2(rect.right(), y + 1.0)), 0.0, egui::Color32::from_rgb(28, 30, 36));
+                    painter.rect_filled(
+                        egui::Rect::from_min_max(egui::pos2(rect.left(), y), egui::pos2(rect.left() + inset, y + 1.0)),
+                        0.0,
+                        egui::Color32::from_rgb(28, 30, 36),
+                    );
+                    painter.rect_filled(
+                        egui::Rect::from_min_max(egui::pos2(rect.right() - inset, y), egui::pos2(rect.right(), y + 1.0)),
+                        0.0,
+                        egui::Color32::from_rgb(28, 30, 36),
+                    );
                     y += 1.0;
                 }
                 let font = egui::FontId::proportional(12.5 * RENDER_SCALE);
@@ -196,10 +234,16 @@ pub fn show_node_content(
                     let title_rect = egui::Rect::from_center_size(banner_rect.center(), title_galley.size());
                     let line_color = egui::Color32::from_rgba_unmultiplied(190, 200, 240, 90);
                     if title_rect.left() - gap > banner_rect.left() {
-                        ui.painter().line_segment([egui::pos2(banner_rect.left(), line_y), egui::pos2(title_rect.left() - gap, line_y)], egui::Stroke::new(1.0_f32, line_color));
+                        ui.painter().line_segment(
+                            [egui::pos2(banner_rect.left(), line_y), egui::pos2(title_rect.left() - gap, line_y)],
+                            egui::Stroke::new(1.0_f32, line_color),
+                        );
                     }
                     if title_rect.right() + gap < banner_rect.right() {
-                        ui.painter().line_segment([egui::pos2(title_rect.right() + gap, line_y), egui::pos2(banner_rect.right(), line_y)], egui::Stroke::new(1.0_f32, line_color));
+                        ui.painter().line_segment(
+                            [egui::pos2(title_rect.right() + gap, line_y), egui::pos2(banner_rect.right(), line_y)],
+                            egui::Stroke::new(1.0_f32, line_color),
+                        );
                     }
                     ui.painter().galley(title_rect.min, title_galley, egui::Color32::WHITE);
                     if !node.content.trim().is_empty() {
@@ -221,7 +265,7 @@ pub fn show_node_content(
                             }
                         }
                     }
-                } else if matches!(node.kind, NodeKind::Scene | NodeKind::Quest | NodeKind::Dialogue) && !node.location.trim().is_empty() {
+                } else if matches!(node.kind, NodeKind::Scene | NodeKind::Quest | NodeKind::Choice) && !node.location.trim().is_empty() {
                     egui::Frame::NONE.fill(egui::Color32::from_rgb(36, 40, 49)).inner_margin(egui::Margin::symmetric(6, 2)).show(ui, |ui| {
                         ui.label(egui::RichText::new(&node.location).size(10.5 * RENDER_SCALE).color(egui::Color32::from_rgb(196, 204, 218)));
                     });
@@ -236,9 +280,20 @@ pub fn show_node_content(
                 if node.kind != NodeKind::TitlePage && node.kind != NodeKind::Chapter {
                     if node.kind == NodeKind::State {
                         for change in node.state_changes.iter().take(3) {
-                            let character = characters.iter().find(|character| character.id == change.character_id).map(|character| character.name.to_uppercase()).unwrap_or_else(|| change.character_id.to_string());
-                            let operation = match change.op { crate::characters::StateOp::Set => "=", crate::characters::StateOp::Add => "+" };
-                            ui.label(egui::RichText::new(format!("{}: {} {}{}", character, change.key, operation, change.value)).small().color(egui::Color32::from_rgb(230, 234, 240)));
+                            let character = characters
+                                .iter()
+                                .find(|character| character.id == change.character_id)
+                                .map(|character| character.name.to_uppercase())
+                                .unwrap_or_else(|| change.character_id.to_string());
+                            let operation = match change.op {
+                                crate::characters::StateOp::Set => "=",
+                                crate::characters::StateOp::Add => "+",
+                            };
+                            ui.label(
+                                egui::RichText::new(format!("{}: {} {}{}", character, change.key, operation, change.value))
+                                    .small()
+                                    .color(egui::Color32::from_rgb(230, 234, 240)),
+                            );
                         }
                     }
                     ui.add_sized(
