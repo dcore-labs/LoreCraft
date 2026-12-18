@@ -20,6 +20,14 @@ LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. MVP 5.
 - **Appearance** — Choose Dark or Paper light themes and English or Russian UI localization.
 - **Exports** — Generate clean Fountain, lossless project JSON, typed engine JSON, Markdown, or plain text.
 
+<p align="center">
+  <img src="docs/images/hero-dark.png" alt="LoreCraft Dark Theme" width="100%" />
+</p>
+
+| Paper Light Theme | Dialogue Focus Mode (`F11`) | Playtest v2 (`F5`) |
+| :---: | :---: | :---: |
+| [docs/images/theme-paper.png] | [docs/images/dialogue-focus.png] | [docs/images/playtest.png] |
+
 ## Workspace
 
 | Crate | Purpose |
