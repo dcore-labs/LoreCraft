@@ -164,6 +164,11 @@ pub fn show(
                 }
                 let is_active = *active_id == Some(node_id);
                 let source = &project.nodes[idx];
+                let jump_title = if source.kind == crate::graph::NodeKind::Jump {
+                    source.redirect_target.and_then(|id| project.node(id)).map(|node| node.title.clone())
+                } else {
+                    None
+                };
                 let children: Vec<_> = source.outputs.iter().filter_map(|port| port.target).filter(|id| !hidden.contains(id)).collect();
                 let spine = project.spine_child(source, &children);
                 let spine_ports: std::collections::HashSet<u64> =
@@ -173,13 +178,19 @@ pub fn show(
                 let width = node.width.clamp(160.0, 720.0).max(if node.kind == crate::graph::NodeKind::Chapter { 320.0 } else { 0.0 });
                 let node_rect = egui::Rect::from_min_size(
                     egui::pos2(node.pos[0] * RENDER_SCALE, node.pos[1] * RENDER_SCALE),
-                    egui::vec2(width * RENDER_SCALE, 4000.0),
+                    egui::vec2(width * RENDER_SCALE, 1_000_000.0),
                 );
                 ui.allocate_new_ui(egui::UiBuilder::new().max_rect(node_rect), |ui| {
                     show_node_content(
                         ui,
                         node,
-                        crate::node_ui::NodeContentContext { characters, is_active, spine_ports: &spine_ports, lang },
+                        crate::node_ui::NodeContentContext {
+                            characters,
+                            is_active,
+                            spine_ports: &spine_ports,
+                            lang,
+                            jump_title: jump_title.as_deref(),
+                        },
                         active_id,
                         &mut ports,
                     );

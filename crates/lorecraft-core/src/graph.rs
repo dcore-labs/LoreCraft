@@ -4,7 +4,7 @@ use crate::characters::{Character, StateChange};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
-pub const PROJECT_VERSION: u32 = 1;
+pub const PROJECT_VERSION: u32 = 2;
 
 pub fn default_node_width() -> f32 {
     240.0
@@ -23,14 +23,31 @@ pub enum NodeKind {
     End,
     State,
     Chapter,
+    Dialogue,
+    Jump,
 }
 
 impl NodeKind {
-    pub const ALL: [Self; 10] =
-        [Self::TitlePage, Self::Scene, Self::Quest, Self::Choice, Self::Option, Self::Todo, Self::Lore, Self::End, Self::State, Self::Chapter];
+    pub const ALL: [Self; 12] = [
+        Self::TitlePage,
+        Self::Scene,
+        Self::Quest,
+        Self::Choice,
+        Self::Option,
+        Self::Todo,
+        Self::Lore,
+        Self::End,
+        Self::State,
+        Self::Chapter,
+        Self::Dialogue,
+        Self::Jump,
+    ];
 
     pub fn is_spine(self) -> bool {
-        matches!(self, NodeKind::Scene | NodeKind::State | NodeKind::Chapter | NodeKind::Choice | NodeKind::End)
+        matches!(self, NodeKind::Scene | NodeKind::State | NodeKind::Chapter | NodeKind::Choice | NodeKind::End | NodeKind::Dialogue | NodeKind::Jump)
+    }
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::End | Self::Jump)
     }
     pub fn english_name(self) -> &'static str {
         match self {
@@ -44,6 +61,8 @@ impl NodeKind {
             NodeKind::End => "End",
             NodeKind::State => "State",
             NodeKind::Chapter => "Chapter",
+            NodeKind::Dialogue => "Dialogue",
+            NodeKind::Jump => "Jump",
         }
     }
 }
@@ -73,6 +92,13 @@ pub struct OutputPort {
     pub label: String,
     #[serde(default)]
     pub target: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
+#[serde(default)]
+pub struct DialogueLine {
+    pub speaker_id: Option<u64>,
+    pub text: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -113,6 +139,10 @@ pub struct GraphNode {
     pub option_mode: OptionMode,
     #[serde(default)]
     pub redirect_target: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker_id: Option<u64>,
+    #[serde(default)]
+    pub dialogue_lines: Vec<DialogueLine>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, serde_json::Value>,
 }
@@ -138,12 +168,52 @@ impl GraphNode {
             state_changes: Vec::new(),
             option_mode: OptionMode::default(),
             redirect_target: None,
+            speaker_id: None,
+            dialogue_lines: Vec::new(),
             extra: BTreeMap::new(),
         }
     }
 
     pub fn is_title_page(&self) -> bool {
         self.kind == NodeKind::TitlePage
+    }
+
+    /// Legacy dialogue nodes store a single line in `content` and `speaker_id`.
+    pub fn dialogue_line_count(&self) -> usize {
+        if self.kind != NodeKind::Dialogue {
+            0
+        } else if !self.dialogue_lines.is_empty() {
+            self.dialogue_lines.len()
+        } else {
+            usize::from(!self.content.is_empty() || self.speaker_id.is_some())
+        }
+    }
+
+    pub fn dialogue_line(&self, index: usize) -> Option<std::borrow::Cow<'_, DialogueLine>> {
+        if self.kind != NodeKind::Dialogue {
+            return None;
+        }
+        if self.dialogue_lines.is_empty() && index == 0 && self.dialogue_line_count() != 0 {
+            return Some(std::borrow::Cow::Owned(DialogueLine { speaker_id: self.speaker_id, text: self.content.clone() }));
+        }
+        self.dialogue_lines.get(index).map(std::borrow::Cow::Borrowed)
+    }
+
+    pub fn story_text(&self) -> std::borrow::Cow<'_, str> {
+        if self.kind == NodeKind::Dialogue && !self.dialogue_lines.is_empty() {
+            std::borrow::Cow::Owned(self.dialogue_lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>().join("\n"))
+        } else {
+            std::borrow::Cow::Borrowed(&self.content)
+        }
+    }
+
+    /// Materialize the legacy line before editing and clear the legacy fields.
+    pub fn prepare_dialogue_edit(&mut self) {
+        if self.dialogue_lines.is_empty() && (!self.content.is_empty() || self.speaker_id.is_some()) {
+            self.dialogue_lines.push(DialogueLine { speaker_id: self.speaker_id, text: std::mem::take(&mut self.content) });
+        }
+        self.content.clear();
+        self.speaker_id = None;
     }
     pub fn is_deletable(&self) -> bool {
         !self.is_title_page()
@@ -212,6 +282,10 @@ pub enum DiagnosticKind {
     DanglingPort,
     NextIdUnderflow,
     NextCharacterIdUnderflow,
+    InvalidSpeaker,
+    MissingJumpTarget,
+    DanglingJumpTarget,
+    JumpHasOutputs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -290,6 +364,14 @@ impl LoreCraftProject {
         self.characters.retain(|character| character.id != id);
         for node in &mut self.nodes {
             node.state_changes.retain(|change| change.character_id != id);
+            if node.speaker_id == Some(id) {
+                node.speaker_id = None;
+            }
+            for line in &mut node.dialogue_lines {
+                if line.speaker_id == Some(id) {
+                    line.speaker_id = None;
+                }
+            }
         }
     }
 
@@ -314,6 +396,9 @@ impl LoreCraftProject {
 
     #[allow(dead_code)]
     pub fn add_output(&mut self, src: u64) {
+        if self.node(src).is_none_or(|node| node.kind.is_terminal()) {
+            return;
+        }
         let id = self.alloc_id();
         if let Some(node) = self.nodes.iter_mut().find(|n| n.id == src) {
             node.outputs.push(OutputPort { id, label: String::new(), target: None });
@@ -349,7 +434,26 @@ impl LoreCraftProject {
             _ => report(DiagnosticKind::MultipleTitlePages, None, None),
         }
         for node in &self.nodes {
-            if let Some(target) = node.redirect_target.filter(|target| !ids.contains(target)) {
+            if node.kind == NodeKind::Dialogue {
+                if node.dialogue_lines.is_empty() && node.speaker_id.is_some_and(|id| !characters.contains(&id)) {
+                    report(DiagnosticKind::InvalidSpeaker, Some(node.id), node.speaker_id);
+                }
+                for line in &node.dialogue_lines {
+                    if line.speaker_id.is_some_and(|id| !characters.contains(&id)) {
+                        report(DiagnosticKind::InvalidSpeaker, Some(node.id), line.speaker_id);
+                    }
+                }
+            }
+            if node.kind == NodeKind::Jump {
+                match node.redirect_target {
+                    None => report(DiagnosticKind::MissingJumpTarget, Some(node.id), None),
+                    Some(target) if !ids.contains(&target) => report(DiagnosticKind::DanglingJumpTarget, Some(node.id), Some(target)),
+                    _ => (),
+                }
+                if !node.outputs.is_empty() {
+                    report(DiagnosticKind::JumpHasOutputs, Some(node.id), None);
+                }
+            } else if let Some(target) = node.redirect_target.filter(|target| !ids.contains(target)) {
                 report(DiagnosticKind::DanglingRedirect, Some(node.id), Some(target));
             }
             for change in &node.state_changes {
@@ -390,7 +494,7 @@ impl LoreCraftProject {
 
     pub fn hidden_in_reading_mode(&self) -> HashSet<u64> {
         let mut reachable = HashSet::new();
-        let incoming: HashSet<u64> = self.nodes.iter().flat_map(|n| n.outputs.iter().filter_map(|p| p.target)).collect();
+        let incoming: HashSet<u64> = self.nodes.iter().flat_map(|n| n.outputs.iter().filter_map(|p| p.target).chain(n.redirect_target)).collect();
         let mut queue: VecDeque<u64> =
             self.nodes.iter().filter(|n| !matches!(n.kind, NodeKind::Quest | NodeKind::Todo) && !incoming.contains(&n.id)).map(|n| n.id).collect();
         while let Some(id) = queue.pop_front() {
@@ -398,7 +502,7 @@ impl LoreCraftProject {
                 continue;
             }
             if let Some(node) = self.node(id) {
-                for target in node.outputs.iter().filter_map(|p| p.target) {
+                for target in node.outputs.iter().filter_map(|p| p.target).chain(node.redirect_target) {
                     if self.node(target).is_some_and(|n| !matches!(n.kind, NodeKind::Quest | NodeKind::Todo)) {
                         queue.push_back(target);
                     }
@@ -412,6 +516,71 @@ impl LoreCraftProject {
 #[cfg(test)]
 mod chronicle_tests {
     use super::*;
+
+    #[test]
+    fn multiline_dialogue_round_trips_and_validates_each_speaker() {
+        let mut project = LoreCraftProject::new_empty("Story");
+        let speaker = project.add_character(Character { name: "Alex".into(), ..Default::default() });
+        let id = project.add_node(NodeKind::Dialogue, "Conversation", [0.0, 0.0]);
+        project.node_mut(id).unwrap().dialogue_lines =
+            vec![DialogueLine { speaker_id: Some(speaker), text: "Hello".into() }, DialogueLine { speaker_id: None, text: "Welcome".into() }];
+        let json = serde_json::to_string(&project).unwrap();
+        let mut loaded = crate::storage::parse_project(&json).unwrap();
+        assert_eq!(loaded.node(id).unwrap().dialogue_lines, project.node(id).unwrap().dialogue_lines);
+        assert!(loaded.validate().is_empty());
+        loaded.node_mut(id).unwrap().dialogue_lines[1].speaker_id = Some(999);
+        assert!(loaded.validate().iter().any(|d| d.kind == DiagnosticKind::InvalidSpeaker && d.related_id == Some(999)));
+        loaded.delete_character(speaker);
+        assert_eq!(loaded.node(id).unwrap().dialogue_lines[0].speaker_id, None);
+    }
+
+    #[test]
+    fn legacy_v2_dialogue_can_be_read_and_edited_as_a_line() {
+        let project =
+            crate::storage::parse_project(r#"{"version":2,"nodes":[{"id":1,"kind":"Dialogue","speaker_id":7,"content":"Hello"}]}"#).unwrap();
+        let mut node = project.nodes[0].clone();
+        assert_eq!(node.dialogue_line(0).unwrap().text, "Hello");
+        assert_eq!(node.dialogue_line(0).unwrap().speaker_id, Some(7));
+        node.prepare_dialogue_edit();
+        assert_eq!(node.dialogue_lines[0].text, "Hello");
+        node.dialogue_lines.clear();
+        assert_eq!(node.dialogue_line_count(), 0);
+    }
+
+    #[test]
+    fn dialogue_round_trip_and_speaker_validation() {
+        let mut project = LoreCraftProject::new_empty("Story");
+        let speaker = project.add_character(Character { name: "Alex".into(), ..Default::default() });
+        let dialogue = project.add_node(NodeKind::Dialogue, "Line", [0.0, 0.0]);
+        let line = project.node_mut(dialogue).unwrap();
+        line.content = "Hello".into();
+        line.speaker_id = Some(speaker);
+        let json = serde_json::to_string(&project).unwrap();
+        let loaded = crate::storage::parse_project(&json).unwrap();
+        assert_eq!(loaded.node(dialogue).unwrap().kind, NodeKind::Dialogue);
+        assert_eq!(loaded.node(dialogue).unwrap().speaker_id, Some(speaker));
+        assert_eq!(loaded.node(dialogue).unwrap().content, "Hello");
+        assert!(loaded.validate().is_empty());
+        project.node_mut(dialogue).unwrap().speaker_id = Some(999);
+        assert!(project.validate().iter().any(|d| d.kind == DiagnosticKind::InvalidSpeaker && d.node_id == Some(dialogue)));
+        project.node_mut(dialogue).unwrap().speaker_id = Some(speaker);
+        project.delete_character(speaker);
+        assert_eq!(project.node(dialogue).unwrap().speaker_id, None);
+    }
+
+    #[test]
+    fn jump_requires_a_target_and_has_no_output_slots() {
+        let mut project = LoreCraftProject::new_empty("Story");
+        let jump = project.add_node(NodeKind::Jump, "Jump", [0.0, 0.0]);
+        assert!(project.validate().iter().any(|d| d.kind == DiagnosticKind::MissingJumpTarget));
+        project.node_mut(jump).unwrap().redirect_target = Some(999);
+        assert!(project.validate().iter().any(|d| d.kind == DiagnosticKind::DanglingJumpTarget));
+        project.node_mut(jump).unwrap().redirect_target = Some(project.nodes[0].id);
+        assert!(project.validate().is_empty());
+        assert!(project.add_typed_branch(jump, NodeKind::Scene, 300.0, "Branch", "Scene").is_none());
+        project.add_output(jump);
+        assert!(project.node(jump).unwrap().outputs.is_empty());
+    }
 
     #[test]
     fn validation_reserves_node_port_and_character_ids() {

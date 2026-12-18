@@ -220,5 +220,21 @@
   "node_kind.lore": "Лор",
   "node_kind.end": "Конец",
   "node_kind.state": "Состояние",
-  "node_kind.chapter": "Глава"
+  "node_kind.chapter": "Глава",
+  "node_kind.dialogue": "Диалог",
+  "node_kind.jump": "Переход",
+  "dialogue.speaker": "Персонаж",
+  "jump.target": "Цель перехода",
+  "jump.target_missing": "Цель перехода не задана.",
+  "playtest.jump_cycle": "Обнаружен цикл переходов.",
+  "playtest.step_limit": "Достигнут предел шагов плейтеста.",
+  "create.spoken_line": "Реплика персонажа.",
+  "create.jump": "Переход к другому узлу без связи на холсте.",
+  "create.choice": "Решение с несколькими вариантами.",
+  "dialogue.add_line": "Добавить реплику",
+  "dialogue.move_up": "Переместить вверх",
+  "dialogue.move_down": "Переместить вниз",
+  "dialogue.delete_line": "Удалить реплику",
+  "dialogue.open_editor": "Открыть редактор диалога (F11)",
+  "dialogue.narrator": "Рассказчик"
 }

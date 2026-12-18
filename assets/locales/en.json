@@ -220,5 +220,21 @@
   "node_kind.lore": "Lore",
   "node_kind.end": "End",
   "node_kind.state": "State",
-  "node_kind.chapter": "Chapter"
+  "node_kind.chapter": "Chapter",
+  "node_kind.dialogue": "Dialogue",
+  "node_kind.jump": "Jump",
+  "dialogue.speaker": "Speaker",
+  "jump.target": "Jump target",
+  "jump.target_missing": "Jump has no target.",
+  "playtest.jump_cycle": "Jump cycle detected.",
+  "playtest.step_limit": "Playtest step limit reached.",
+  "create.spoken_line": "A spoken line from a character.",
+  "create.jump": "Continue at another node without a canvas connection.",
+  "create.choice": "A decision with multiple options.",
+  "dialogue.add_line": "Add line",
+  "dialogue.move_up": "Move up",
+  "dialogue.move_down": "Move down",
+  "dialogue.delete_line": "Delete line",
+  "dialogue.open_editor": "Open dialogue editor (F11)",
+  "dialogue.narrator": "Narrator"
 }

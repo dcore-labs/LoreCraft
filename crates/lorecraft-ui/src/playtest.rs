@@ -1,6 +1,7 @@
 use crate::graph::{GraphNode, LoreCraftProject, NodeKind};
 use crate::i18n::{t, Lang};
 use eframe::egui;
+use lorecraft_core::playtest::{resolve_playtest_target, JumpError, PlaytestPosition, MAX_PLAYTEST_STEPS};
 use std::collections::{HashMap, HashSet};
 
 fn navigation_targets<'a>(project: &'a LoreCraftProject, node: &GraphNode) -> Vec<(&'a GraphNode, u64)> {
@@ -39,10 +40,12 @@ pub struct PlaytestState {
     pub open: bool,
     pub start_id: Option<u64>,
     pub current_id: Option<u64>,
-    pub history: Vec<u64>,
+    pub history: Vec<PlaytestPosition>,
+    pub line_index: usize,
     pub runtime_vars: HashMap<u64, Vec<crate::characters::StateVar>>,
     pub expanded_characters: HashSet<u64>,
     pub started_at: Option<std::time::Instant>,
+    pub navigation_error: Option<JumpError>,
 }
 
 impl PlaytestState {
@@ -51,8 +54,29 @@ impl PlaytestState {
         self.start_id = Some(start_id);
         self.current_id = Some(start_id);
         self.history.clear();
+        self.line_index = 0;
         self.runtime_vars.clear();
         self.started_at = Some(std::time::Instant::now());
+        self.navigation_error = None;
+    }
+
+    fn advance(&mut self, project: &LoreCraftProject, target: Option<u64>) {
+        if self.history.len() >= MAX_PLAYTEST_STEPS {
+            self.navigation_error = Some(JumpError::StepLimit);
+            return;
+        }
+        let Some(node_id) = self.current_id else { return };
+        let current = PlaytestPosition { node_id, line_index: self.line_index };
+        match current.advance(project, target, MAX_PLAYTEST_STEPS - self.history.len()) {
+            Ok(Some(target)) => {
+                self.history.push(current);
+                self.current_id = Some(target.node_id);
+                self.line_index = target.line_index;
+                self.navigation_error = None;
+            }
+            Ok(None) => (),
+            Err(error) => self.navigation_error = Some(error),
+        }
     }
 }
 
@@ -60,10 +84,18 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
     if !state.open {
         return None;
     }
+    if let Some(current) = state.current_id.filter(|id| project.node(*id).is_some_and(|node| node.kind == NodeKind::Jump)) {
+        match resolve_playtest_target(project, current, MAX_PLAYTEST_STEPS) {
+            Ok(target) => state.current_id = Some(target),
+            Err(error) => state.navigation_error = Some(error),
+        }
+    }
     state.runtime_vars = project.characters.iter().map(|character| (character.id, character.vars.clone())).collect();
-    for id in state.history.iter().chain(state.current_id.iter()) {
-        if let Some(node) = project.node(*id) {
-            crate::characters::apply_state_changes(&mut state.runtime_vars, &node.state_changes);
+    for position in state.history.iter().copied().chain(state.current_id.map(|node_id| PlaytestPosition { node_id, line_index: state.line_index })) {
+        if position.line_index == 0 {
+            if let Some(node) = project.node(position.node_id) {
+                crate::characters::apply_state_changes(&mut state.runtime_vars, &node.state_changes);
+            }
         }
     }
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -85,14 +117,18 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
             let node = state.current_id.and_then(|id| project.node(id));
             ui.horizontal(|ui| {
                 if ui.add_enabled(!state.history.is_empty(), egui::Button::new(t(lang, "playtest.back"))).clicked() {
-                    if let Some(prev_id) = state.history.pop() {
-                        state.current_id = Some(prev_id);
+                    if let Some(previous) = state.history.pop() {
+                        state.current_id = Some(previous.node_id);
+                        state.line_index = previous.line_index;
+                        state.navigation_error = None;
                     }
                 }
                 if ui.button(t(lang, "playtest.restart")).clicked() {
                     state.current_id = state.start_id;
                     state.history.clear();
+                    state.line_index = 0;
                     state.started_at = Some(std::time::Instant::now());
+                    state.navigation_error = None;
                 }
                 if let Some(n) = node {
                     if ui.button(t(lang, "playtest.open_editor")).clicked() {
@@ -148,10 +184,37 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                                         ui.label(format!("{}: {}", change.key, change.value));
                                     }
                                 }
+                            } else if n.kind == NodeKind::Dialogue {
+                                if let Some(line) = n.dialogue_line(state.line_index) {
+                                    if let Some(speaker) =
+                                        line.speaker_id.and_then(|id| project.characters.iter().find(|character| character.id == id))
+                                    {
+                                        ui.horizontal(|ui| {
+                                            if !speaker.icon_hidden {
+                                                if let Some(icon) = &speaker.icon {
+                                                    draw_character_icon(ui, icon);
+                                                }
+                                            }
+                                            ui.colored_label(
+                                                egui::Color32::from_rgb(speaker.color[0], speaker.color[1], speaker.color[2]),
+                                                &speaker.name,
+                                            );
+                                        });
+                                    } else {
+                                        ui.strong(t(lang, "dialogue.narrator"));
+                                    }
+                                    ui.add(egui::Label::new(&line.text).wrap());
+                                }
                             } else {
                                 ui.add(egui::Label::new(&n.content).wrap());
                             }
-                            targets = navigation_targets(project, n);
+                            targets = if n.kind.is_terminal()
+                                || (PlaytestPosition { node_id: n.id, line_index: state.line_index }).has_next_line(project)
+                            {
+                                Vec::new()
+                            } else {
+                                navigation_targets(project, n)
+                            };
                             if let Some((_, target_id)) = targets.first() {
                                 next_target = Some(*target_id);
                             }
@@ -201,9 +264,20 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
             });
 
             ui.separator();
+            if let Some(error) = state.navigation_error {
+                let key = match error {
+                    JumpError::MissingNode => "playtest.missing",
+                    JumpError::MissingTarget => "jump.target_missing",
+                    JumpError::Cycle => "playtest.jump_cycle",
+                    JumpError::StepLimit => "playtest.step_limit",
+                };
+                ui.label(t(lang, key));
+            }
             let bar_w = ui.available_width();
             let next_w = 96.0;
-            let terminal = node.is_some_and(|n| n.kind == NodeKind::End) || targets.is_empty();
+            let more_lines =
+                state.current_id.is_some_and(|node_id| PlaytestPosition { node_id, line_index: state.line_index }.has_next_line(project));
+            let terminal = !more_lines && (node.is_some_and(|n| n.kind.is_terminal()) || targets.is_empty());
             ui.allocate_ui_with_layout(egui::vec2(bar_w, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let choices_w = (bar_w - next_w - 8.0).max(120.0);
                 ui.allocate_ui_with_layout(egui::vec2(choices_w, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -216,25 +290,18 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                                     egui::Button::new(egui::RichText::new(&target.title).color(crate::theme::header_text_color(target.kind)))
                                         .fill(crate::theme::node_color(target.kind));
                                 if ui.add(button).clicked() {
-                                    if let Some(current_id) = state.current_id {
-                                        state.history.push(current_id);
-                                    }
-                                    state.current_id = Some(*target_id);
+                                    state.advance(project, Some(*target_id));
                                 }
                             }
                         });
                     }
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if !terminal {
-                        if let Some(target_id) = next_target {
-                            if ui.add_sized([next_w, 26.0], egui::Button::new(t(lang, "playtest.next"))).clicked() {
-                                if let Some(current_id) = state.current_id {
-                                    state.history.push(current_id);
-                                }
-                                state.current_id = Some(target_id);
-                            }
-                        }
+                    if !terminal
+                        && (more_lines || next_target.is_some())
+                        && ui.add_sized([next_w, 26.0], egui::Button::new(t(lang, "playtest.next"))).clicked()
+                    {
+                        state.advance(project, next_target);
                     }
                 });
             });

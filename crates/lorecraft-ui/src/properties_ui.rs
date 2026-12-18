@@ -129,6 +129,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         let active_id = app.active_id;
         let characters = app.project.characters.clone();
         let redirect_nodes: Vec<_> = app.project.nodes.iter().filter(|node| node.kind.is_spine()).map(|node| (node.id, node.title.clone())).collect();
+        let jump_nodes: Vec<_> = app.project.nodes.iter().map(|node| (node.id, node.title.clone())).collect();
         if let Some(id) = active_id {
             if let Some(node) = app.project.node_mut(id) {
                 if node.kind == NodeKind::TitlePage {
@@ -199,6 +200,25 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     });
                     ui.label(t(app.lang, "props.name"));
                     ui.text_edit_singleline(&mut node.title);
+                    if node.kind == NodeKind::Dialogue && ui.button(t(app.lang, "dialogue.open_editor")).clicked() {
+                        app.focus_mode = true;
+                    }
+                    if node.kind == NodeKind::Jump {
+                        ui.label(t(app.lang, "jump.target"));
+                        let selected = node
+                            .redirect_target
+                            .and_then(|target| jump_nodes.iter().find(|(id, _)| *id == target))
+                            .map(|(_, title)| title.as_str())
+                            .unwrap_or_else(|| t(app.lang, "option.none"));
+                        egui::ComboBox::from_id_salt(("jump_target", id)).selected_text(selected).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut node.redirect_target, None, t(app.lang, "option.none"));
+                            for (target, title) in &jump_nodes {
+                                if *target != id {
+                                    ui.selectable_value(&mut node.redirect_target, Some(*target), title);
+                                }
+                            }
+                        });
+                    }
                     if node.kind == NodeKind::Option {
                         ui.label(t(app.lang, "option.mode"));
                         egui::ComboBox::from_id_salt(("option_mode", id))
@@ -228,15 +248,17 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         ui.add(egui::TextEdit::singleline(&mut node.location).hint_text(t(app.lang, "location.hint")));
                     }
                     ui.add(egui::Slider::new(&mut node.width, 160.0..=720.0).step_by(10.0).suffix(" px").text(t(app.lang, "props.width")));
-                    ui.label(t(app.lang, "node.content_hint"));
-                    egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-                        ui.add(
-                            egui::TextEdit::multiline(&mut node.content)
-                                .id(egui::Id::new("inspector_content_edit"))
-                                .desired_rows(6)
-                                .desired_width(ui.available_width()),
-                        );
-                    });
+                    if node.kind != NodeKind::Dialogue {
+                        ui.label(t(app.lang, "node.content_hint"));
+                        egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+                            ui.add(
+                                egui::TextEdit::multiline(&mut node.content)
+                                    .id(egui::Id::new("inspector_content_edit"))
+                                    .desired_rows(6)
+                                    .desired_width(ui.available_width()),
+                            );
+                        });
+                    }
                     ui.separator();
                     ui.label(t(app.lang, "props.components"));
                     ui.horizontal(|ui| {
@@ -333,10 +355,12 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
             let spine = [
                 (NodeKind::Chapter, "create.chapter"),
                 (NodeKind::Scene, "create.scene"),
+                (NodeKind::Dialogue, "create.spoken_line"),
                 (NodeKind::State, "create.state"),
                 (NodeKind::End, "create.end"),
+                (NodeKind::Jump, "create.jump"),
             ];
-            let branches = [(NodeKind::Quest, "create.quest"), (NodeKind::Choice, "create.dialogue"), (NodeKind::Todo, "create.todo")];
+            let branches = [(NodeKind::Quest, "create.quest"), (NodeKind::Choice, "create.choice"), (NodeKind::Todo, "create.todo")];
             for (group_key, nodes) in [("create.group_spine", spine.as_slice()), ("create.group_branch", branches.as_slice())] {
                 let visible: Vec<_> =
                     nodes.iter().copied().filter(|(kind, _)| !title_page_source || matches!(kind, NodeKind::Scene | NodeKind::Chapter)).collect();

@@ -83,8 +83,9 @@ pub fn generate_export_text(project: &crate::graph::LoreCraftProject, extension:
                     } else {
                         lines.push(format!("## {}", node.title));
                     }
-                    if !node.content.is_empty() {
-                        lines.push(node.content.clone());
+                    let content = node.story_text();
+                    if !content.is_empty() {
+                        lines.push(content.into_owned());
                         lines.push("".to_string());
                     }
                     let notes = components(node);
@@ -134,8 +135,9 @@ pub fn generate_export_text(project: &crate::graph::LoreCraftProject, extension:
                     } else {
                         lines.push(format!(":: {} [{}] ::", node.kind.english_name(), node.title));
                     }
-                    if !node.content.is_empty() {
-                        lines.push(format!(":: {} ::", node.content));
+                    let content = node.story_text();
+                    if !content.is_empty() {
+                        lines.push(format!(":: {content} ::"));
                     }
                     for (name, text) in components(node) {
                         lines.push(format!(":: {name} ::\n{text}"));
@@ -162,8 +164,9 @@ pub fn generate_export_text(project: &crate::graph::LoreCraftProject, extension:
                     } else {
                         lines.push(format!("[{}]", node.title));
                     }
-                    if !node.content.is_empty() {
-                        lines.push(node.content.clone());
+                    let content = node.story_text();
+                    if !content.is_empty() {
+                        lines.push(content.into_owned());
                     }
                     for (name, text) in components(node) {
                         lines.push(format!("{name}:\n{text}"));

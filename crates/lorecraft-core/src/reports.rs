@@ -20,7 +20,7 @@ impl ProjectStats {
         }
         Self {
             nodes_by_kind,
-            word_count: project.nodes.iter().map(|node| node.content.split_whitespace().count()).sum(),
+            word_count: project.nodes.iter().map(|node| node.story_text().split_whitespace().count()).sum(),
             character_count: project.characters.len(),
             chapter_count: project.nodes.iter().filter(|node| node.kind == NodeKind::Chapter).count(),
         }
@@ -53,6 +53,10 @@ impl fmt::Display for Diagnostic {
             DiagnosticKind::DanglingPort => "Output port has no valid target",
             DiagnosticKind::NextIdUnderflow => "Next graph ID is too low",
             DiagnosticKind::NextCharacterIdUnderflow => "Next character ID is too low",
+            DiagnosticKind::InvalidSpeaker => "Dialogue references a missing speaker",
+            DiagnosticKind::MissingJumpTarget => "Jump has no target",
+            DiagnosticKind::DanglingJumpTarget => "Jump points to a missing node",
+            DiagnosticKind::JumpHasOutputs => "Jump has outgoing ports",
         };
         write!(formatter, "{message}")?;
         if let Some(id) = self.node_id {

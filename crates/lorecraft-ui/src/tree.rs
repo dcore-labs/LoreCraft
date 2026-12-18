@@ -80,12 +80,12 @@ pub fn show(
         let mut visited = HashSet::new();
         let context = TreeContext { project, active_id, lang, hidden: &hidden, matched: &visible_in_filter, show_all: !filter_active };
         for id in roots {
-            visit(ui, &context, id, &mut visited, 0, &mut action, collapsed_nodes);
+            visit(ui, &context, id, &mut visited, (0, None), &mut action, collapsed_nodes);
         }
         // Include disconnected components and cycles after traversing roots.
         for node in &project.nodes {
             if !hidden.contains(&node.id) && !visited.contains(&node.id) {
-                visit(ui, &context, node.id, &mut visited, 0, &mut action, collapsed_nodes);
+                visit(ui, &context, node.id, &mut visited, (0, None), &mut action, collapsed_nodes);
             }
         }
     });
@@ -106,10 +106,11 @@ fn visit(
     context: &TreeContext<'_>,
     id: u64,
     visited: &mut HashSet<u64>,
-    depth: usize,
+    depth: (usize, Option<usize>),
     action: &mut Option<TreeAction>,
     collapsed_nodes: &mut HashSet<u64>,
 ) {
+    let (depth, chapter_depth) = depth;
     let TreeContext { project, active_id, lang, hidden, matched, show_all } = *context;
     if !visited.insert(id) {
         return;
@@ -117,6 +118,7 @@ fn visit(
     let Some(node) = project.node(id) else {
         return;
     };
+    let chapter_depth = if node.kind == NodeKind::Chapter { Some(depth) } else { chapter_depth };
     if hidden.contains(&id) {
         return;
     }
@@ -227,6 +229,16 @@ fn visit(
             ui.close_menu();
         }
     });
+    if node.kind == NodeKind::TitlePage && children.iter().filter(|id| project.node(**id).is_some_and(|n| n.kind == NodeKind::Chapter)).count() > 1 {
+        if is_collapsed {
+            mark_descendants(project, &children, visited);
+        } else {
+            for target in children {
+                visit(ui, context, target, visited, (depth + 1, chapter_depth), action, collapsed_nodes);
+            }
+        }
+        return;
+    }
     let side_branches: Vec<u64> = children.iter().copied().filter(|target| Some(*target) != spine).collect();
     let mut reserved = Vec::new();
     let mut next = spine;
@@ -246,7 +258,7 @@ fn visit(
     } else {
         for target in side_branches {
             if !visited.contains(&target) {
-                visit(ui, context, target, visited, depth + 1, action, collapsed_nodes);
+                visit(ui, context, target, visited, (depth + 1, chapter_depth), action, collapsed_nodes);
             }
         }
     }
@@ -255,14 +267,19 @@ fn visit(
     }
     if is_collapsed && node.kind == NodeKind::Chapter {
         if let Some(next_chapter) = spine.and_then(|target| mark_chapter_span(project, target, visited)) {
-            visit(ui, context, next_chapter, visited, depth, action, collapsed_nodes);
+            visit(ui, context, next_chapter, visited, (chapter_depth.unwrap_or(depth), chapter_depth), action, collapsed_nodes);
         }
     }
     // Keep the main story visible and at the current depth, even when this
     // scene's side branches are collapsed.
     if let Some(target) = spine {
         if !visited.contains(&target) {
-            visit(ui, context, target, visited, depth, action, collapsed_nodes);
+            let target_depth = match project.node(target).map(|n| n.kind) {
+                Some(NodeKind::Chapter) => chapter_depth.unwrap_or(depth + usize::from(node.kind == NodeKind::TitlePage)),
+                _ if matches!(node.kind, NodeKind::Chapter | NodeKind::TitlePage) => depth + 1,
+                _ => depth,
+            };
+            visit(ui, context, target, visited, (target_depth, chapter_depth), action, collapsed_nodes);
         }
     }
 }

@@ -1,5 +1,10 @@
 use eframe::egui;
 
+/// Space output ports evenly across a card.
+pub fn distributed_port_x(left: f32, right: f32, index: usize, count: usize) -> f32 {
+    left + (right - left) * (index as f32 + 0.5) / count.max(1) as f32
+}
+
 /// Входной порт: верхний центр прямоугольника узла.
 pub fn input_pos(rect: &egui::Rect) -> egui::Pos2 {
     egui::pos2(rect.center().x, rect.min.y)

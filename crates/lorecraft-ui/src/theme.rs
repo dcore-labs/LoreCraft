@@ -54,13 +54,15 @@ pub fn node_color(kind: NodeKind) -> Color32 {
         NodeKind::End => Color32::from_rgb(14, 15, 18),
         NodeKind::State => Color32::from_rgb(232, 114, 72),
         NodeKind::Chapter => Color32::from_rgb(78, 96, 178),
+        NodeKind::Dialogue => Color32::from_rgb(74, 168, 192),
+        NodeKind::Jump => Color32::from_rgb(94, 106, 130),
     }
 }
 
 pub fn header_text_color(kind: NodeKind) -> Color32 {
     match kind {
-        NodeKind::Scene | NodeKind::Choice | NodeKind::Option | NodeKind::State | NodeKind::Chapter => Color32::WHITE,
-        NodeKind::TitlePage | NodeKind::Todo | NodeKind::Quest | NodeKind::Lore => Color32::from_rgb(18, 20, 24),
+        NodeKind::Scene | NodeKind::Choice | NodeKind::Option | NodeKind::State | NodeKind::Chapter | NodeKind::Jump => Color32::WHITE,
+        NodeKind::TitlePage | NodeKind::Todo | NodeKind::Quest | NodeKind::Lore | NodeKind::Dialogue => Color32::from_rgb(18, 20, 24),
         NodeKind::End => Color32::WHITE,
     }
 }

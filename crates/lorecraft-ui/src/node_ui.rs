@@ -130,6 +130,7 @@ pub struct NodeContentContext<'a> {
     pub is_active: bool,
     pub spine_ports: &'a HashSet<u64>,
     pub lang: crate::i18n::Lang,
+    pub jump_title: Option<&'a str>,
 }
 
 pub fn show_node_content(
@@ -139,7 +140,7 @@ pub fn show_node_content(
     active_id: &mut Option<u64>,
     port_pos: &mut HashMap<(u64, u64), egui::Pos2>,
 ) {
-    let NodeContentContext { characters, is_active, spine_ports, lang } = context;
+    let NodeContentContext { characters, is_active, spine_ports, lang, jump_title } = context;
     let node_id = node.id;
     let width = node_width(node).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 }) * RENDER_SCALE;
     let card_center_x = node.pos[0] * RENDER_SCALE + width * 0.5;
@@ -278,6 +279,9 @@ pub fn show_node_content(
                     &node.content
                 };
                 if node.kind != NodeKind::TitlePage && node.kind != NodeKind::Chapter {
+                    if node.kind == NodeKind::Jump {
+                        ui.label(format!("→ {}", jump_title.unwrap_or_else(|| t(lang, "option.none"))));
+                    }
                     if node.kind == NodeKind::State {
                         for change in node.state_changes.iter().take(3) {
                             let character = characters
@@ -296,16 +300,36 @@ pub fn show_node_content(
                             );
                         }
                     }
-                    ui.add_sized(
-                        [width - 16.0 * RENDER_SCALE, 108.0 * RENDER_SCALE],
-                        egui::Label::new(egui::RichText::new(text).font(egui::FontId::monospace(26.0)).color(if node.content.is_empty() {
-                            egui::Color32::GRAY
-                        } else {
-                            egui::Color32::from_rgb(230, 234, 240)
-                        }))
-                        .wrap()
-                        .halign(egui::Align::Center),
-                    );
+                    if node.kind == NodeKind::Dialogue {
+                        for index in 0..node.dialogue_line_count() {
+                            if let Some(line) = node.dialogue_line(index) {
+                                let speaker = line
+                                    .speaker_id
+                                    .and_then(|id| characters.iter().find(|character| character.id == id))
+                                    .map(|character| character.name.to_uppercase())
+                                    .unwrap_or_else(|| t(lang, "dialogue.narrator").to_uppercase());
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(format!("{speaker}: {}", line.text))
+                                            .font(egui::FontId::monospace(26.0))
+                                            .color(egui::Color32::from_rgb(230, 234, 240)),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                        }
+                    } else {
+                        ui.add_sized(
+                            [width - 16.0 * RENDER_SCALE, 108.0 * RENDER_SCALE],
+                            egui::Label::new(egui::RichText::new(text).font(egui::FontId::monospace(26.0)).color(if node.content.is_empty() {
+                                egui::Color32::GRAY
+                            } else {
+                                egui::Color32::from_rgb(230, 234, 240)
+                            }))
+                            .wrap()
+                            .halign(egui::Align::Center),
+                        );
+                    }
                 }
             });
             let connected_outputs: Vec<_> = node.outputs.iter().filter(|port| port.target.is_some()).collect();
@@ -316,8 +340,11 @@ pub fn show_node_content(
                 let y = ui.min_rect().bottom() - 5.0;
                 let branch_ports: Vec<u64> = connected_outputs.iter().filter(|port| !spine_ports.contains(&port.id)).map(|port| port.id).collect();
                 let branch_start = (left + right) * 0.5 + 10.0;
-                for port in connected_outputs {
-                    let x = if spine_ports.contains(&port.id) {
+                let port_count = connected_outputs.len();
+                for (index, port) in connected_outputs.into_iter().enumerate() {
+                    let x = if node.kind == NodeKind::TitlePage {
+                        crate::canvas_draw::distributed_port_x(left, right, index, port_count)
+                    } else if spine_ports.contains(&port.id) {
                         card_center_x
                     } else if branch_ports.len() == 1 {
                         (branch_start + right) * 0.5

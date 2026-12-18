@@ -108,6 +108,9 @@ impl LoreCraftProject {
     }
 
     pub fn add_typed_branch(&mut self, src: u64, kind: NodeKind, below: f32, branch_word: &str, title_word: &str) -> Option<u64> {
+        if self.node(src)?.kind.is_terminal() {
+            return None;
+        }
         if self.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage) && !matches!(kind, NodeKind::Scene | NodeKind::Chapter) {
             return None;
         }
@@ -137,7 +140,7 @@ impl LoreCraftProject {
     #[allow(dead_code)]
     pub fn insert_scene_before_end(&mut self, src: u64, below: f32, branch_word: &str, scene_word: &str) -> Option<u64> {
         let source = self.node(src)?;
-        if !source.kind.is_spine() || source.kind == NodeKind::End {
+        if !source.kind.is_spine() || source.kind.is_terminal() {
             return None;
         }
         let (port_id, end_id, end_kind) = source.outputs.iter().find_map(|port| {
@@ -163,11 +166,12 @@ impl LoreCraftProject {
     }
 
     pub fn insert_node_between(&mut self, src: u64, next_id: u64, kind: NodeKind, below: f32, branch_word: &str, title_word: &str) -> Option<u64> {
-        if !matches!(kind, NodeKind::Scene | NodeKind::State | NodeKind::Chapter) {
+        if !matches!(kind, NodeKind::Scene | NodeKind::State | NodeKind::Chapter | NodeKind::Dialogue | NodeKind::Jump) {
             return None;
         }
         let source = self.node(src)?;
-        if !(source.kind.is_spine() && source.kind != NodeKind::End
+        if !(source.kind.is_spine() && !source.kind.is_terminal()
+            || source.kind == NodeKind::Option
             || source.kind == NodeKind::TitlePage && matches!(kind, NodeKind::Scene | NodeKind::Chapter))
         {
             return None;
@@ -179,11 +183,15 @@ impl LoreCraftProject {
         let pos = source.pos;
         let title = self.next_node_title(title_word);
         let id = self.alloc_id();
-        let port = self.alloc_id();
         self.node_mut(src)?.outputs.iter_mut().find(|p| p.id == port_id)?.target = Some(id);
         let mut node = GraphNode::new(id, kind, title);
         node.pos = [pos[0], pos[1] + below];
-        node.outputs.push(OutputPort { id: port, label: format!("{} 1", branch_word), target: Some(next_id) });
+        if kind == NodeKind::Jump {
+            node.redirect_target = Some(next_id);
+        } else {
+            let port = self.alloc_id();
+            node.outputs.push(OutputPort { id: port, label: format!("{} 1", branch_word), target: Some(next_id) });
+        }
         self.nodes.push(node);
         Some(id)
     }
@@ -192,6 +200,17 @@ impl LoreCraftProject {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn insert_jump_on_option_preserves_continuation_without_output() {
+        let mut project = LoreCraftProject::new_empty("Story");
+        let option = project.add_node(NodeKind::Option, "Option", [0.0, 0.0]);
+        let scene = project.add_typed_branch(option, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+        let jump = project.insert_node_between(option, scene, NodeKind::Jump, 300.0, "Branch", "Jump").unwrap();
+        assert_eq!(project.node(option).unwrap().outputs[0].target, Some(jump));
+        assert_eq!(project.node(jump).unwrap().redirect_target, Some(scene));
+        assert!(project.node(jump).unwrap().outputs.is_empty());
+    }
 
     fn choice_project() -> (LoreCraftProject, u64, u64, Vec<u64>) {
         let mut project = LoreCraftProject::new_empty("test");

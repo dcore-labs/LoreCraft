@@ -178,7 +178,7 @@ impl LoreCraftApp {
         let Some(node) = self.active_node() else {
             return (0, 0);
         };
-        let words = node.content.split_whitespace().count();
+        let words = node.story_text().split_whitespace().count();
         let minutes = words.div_ceil(180);
         (words, minutes)
     }
