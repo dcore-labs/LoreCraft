@@ -23,14 +23,16 @@ pub fn _init_maps() {
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(default)]
 pub struct Prefs {
     pub lang: Lang,
     pub font: crate::fonts::AppFont,
+    pub theme: crate::theme::ThemeMode,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { lang: Lang::En, font: crate::fonts::AppFont::JetBrainsMono }
+        Self { lang: Lang::En, font: crate::fonts::AppFont::JetBrainsMono, theme: crate::theme::ThemeMode::Dark }
     }
 }
 
@@ -85,7 +87,18 @@ pub fn node_label(kind: lorecraft_core::graph::NodeKind, lang: Lang) -> &'static
 
 #[cfg(test)]
 mod tests {
+    use super::Prefs;
+    use crate::theme::ThemeMode;
     use std::collections::HashSet;
+
+    #[test]
+    fn older_preferences_default_to_dark_and_paper_round_trips() {
+        let mut prefs: Prefs = serde_json::from_str(r#"{"lang":"En","font":"JetBrainsMono"}"#).unwrap();
+        assert_eq!(prefs.theme, ThemeMode::Dark);
+        prefs.theme = ThemeMode::Paper;
+        let json = serde_json::to_string(&prefs).unwrap();
+        assert!(matches!(serde_json::from_str::<Prefs>(&json), Ok(value) if value.theme == ThemeMode::Paper));
+    }
 
     #[test]
     fn locale_files_have_matching_keys_and_valid_json() {

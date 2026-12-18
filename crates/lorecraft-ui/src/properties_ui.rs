@@ -195,7 +195,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     }
                     ui.label(t(app.lang, "props.type"));
                     ui.horizontal(|ui| {
-                        ui.colored_label(crate::theme::node_color(node.kind), "●");
+                        ui.colored_label(crate::theme::palette(ui.ctx()).node_color(node.kind), "●");
                         ui.label(crate::i18n::node_label(node.kind, app.lang));
                     });
                     ui.label(t(app.lang, "props.name"));
@@ -323,7 +323,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
             {
                 app.sprint.stop();
             }
-            ui.colored_label(theme::ACCENT, t(app.lang, "props.sprint_lock"));
+            ui.colored_label(theme::palette(ui.ctx()).accent, t(app.lang, "props.sprint_lock"));
         } else if ui.add_sized([ui.available_width(), 26.0], egui::Button::new(t(app.lang, "props.sprint_start"))).clicked() {
             app.sprint.start();
         }
@@ -368,17 +368,19 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     continue;
                 }
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new(t(app.lang, group_key)).strong().color(theme::ACCENT));
+                ui.label(egui::RichText::new(t(app.lang, group_key)).strong().color(theme::palette(ui.ctx()).accent));
                 for (kind, key) in visible {
                     egui::Frame::group(ui.style()).show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
+                        let palette = theme::palette(ui.ctx());
                         ui.horizontal(|ui| {
-                            ui.colored_label(crate::theme::node_color(kind), "●");
+                            ui.colored_label(palette.node_color(kind), "●");
                             ui.vertical(|ui| {
-                                if ui.button(egui::RichText::new(crate::i18n::node_label(kind, app.lang)).strong()).clicked() {
+                                let title = egui::RichText::new(crate::i18n::node_label(kind, app.lang)).strong().color(palette.text);
+                                if ui.button(title).clicked() {
                                     selected = Some(kind);
                                 }
-                                ui.label(egui::RichText::new(t(app.lang, key)).small());
+                                ui.label(egui::RichText::new(t(app.lang, key)).small().color(palette.muted));
                             });
                         });
                     });

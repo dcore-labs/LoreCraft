@@ -1,6 +1,10 @@
 [workspace]
 members = ["crates/lorecraft-core", "crates/lorecraft-ui", "crates/lorecraft-cli"]
+default-members = ["crates/lorecraft-ui"]
 resolver = "2"
+
+[workspace.package]
+license = "MIT OR Apache-2.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

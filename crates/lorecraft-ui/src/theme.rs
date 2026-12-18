@@ -1,23 +1,133 @@
 use eframe::egui;
 use image::imageops::FilterType;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThemeMode {
+    #[default]
+    Dark,
+    Paper,
+}
 
 pub const ACCENT: egui::Color32 = egui::Color32::from_rgb(0, 128, 255);
 pub const CANVAS_BG: egui::Color32 = egui::Color32::from_rgb(20, 22, 26);
 pub const PANEL_BG: egui::Color32 = egui::Color32::from_rgb(27, 30, 36);
 pub const BORDER: egui::Color32 = egui::Color32::from_rgb(42, 46, 55);
 
-pub fn configure_dark_theme(ctx: &egui::Context) {
-    let mut visuals = egui::Visuals::dark();
-    visuals.panel_fill = PANEL_BG;
-    visuals.window_fill = PANEL_BG;
-    visuals.faint_bg_color = PANEL_BG;
-    visuals.extreme_bg_color = CANVAS_BG;
-    visuals.selection.bg_fill = ACCENT;
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub paper: bool,
+    pub canvas: Color32,
+    pub panel: Color32,
+    pub card: Color32,
+    pub border: Color32,
+    pub text: Color32,
+    pub muted: Color32,
+    pub grid: Color32,
+    pub accent: Color32,
+    pub selected: Color32,
+    pub chapter_row: Color32,
+    pub hover: Color32,
+    pub inset: Color32,
+    pub lore_wing: Color32,
+    pub gameplay_wing: Color32,
+    pub reference_wing: Color32,
+}
+
+impl Palette {
+    pub fn for_mode(mode: ThemeMode) -> Self {
+        match mode {
+            ThemeMode::Dark => Self {
+                paper: false,
+                canvas: CANVAS_BG,
+                panel: PANEL_BG,
+                card: Color32::from_rgb(28, 30, 36),
+                border: BORDER,
+                text: Color32::from_rgb(230, 234, 240),
+                muted: Color32::from_rgb(170, 178, 192),
+                grid: Color32::from_rgb(38, 41, 49),
+                accent: ACCENT,
+                selected: Color32::from_rgb(45, 56, 75),
+                chapter_row: Color32::from_rgb(36, 42, 62),
+                hover: Color32::from_rgb(35, 39, 48),
+                inset: Color32::from_rgb(36, 40, 49),
+                lore_wing: Color32::from_rgb(28, 30, 36),
+                gameplay_wing: Color32::from_rgb(30, 35, 42),
+                reference_wing: Color32::from_rgb(44, 42, 38),
+            },
+            ThemeMode::Paper => Self {
+                paper: true,
+                canvas: Color32::from_rgb(246, 242, 234),
+                panel: Color32::from_rgb(250, 247, 240),
+                card: Color32::from_rgb(255, 253, 247),
+                border: Color32::from_rgb(202, 194, 180),
+                text: Color32::from_rgb(42, 39, 34),
+                muted: Color32::from_rgb(94, 87, 76),
+                grid: Color32::from_rgb(226, 219, 207),
+                accent: Color32::from_rgb(36, 93, 158),
+                selected: Color32::from_rgb(218, 229, 241),
+                chapter_row: Color32::from_rgb(232, 225, 209),
+                hover: Color32::from_rgb(237, 231, 219),
+                inset: Color32::from_rgb(239, 233, 221),
+                lore_wing: Color32::from_rgb(251, 242, 218),
+                gameplay_wing: Color32::from_rgb(229, 241, 232),
+                reference_wing: Color32::from_rgb(242, 234, 221),
+            },
+        }
+    }
+
+    pub fn node_color(self, kind: NodeKind) -> Color32 {
+        if !self.paper {
+            return dark_node_color(kind);
+        }
+        match kind {
+            NodeKind::TitlePage => Color32::from_rgb(80, 94, 108),
+            NodeKind::Todo => Color32::from_rgb(126, 88, 12),
+            NodeKind::Scene => Color32::from_rgb(36, 93, 158),
+            NodeKind::Quest => Color32::from_rgb(25, 108, 86),
+            NodeKind::Choice => Color32::from_rgb(109, 65, 155),
+            NodeKind::Option => Color32::from_rgb(71, 87, 155),
+            NodeKind::Lore => Color32::from_rgb(125, 83, 25),
+            NodeKind::End => Color32::from_rgb(61, 65, 72),
+            NodeKind::State => Color32::from_rgb(157, 65, 36),
+            NodeKind::Chapter => Color32::from_rgb(68, 81, 143),
+            NodeKind::Dialogue => Color32::from_rgb(35, 104, 119),
+            NodeKind::Jump => Color32::from_rgb(73, 86, 109),
+        }
+    }
+
+    pub fn header_text_color(self, kind: NodeKind) -> Color32 {
+        if self.paper {
+            Color32::WHITE
+        } else {
+            dark_header_text_color(kind)
+        }
+    }
+}
+
+pub fn palette(ctx: &egui::Context) -> Palette {
+    Palette::for_mode(if ctx.style().visuals.dark_mode { ThemeMode::Dark } else { ThemeMode::Paper })
+}
+
+pub fn configure_theme(ctx: &egui::Context, mode: ThemeMode) {
+    let p = Palette::for_mode(mode);
+    let mut visuals = if p.paper { egui::Visuals::light() } else { egui::Visuals::dark() };
+    visuals.panel_fill = p.panel;
+    visuals.window_fill = p.panel;
+    visuals.faint_bg_color = p.panel;
+    visuals.extreme_bg_color = p.canvas;
+    if p.paper {
+        visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
+        visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
+        visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
+        visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, Color32::WHITE);
+    }
+    visuals.selection.bg_fill = p.accent;
     visuals.selection.stroke = egui::Stroke::new(1.0_f32, egui::Color32::WHITE);
-    visuals.hyperlink_color = ACCENT;
-    visuals.widgets.active.bg_fill = ACCENT;
-    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, ACCENT);
-    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, BORDER);
+    visuals.hyperlink_color = p.accent;
+    visuals.widgets.active.bg_fill = p.accent;
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, p.accent);
+    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, p.border);
     ctx.set_visuals(visuals);
 }
 
@@ -42,7 +152,7 @@ pub fn load_mascot_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
 use eframe::egui::Color32;
 use lorecraft_core::graph::NodeKind;
 
-pub fn node_color(kind: NodeKind) -> Color32 {
+fn dark_node_color(kind: NodeKind) -> Color32 {
     match kind {
         NodeKind::TitlePage => Color32::from_rgb(200, 205, 214),
         NodeKind::Todo => Color32::from_rgb(245, 196, 48),
@@ -59,10 +169,38 @@ pub fn node_color(kind: NodeKind) -> Color32 {
     }
 }
 
-pub fn header_text_color(kind: NodeKind) -> Color32 {
+fn dark_header_text_color(kind: NodeKind) -> Color32 {
     match kind {
         NodeKind::Scene | NodeKind::Choice | NodeKind::Option | NodeKind::State | NodeKind::Chapter | NodeKind::Jump => Color32::WHITE,
         NodeKind::TitlePage | NodeKind::Todo | NodeKind::Quest | NodeKind::Lore | NodeKind::Dialogue => Color32::from_rgb(18, 20, 24),
         NodeKind::End => Color32::WHITE,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn luminance(color: Color32) -> f32 {
+        let channel = |value: u8| {
+            let value = f32::from(value) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+    }
+
+    #[test]
+    fn paper_text_and_headers_have_high_contrast() {
+        let palette = Palette::for_mode(ThemeMode::Paper);
+        assert!((luminance(palette.card) + 0.05) / (luminance(palette.text) + 0.05) >= 4.5);
+        for kind in NodeKind::ALL {
+            let light = luminance(palette.header_text_color(kind));
+            let dark = luminance(palette.node_color(kind));
+            assert!((light + 0.05) / (dark + 0.05) >= 4.5, "{kind:?}");
+        }
     }
 }

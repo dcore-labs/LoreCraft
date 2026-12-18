@@ -135,11 +135,11 @@ fn visit(
     let is_collapsed = show_all && collapsed_nodes.contains(&id);
     let (row_rect, row_resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::click());
     if active_id == Some(id) {
-        ui.painter().rect_filled(row_rect, 3.0, egui::Color32::from_rgb(45, 56, 75));
+        ui.painter().rect_filled(row_rect, 3.0, crate::theme::palette(ui.ctx()).selected);
     } else if node.kind == NodeKind::Chapter {
-        ui.painter().rect_filled(row_rect, 3.0, egui::Color32::from_rgb(36, 42, 62));
+        ui.painter().rect_filled(row_rect, 3.0, crate::theme::palette(ui.ctx()).chapter_row);
     } else if row_resp.hovered() {
-        ui.painter().rect_filled(row_rect, 3.0, egui::Color32::from_rgb(35, 39, 48));
+        ui.painter().rect_filled(row_rect, 3.0, crate::theme::palette(ui.ctx()).hover);
     }
     let indent_x = row_rect.min.x + 4.0 + depth as f32 * 16.0;
     let arrow_rect = egui::Rect::from_min_size(egui::pos2(indent_x, row_rect.min.y), egui::vec2(16.0, 22.0));
@@ -150,7 +150,13 @@ fn visit(
     if has_side_children || (node.kind == NodeKind::Chapter && spine.is_some()) {
         let arrow = if is_collapsed { "▶" } else { "▼" };
         let arrow_response = ui.interact(arrow_rect, egui::Id::new(("tree_arrow", id)), egui::Sense::click());
-        row_painter.text(arrow_rect.center(), egui::Align2::CENTER_CENTER, arrow, egui::FontId::proportional(10.0), egui::Color32::GRAY);
+        row_painter.text(
+            arrow_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            arrow,
+            egui::FontId::proportional(10.0),
+            crate::theme::palette(ui.ctx()).muted,
+        );
         if arrow_response.clicked() && show_all {
             if is_collapsed {
                 collapsed_nodes.remove(&id);
@@ -160,7 +166,7 @@ fn visit(
             *action = Some(TreeAction::ToggleCollapse);
         }
     }
-    row_painter.circle_filled(dot_center, 4.0, crate::theme::node_color(node.kind));
+    row_painter.circle_filled(dot_center, 4.0, crate::theme::palette(ui.ctx()).node_color(node.kind));
     let kind = crate::i18n::node_label(node.kind, lang);
     let badge_width = 52.0;
     let right_x = row_rect.max.x.min(ui.clip_rect().max.x) - 6.0;
@@ -199,7 +205,7 @@ fn visit(
             egui::Align2::LEFT_CENTER,
             &node.title,
             egui::FontId::proportional(13.0),
-            egui::Color32::from_rgb(215, 218, 225),
+            crate::theme::palette(ui.ctx()).text,
         );
     }
     row_painter.text(
@@ -207,7 +213,7 @@ fn visit(
         egui::Align2::RIGHT_CENTER,
         kind,
         egui::FontId::proportional(10.0),
-        egui::Color32::GRAY,
+        crate::theme::palette(ui.ctx()).muted,
     );
     if row_resp.clicked() {
         *action = Some(TreeAction::Select(id));

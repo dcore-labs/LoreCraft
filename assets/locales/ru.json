@@ -236,5 +236,7 @@
   "dialogue.move_down": "Переместить вниз",
   "dialogue.delete_line": "Удалить реплику",
   "dialogue.open_editor": "Открыть редактор диалога (F11)",
-  "dialogue.narrator": "Рассказчик"
+  "dialogue.narrator": "Рассказчик",
+  "view.theme_dark": "Тёмная тема",
+  "view.theme_paper": "Бумажная тема"
 }

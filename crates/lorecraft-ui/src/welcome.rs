@@ -31,7 +31,7 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                 ui.horizontal(|ui| {
                     ui.add_space(((ui.available_width() - 260.0) * 0.5).max(0.0));
                     let create_btn = egui::Button::new(egui::RichText::new(t(app.lang, "welcome.new")).color(egui::Color32::WHITE))
-                        .fill(theme::ACCENT)
+                        .fill(theme::palette(ui.ctx()).accent)
                         .min_size(egui::vec2(150.0, 34.0));
                     if ui.add(create_btn).clicked() {
                         create_clicked = true;
@@ -64,7 +64,7 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     for (preset, label) in presets {
                         egui::Frame::group(ui.style()).show(ui, |ui| {
                             let btn = egui::Button::new(format!("{}\n{}", label, t(app.lang, "welcome.template")))
-                                .fill(theme::PANEL_BG)
+                                .fill(theme::palette(ui.ctx()).panel)
                                 .min_size(egui::vec2(130.0, 52.0));
                             if ui.add(btn).clicked() {
                                 preset_clicked = Some(preset);

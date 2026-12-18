@@ -144,7 +144,7 @@ pub fn show(
     let node_ids: std::collections::HashSet<_> = project.nodes.iter().map(|node| node.id).collect();
     state.node_heights.retain(|id, _| node_ids.contains(id));
 
-    ui.painter().rect_filled(rect, 0.0, theme::CANVAS_BG);
+    ui.painter().rect_filled(rect, 0.0, theme::palette(ui.ctx()).canvas);
     project.zoom = (rect.width() / state.scene_rect.width().max(1.0) * RENDER_SCALE).clamp(0.25, 2.0);
     let view_origin = rect.center().to_vec2() - state.scene_rect.center().to_vec2() * (project.zoom / RENDER_SCALE);
     let grid_painter = ui.painter().with_clip_rect(rect);
@@ -222,7 +222,7 @@ pub fn show(
                             rect: egui::Rect::from_min_size(egui::pos2(left_x, left_y), egui::vec2(wing_width, h)),
                             title: crate::i18n::t(lang, "comp.lore"),
                             text: note,
-                            color: crate::theme::node_color(crate::graph::NodeKind::Lore),
+                            color: crate::theme::palette(ui.ctx()).node_color(crate::graph::NodeKind::Lore),
                         },
                         active_id,
                         node_id,
@@ -242,7 +242,11 @@ pub fn show(
                                 rect: egui::Rect::from_min_size(egui::pos2(left_x, left_y), egui::vec2(wing_width, h)),
                                 title: crate::i18n::t(lang, "comp.reference"),
                                 text: note,
-                                color: egui::Color32::from_rgb(138, 148, 168),
+                                color: if theme::palette(ui.ctx()).paper {
+                                    theme::palette(ui.ctx()).node_color(crate::graph::NodeKind::Jump)
+                                } else {
+                                    egui::Color32::from_rgb(138, 148, 168)
+                                },
                             },
                             active_id,
                             node_id,
@@ -259,7 +263,7 @@ pub fn show(
                             egui::Color32::TRANSPARENT,
                             egui::Stroke::new(1.5 * RENDER_SCALE, egui::Color32::from_rgb(205, 58, 58)),
                         )));
-                        ui.painter().circle_filled(end, 4.0 * RENDER_SCALE, egui::Color32::from_rgb(28, 30, 36));
+                        ui.painter().circle_filled(end, 4.0 * RENDER_SCALE, theme::palette(ui.ctx()).card);
                         ui.painter().circle_stroke(end, 4.0 * RENDER_SCALE, egui::Stroke::new(RENDER_SCALE, egui::Color32::from_rgb(205, 58, 58)));
                         max_height = max_height.max(r.max.y - top_y);
                     }
@@ -273,7 +277,7 @@ pub fn show(
                                 rect: egui::Rect::from_min_size(egui::pos2(x, top_y), egui::vec2(wing_width, h)),
                                 title: crate::i18n::t(lang, "comp.gameplay"),
                                 text: note,
-                                color: crate::theme::node_color(crate::graph::NodeKind::Quest),
+                                color: crate::theme::palette(ui.ctx()).node_color(crate::graph::NodeKind::Quest),
                             },
                             active_id,
                             node_id,
@@ -298,7 +302,13 @@ pub fn show(
                         continue;
                     }
                     if let Some(target_rect) = rects.get(&target_id) {
-                        draw_curve(&painter, *from, input_pos(target_rect), crate::theme::node_color(node.kind), 2.0 * RENDER_SCALE);
+                        draw_curve(
+                            &painter,
+                            *from,
+                            input_pos(target_rect),
+                            crate::theme::palette(ui.ctx()).node_color(node.kind),
+                            2.0 * RENDER_SCALE,
+                        );
                     }
                 }
             }
@@ -306,11 +316,11 @@ pub fn show(
             for node in &project.nodes {
                 if let Some(node_rect) = rects.get(&node.id) {
                     let center = input_pos(node_rect);
-                    port_painter.circle_filled(center, 6.0 * RENDER_SCALE, egui::Color32::from_rgb(20, 22, 27));
+                    port_painter.circle_filled(center, 6.0 * RENDER_SCALE, theme::palette(ui.ctx()).card);
                     port_painter.circle_stroke(
                         center,
                         6.0 * RENDER_SCALE,
-                        egui::Stroke::new(2.0_f32 * RENDER_SCALE, crate::theme::node_color(node.kind)),
+                        egui::Stroke::new(2.0_f32 * RENDER_SCALE, crate::theme::palette(ui.ctx()).node_color(node.kind)),
                     );
                 }
             }

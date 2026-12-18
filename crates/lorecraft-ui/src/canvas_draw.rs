@@ -12,7 +12,7 @@ pub fn input_pos(rect: &egui::Rect) -> egui::Pos2 {
 
 pub fn draw_grid(painter: &egui::Painter, rect: egui::Rect, scale: f32, origin: egui::Vec2) {
     let step = (28.0 * scale).max(7.0);
-    let color = egui::Color32::from_rgb(38, 41, 49);
+    let color = crate::theme::palette(painter.ctx()).grid;
     let mut x = origin.x + ((rect.min.x - origin.x) / step).floor() * step;
     while x < rect.max.x {
         painter.vline(x, rect.y_range(), egui::Stroke::new(1.0_f32, color));

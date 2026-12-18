@@ -72,6 +72,17 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 }
             });
             ui.menu_button(crate::i18n::t(app.lang, "menu.view"), |ui| {
+                for (mode, key) in [(theme::ThemeMode::Dark, "view.theme_dark"), (theme::ThemeMode::Paper, "view.theme_paper")] {
+                    if ui.selectable_label(app.theme_mode == mode, t(app.lang, key)).clicked() {
+                        app.theme_mode = mode;
+                        theme::configure_theme(ctx, mode);
+                        let mut prefs = crate::i18n::load_prefs();
+                        prefs.theme = mode;
+                        crate::i18n::save_prefs(&prefs);
+                        ui.close_menu();
+                    }
+                }
+                ui.separator();
                 if ui.selectable_label(app.reading_mode, t(app.lang, "view.reading_mode")).clicked() {
                     app.reading_mode = !app.reading_mode;
                     ui.close_menu();
@@ -124,7 +135,8 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 ui.label(crate::i18n::t(app.lang, "help.save"));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let btn = egui::Button::new(crate::i18n::t(app.lang, "menu.community")).stroke(egui::Stroke::new(1.0_f32, theme::ACCENT));
+                let btn =
+                    egui::Button::new(crate::i18n::t(app.lang, "menu.community")).stroke(egui::Stroke::new(1.0_f32, theme::palette(ui.ctx()).accent));
                 if ui.add(btn).clicked() {
                     app.status_msg = crate::i18n::t(app.lang, "status.community_soon").to_string();
                 }

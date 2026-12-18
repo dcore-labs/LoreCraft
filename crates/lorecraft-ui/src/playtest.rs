@@ -156,7 +156,7 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                     egui::ScrollArea::vertical().id_salt("playtest_story_scroll").auto_shrink([false, false]).show(ui, |ui| {
                         if let Some(n) = node {
                             ui.horizontal(|ui| {
-                                ui.colored_label(crate::theme::node_color(n.kind), "●");
+                                ui.colored_label(crate::theme::palette(ui.ctx()).node_color(n.kind), "●");
                                 ui.heading(&n.title);
                             });
                             if !n.location.trim().is_empty() {
@@ -195,10 +195,8 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                                                     draw_character_icon(ui, icon);
                                                 }
                                             }
-                                            ui.colored_label(
-                                                egui::Color32::from_rgb(speaker.color[0], speaker.color[1], speaker.color[2]),
-                                                &speaker.name,
-                                            );
+                                            ui.colored_label(egui::Color32::from_rgb(speaker.color[0], speaker.color[1], speaker.color[2]), "●");
+                                            ui.label(egui::RichText::new(&speaker.name).color(crate::theme::palette(ui.ctx()).text));
                                         });
                                     } else {
                                         ui.strong(t(lang, "dialogue.narrator"));
@@ -235,10 +233,8 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                                         draw_character_icon(ui, icon);
                                     }
                                 }
-                                ui.colored_label(
-                                    egui::Color32::from_rgb(character.color[0], character.color[1], character.color[2]),
-                                    egui::RichText::new(character.name.to_uppercase()).strong(),
-                                );
+                                ui.colored_label(egui::Color32::from_rgb(character.color[0], character.color[1], character.color[2]), "●");
+                                ui.label(egui::RichText::new(character.name.to_uppercase()).strong().color(crate::theme::palette(ui.ctx()).text));
                                 ui.label(if expanded { "▾" } else { "▸" });
                             });
                             let response =
@@ -286,9 +282,10 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                     } else if !targets.is_empty() {
                         ui.horizontal_wrapped(|ui| {
                             for (target, target_id) in &targets {
-                                let button =
-                                    egui::Button::new(egui::RichText::new(&target.title).color(crate::theme::header_text_color(target.kind)))
-                                        .fill(crate::theme::node_color(target.kind));
+                                let button = egui::Button::new(
+                                    egui::RichText::new(&target.title).color(crate::theme::palette(ui.ctx()).header_text_color(target.kind)),
+                                )
+                                .fill(crate::theme::palette(ui.ctx()).node_color(target.kind));
                                 if ui.add(button).clicked() {
                                     state.advance(project, Some(*target_id));
                                 }

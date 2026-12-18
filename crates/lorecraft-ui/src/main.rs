@@ -41,7 +41,7 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| {
             let prefs = i18n::load_prefs();
-            theme::configure_dark_theme(&cc.egui_ctx);
+            theme::configure_theme(&cc.egui_ctx, prefs.theme);
             fonts::apply_font(&cc.egui_ctx, prefs.font);
 
             // Инициализация карт локалей

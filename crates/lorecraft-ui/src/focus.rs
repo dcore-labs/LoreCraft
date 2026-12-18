@@ -34,7 +34,7 @@ pub fn show(
         ui.allocate_ui(egui::vec2(width, available_height), |ui| {
             // Шапка
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(crate::i18n::node_label(node.kind, lang)).color(crate::theme::node_color(node.kind)));
+                ui.label(egui::RichText::new(crate::i18n::node_label(node.kind, lang)).color(crate::theme::palette(ui.ctx()).node_color(node.kind)));
                 ui.label(egui::RichText::new(&node.title).strong());
                 ui.add_enabled_ui(!sprint.is_active(), |ui| {
                     if node.kind != NodeKind::Dialogue && ui.button(t(lang, "props.skeleton")).clicked() {
@@ -59,7 +59,7 @@ pub fn show(
             // Статистика
             ui.add_space(4.0);
             let sprint_status = if sprint.is_active() {
-                egui::RichText::new(t(lang, "props.sprint_lock")).color(theme::ACCENT)
+                egui::RichText::new(t(lang, "props.sprint_lock")).color(theme::palette(ui.ctx()).accent)
             } else {
                 egui::RichText::new(format!(
                     "{}: {}  |  {}: ~{} {}",
