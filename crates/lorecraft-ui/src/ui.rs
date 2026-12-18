@@ -197,7 +197,23 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 }
             } else {
                 let _ = crate::properties_ui::block_sprint_keys(app, ctx);
-                canvas::show(ui, &mut app.project, &mut app.canvas, &mut app.active_id, app.lang, app.reading_mode);
+                if let Some(action) = canvas::show(ui, &mut app.project, &mut app.canvas, &mut app.active_id, app.lang, app.reading_mode) {
+                    match action {
+                        canvas::CanvasAction::CreateBranch(id) => {
+                            app.active_id = Some(id);
+                            app.create_node_open = true;
+                        }
+                        canvas::CanvasAction::Rename(id) => {
+                            app.active_id = Some(id);
+                            ctx.data_mut(|d| d.insert_temp(egui::Id::new("inspector_title_focus"), true));
+                            ctx.request_repaint();
+                        }
+                        canvas::CanvasAction::Delete(id) => {
+                            app.active_id = Some(id);
+                            app.delete_active_node();
+                        }
+                    }
+                }
             }
         }
     });

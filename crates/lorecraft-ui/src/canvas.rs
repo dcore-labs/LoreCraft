@@ -6,6 +6,13 @@ use crate::theme;
 use eframe::egui;
 use std::collections::HashMap;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanvasAction {
+    CreateBranch(u64),
+    Rename(u64),
+    Delete(u64),
+}
+
 pub struct CanvasState {
     pub scene_rect: egui::Rect,
     pub port_pos: HashMap<(u64, u64), egui::Pos2>,
@@ -54,7 +61,7 @@ pub fn show(
     active_id: &mut Option<u64>,
     lang: crate::i18n::Lang,
     reading_mode: bool,
-) {
+) -> Option<CanvasAction> {
     let rect = ui.max_rect();
     let ctx = ui.ctx().clone();
     if state.last_canvas_size.x > 0.0
@@ -150,6 +157,7 @@ pub fn show(
     let grid_painter = ui.painter().with_clip_rect(rect);
     draw_grid(&grid_painter, rect, project.zoom, view_origin);
     let mut double_clicked = None;
+    let mut context_action = None;
     let scene_response =
         egui::Scene::new().zoom_range(0.125..=1.0).max_inner_size(egui::vec2(1_000_000.0, 1_000_000.0)).show(ui, &mut state.scene_rect, |ui| {
             let mut ports = HashMap::new();
@@ -163,6 +171,7 @@ pub fn show(
                     continue;
                 }
                 let is_active = *active_id == Some(node_id);
+                let can_delete = project.can_delete_node(node_id);
                 let source = &project.nodes[idx];
                 let jump_title = if source.kind == crate::graph::NodeKind::Jump {
                     source.redirect_target.and_then(|id| project.node(id)).map(|node| node.title.clone())
@@ -206,6 +215,20 @@ pub fn show(
                     *active_id = Some(node_id);
                     double_clicked = Some(node_id);
                 }
+                click.context_menu(|ui| {
+                    if ui.button(crate::i18n::t(lang, "tree.branch")).clicked() {
+                        context_action = Some(CanvasAction::CreateBranch(node_id));
+                        ui.close_menu();
+                    }
+                    if ui.button(crate::i18n::t(lang, "tree.rename")).clicked() {
+                        context_action = Some(CanvasAction::Rename(node_id));
+                        ui.close_menu();
+                    }
+                    if can_delete && ui.button(crate::i18n::t(lang, "tree.delete")).clicked() {
+                        context_action = Some(CanvasAction::Delete(node_id));
+                        ui.close_menu();
+                    }
+                });
                 let mut max_height = measured.height();
                 let left_x = (node.pos[0] - WING_GAP - WING_W) * RENDER_SCALE;
                 let top_y = node.pos[1] * RENDER_SCALE;
@@ -314,6 +337,9 @@ pub fn show(
             }
             let port_painter = ui.painter().with_clip_rect(scene_rect);
             for node in &project.nodes {
+                if node.kind == crate::graph::NodeKind::TitlePage {
+                    continue;
+                }
                 if let Some(node_rect) = rects.get(&node.id) {
                     let center = input_pos(node_rect);
                     port_painter.circle_filled(center, 6.0 * RENDER_SCALE, theme::palette(ui.ctx()).card);
@@ -328,7 +354,7 @@ pub fn show(
         });
     if let Some(id) = double_clicked {
         *active_id = Some(id);
-        let edit_id = egui::Id::new("inspector_content_edit");
+        let edit_id = egui::Id::new(("inspector_content_edit", id));
         ctx.memory_mut(|m| m.request_focus(edit_id));
         if let (Some(node), Some(mut edit_state)) = (project.node(id), egui::TextEdit::load_state(&ctx, edit_id)) {
             edit_state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(node.content.chars().count()))));
@@ -355,4 +381,5 @@ pub fn show(
         crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
         ctx.request_repaint();
     }
+    context_action
 }

@@ -168,9 +168,13 @@ fn visit(
     }
     row_painter.circle_filled(dot_center, 4.0, crate::theme::palette(ui.ctx()).node_color(node.kind));
     let kind = crate::i18n::node_label(node.kind, lang);
-    let badge_width = 52.0;
+    let muted = crate::theme::palette(ui.ctx()).muted;
+    let badge_font = egui::FontId::proportional(10.0);
+    let badge_galley = row_painter.layout_no_wrap(kind.to_string(), badge_font, muted);
     let right_x = row_rect.max.x.min(ui.clip_rect().max.x) - 6.0;
-    let text_rect = egui::Rect::from_min_max(egui::pos2(text_x, row_rect.min.y), egui::pos2(right_x - badge_width - 8.0, row_rect.max.y));
+    let badge_left = right_x - badge_galley.size().x;
+    let title_right = (badge_left - 8.0).max(text_x);
+    let text_rect = egui::Rect::from_min_max(egui::pos2(text_x, row_rect.min.y), egui::pos2(title_right, row_rect.max.y));
     let edit_id = egui::Id::new(("tree_rename", id));
     let editing = ui.ctx().data(|d| d.get_temp::<u64>(egui::Id::new("tree_rename_active"))) == Some(id);
     if editing {
@@ -199,22 +203,14 @@ fn visit(
             });
         }
     } else {
-        let title_clip = egui::Rect::from_min_max(row_rect.min, egui::pos2(right_x - badge_width - 8.0, row_rect.max.y));
-        row_painter.with_clip_rect(title_clip).text(
-            egui::pos2(text_x, row_rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            &node.title,
-            egui::FontId::proportional(13.0),
-            crate::theme::palette(ui.ctx()).text,
-        );
+        let title_color = crate::theme::palette(ui.ctx()).text;
+        let title_font = egui::FontId::proportional(13.0);
+        let mut title_job = egui::text::LayoutJob::simple_singleline(node.title.clone(), title_font, title_color);
+        title_job.wrap = egui::text::TextWrapping::truncate_at_width(text_rect.width().max(0.0));
+        let title_galley = row_painter.layout_job(title_job);
+        row_painter.galley(egui::pos2(text_x, row_rect.center().y - title_galley.size().y * 0.5), title_galley, title_color);
     }
-    row_painter.text(
-        egui::pos2(right_x, row_rect.center().y),
-        egui::Align2::RIGHT_CENTER,
-        kind,
-        egui::FontId::proportional(10.0),
-        crate::theme::palette(ui.ctx()).muted,
-    );
+    row_painter.galley(egui::pos2(badge_left, row_rect.center().y - badge_galley.size().y * 0.5), badge_galley, muted);
     if row_resp.clicked() {
         *action = Some(TreeAction::Select(id));
     }
@@ -235,7 +231,7 @@ fn visit(
             ui.close_menu();
         }
     });
-    if node.kind == NodeKind::TitlePage && children.iter().filter(|id| project.node(**id).is_some_and(|n| n.kind == NodeKind::Chapter)).count() > 1 {
+    if node.kind == NodeKind::TitlePage && children.len() >= 2 {
         if is_collapsed {
             mark_descendants(project, &children, visited);
         } else {

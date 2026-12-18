@@ -80,6 +80,7 @@ pub fn show(
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.add(
                         egui::TextEdit::multiline(&mut node.content)
+                            .id(egui::Id::new(("focus_content_edit", node.id)))
                             .desired_width(f32::INFINITY)
                             .desired_rows(24)
                             .frame(false)
@@ -177,14 +178,16 @@ fn dialogue_editor(ui: &mut egui::Ui, node: &mut GraphNode, characters: &[Charac
                 }
             });
             if let Some((from, to)) = action {
-                if let Some(to) = to.filter(|&to| to < lines.len()) {
-                    lines.swap(from, to);
-                    selected = Some(to);
-                } else if to.is_none() {
-                    lines.remove(from);
-                    selected = None;
+                if from < lines.len() {
+                    if let Some(to) = to.filter(|&to| to < lines.len()) {
+                        lines.swap(from, to);
+                        selected = Some(to);
+                    } else if to.is_none() {
+                        lines.remove(from);
+                        selected = None;
+                    }
+                    changed = true;
                 }
-                changed = true;
             }
         });
     });

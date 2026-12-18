@@ -74,11 +74,26 @@ impl LoreCraftProject {
         let mut seen = std::collections::HashSet::new();
         continuations.retain(|target| seen.insert(*target));
         continuations.sort_by_key(|target| !self.node(*target).is_some_and(|node| node.kind.is_spine()));
+        let title_children: std::collections::HashSet<u64> = self
+            .nodes
+            .iter()
+            .filter(|node| node.kind == NodeKind::TitlePage)
+            .flat_map(|node| node.outputs.iter().filter_map(|port| port.target))
+            .collect();
         self.nodes.retain(|node| !removed.contains(&node.id));
         let mut next_id = self.next_id;
         for parent in &mut self.nodes {
+            let existing_targets: std::collections::HashSet<u64> =
+                parent.outputs.iter().filter_map(|port| port.target).filter(|target| !removed.contains(target)).collect();
+            let replacements: Vec<u64> = continuations
+                .iter()
+                .copied()
+                .filter(|target| *target != parent.id)
+                .filter(|target| parent.kind == NodeKind::TitlePage || !title_children.contains(target))
+                .filter(|target| !existing_targets.contains(target))
+                .collect();
             if parent.redirect_target.is_some_and(|target| removed.contains(&target)) {
-                parent.redirect_target = continuations.iter().copied().find(|target| *target != parent.id);
+                parent.redirect_target = replacements.first().copied();
             }
             let mut outputs = Vec::new();
             for port in parent.outputs.drain(..) {
@@ -90,7 +105,7 @@ impl LoreCraftProject {
                 if kind == NodeKind::Option && parent.kind == NodeKind::Choice {
                     continue;
                 }
-                for (index, target) in continuations.iter().copied().filter(|target| *target != parent.id).enumerate() {
+                for (index, target) in replacements.iter().copied().enumerate() {
                     let mut replacement = port.clone();
                     if index > 0 {
                         replacement.id = next_id;
@@ -114,6 +129,9 @@ impl LoreCraftProject {
         if self.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage) && !matches!(kind, NodeKind::Scene | NodeKind::Chapter) {
             return None;
         }
+        if kind == NodeKind::Option && self.node(src).is_some_and(|node| node.kind != NodeKind::Choice) {
+            return None;
+        }
         let pos = self.nodes.iter().find(|n| n.id == src)?.pos;
         let title = self.next_node_title(title_word);
         let new_id = self.alloc_id();
@@ -135,6 +153,13 @@ impl LoreCraftProject {
             }
         }
         Some(new_id)
+    }
+
+    pub fn add_option_to_choice(&mut self, choice_id: u64, below: f32, branch_word: &str, title_word: &str) -> Option<u64> {
+        if self.node(choice_id)?.kind != NodeKind::Choice {
+            return None;
+        }
+        self.add_typed_branch(choice_id, NodeKind::Option, below, branch_word, title_word)
     }
 
     #[allow(dead_code)]
@@ -300,6 +325,53 @@ mod tests {
         assert!(project.delete_node(orphan));
         assert!(project.node(orphan).is_none());
         assert!(project.node(choice).is_some());
+    }
+
+    #[test]
+    fn adding_option_to_choice_allows_more_than_two_options() {
+        let (mut project, _, choice, options) = choice_project();
+        assert_eq!(options.len(), 2);
+        let third = project.add_option_to_choice(choice, 180.0, "Branch", "Option").unwrap();
+        let fourth = project.add_option_to_choice(choice, 180.0, "Branch", "Option").unwrap();
+        let option_ids: Vec<u64> = project
+            .node(choice)
+            .unwrap()
+            .outputs
+            .iter()
+            .filter_map(|port| port.target)
+            .filter(|id| project.node(*id).is_some_and(|node| node.kind == NodeKind::Option))
+            .collect();
+        assert_eq!(option_ids.len(), 4);
+        assert!(option_ids.contains(&third) && option_ids.contains(&fourth));
+        assert_eq!(project.node(third).unwrap().title, "Option 3");
+        assert_eq!(project.node(fourth).unwrap().title, "Option 4");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        assert!(project.add_option_to_choice(scene, 180.0, "Branch", "Option").is_none());
+        assert!(project.validate().is_empty());
+    }
+
+    #[test]
+    fn deleting_scene_under_chapter_keeps_sibling_chapters_parallel() {
+        let mut project = LoreCraftProject::new_empty("Acts");
+        let title = project.nodes[0].id;
+        project.nodes.truncate(1);
+        project.nodes[0].outputs.clear();
+        let chapter_one = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Act I").unwrap();
+        let chapter_two = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Act II").unwrap();
+        let chapter_three = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Act III").unwrap();
+        let scene_one = project.add_typed_branch(chapter_one, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+        let _scene_two = project.add_typed_branch(chapter_two, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+        let _scene_three = project.add_typed_branch(chapter_three, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+        connect(&mut project, scene_one, chapter_two);
+        assert!(project.delete_node(scene_one));
+        let title_outputs = &project.node(title).unwrap().outputs;
+        assert_eq!(title_outputs.iter().filter(|port| port.target == Some(chapter_two)).count(), 1);
+        assert!(project.node(chapter_one).unwrap().outputs.iter().all(|port| port.target != Some(chapter_two)));
+        crate::layout::auto_layout(&mut project, false, crate::layout::LayoutMetrics { wing_width: 176.0, wing_gap: 8.0 });
+        let positions: Vec<_> = [chapter_one, chapter_two, chapter_three].into_iter().map(|id| project.node(id).unwrap().pos).collect();
+        assert!(positions.iter().all(|pos| pos[1] == positions[0][1]));
+        assert!(positions[0][0] < positions[1][0] && positions[1][0] < positions[2][0]);
+        assert!(project.validate().is_empty());
     }
 
     #[test]

@@ -128,6 +128,16 @@ pub fn node_width(node: &GraphNode) -> f32 {
     node.width.clamp(160.0, 720.0)
 }
 
+pub fn format_dialogue_speaker(name: &str, age: &str) -> String {
+    let name = name.trim().to_uppercase();
+    let age = age.trim();
+    if age.is_empty() {
+        format!("[{name}]")
+    } else {
+        format!("[{name}] ({age})")
+    }
+}
+
 pub struct NodeContentContext<'a> {
     pub characters: &'a [crate::characters::Character],
     pub is_active: bool,
@@ -282,8 +292,18 @@ pub fn show_node_content(
                     &node.content
                 };
                 if node.kind != NodeKind::TitlePage && node.kind != NodeKind::Chapter {
+                    let body_font = egui::FontId::monospace(26.0);
+                    let body_color = crate::theme::palette(ui.ctx()).text;
                     if node.kind == NodeKind::Jump {
-                        ui.label(format!("→ {}", jump_title.unwrap_or_else(|| t(lang, "option.none"))));
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(format!("→ {}", jump_title.unwrap_or_else(|| t(lang, "option.none"))))
+                                    .font(body_font.clone())
+                                    .color(body_color),
+                            )
+                            .wrap(),
+                        );
+                        ui.add_space(4.0);
                     }
                     if node.kind == NodeKind::State {
                         for change in node.state_changes.iter().take(3) {
@@ -296,11 +316,17 @@ pub fn show_node_content(
                                 crate::characters::StateOp::Set => "=",
                                 crate::characters::StateOp::Add => "+",
                             };
-                            ui.label(
-                                egui::RichText::new(format!("{}: {} {}{}", character, change.key, operation, change.value))
-                                    .small()
-                                    .color(crate::theme::palette(ui.ctx()).text),
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(format!("{}: {} {}{}", character, change.key, operation, change.value))
+                                        .font(body_font.clone())
+                                        .color(body_color),
+                                )
+                                .wrap(),
                             );
+                        }
+                        if !node.state_changes.is_empty() {
+                            ui.add_space(4.0);
                         }
                     }
                     if node.kind == NodeKind::Dialogue {
@@ -309,16 +335,13 @@ pub fn show_node_content(
                                 let speaker = line
                                     .speaker_id
                                     .and_then(|id| characters.iter().find(|character| character.id == id))
-                                    .map(|character| character.name.to_uppercase())
-                                    .unwrap_or_else(|| t(lang, "dialogue.narrator").to_uppercase());
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(format!("{speaker}: {}", line.text))
-                                            .font(egui::FontId::monospace(26.0))
-                                            .color(crate::theme::palette(ui.ctx()).text),
-                                    )
-                                    .wrap(),
-                                );
+                                    .map(|character| format_dialogue_speaker(&character.name, &character.age))
+                                    .unwrap_or_else(|| format!("[{}]", t(lang, "dialogue.narrator").to_uppercase()));
+                                ui.vertical_centered(|ui| {
+                                    ui.add(egui::Label::new(egui::RichText::new(speaker).font(body_font.clone()).color(body_color)).wrap());
+                                });
+                                ui.add(egui::Label::new(egui::RichText::new(&line.text).font(body_font.clone()).color(body_color)).wrap());
+                                ui.add_space(6.0);
                             }
                         }
                     } else {
@@ -346,7 +369,8 @@ pub fn show_node_content(
                 let port_count = connected_outputs.len();
                 for (index, port) in connected_outputs.into_iter().enumerate() {
                     let x = if node.kind == NodeKind::TitlePage {
-                        crate::canvas_draw::distributed_port_x(left, right, index, port_count)
+                        let half_span = (right - left).max(0.0) * 0.5;
+                        crate::canvas_draw::distributed_port_x(card_center_x - half_span, card_center_x + half_span, index, port_count)
                     } else if spine_ports.contains(&port.id) {
                         card_center_x
                     } else if branch_ports.len() == 1 {
@@ -380,4 +404,15 @@ pub fn show_node_content(
 
 pub fn layout_metrics() -> lorecraft_core::layout::LayoutMetrics {
     lorecraft_core::layout::LayoutMetrics { wing_width: WING_W, wing_gap: WING_GAP }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dialogue_speaker_uses_brackets_and_optional_age() {
+        assert_eq!(format_dialogue_speaker("Claude", "32"), "[CLAUDE] (32)");
+        assert_eq!(format_dialogue_speaker(" Claude ", " "), "[CLAUDE]");
+    }
 }

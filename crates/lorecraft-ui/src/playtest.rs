@@ -189,17 +189,15 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                                     if let Some(speaker) =
                                         line.speaker_id.and_then(|id| project.characters.iter().find(|character| character.id == id))
                                     {
-                                        ui.horizontal(|ui| {
-                                            if !speaker.icon_hidden {
-                                                if let Some(icon) = &speaker.icon {
-                                                    draw_character_icon(ui, icon);
-                                                }
-                                            }
-                                            ui.colored_label(egui::Color32::from_rgb(speaker.color[0], speaker.color[1], speaker.color[2]), "●");
-                                            ui.label(egui::RichText::new(&speaker.name).color(crate::theme::palette(ui.ctx()).text));
+                                        let header = crate::node_ui::format_dialogue_speaker(&speaker.name, &speaker.age);
+                                        let color = egui::Color32::from_rgb(speaker.color[0], speaker.color[1], speaker.color[2]);
+                                        ui.vertical_centered(|ui| {
+                                            ui.label(egui::RichText::new(header).strong().color(color));
                                         });
                                     } else {
-                                        ui.strong(t(lang, "dialogue.narrator"));
+                                        ui.vertical_centered(|ui| {
+                                            ui.strong(format!("[{}]", t(lang, "dialogue.narrator").to_uppercase()));
+                                        });
                                     }
                                     ui.add(egui::Label::new(&line.text).wrap());
                                 }

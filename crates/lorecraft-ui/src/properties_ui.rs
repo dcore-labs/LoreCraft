@@ -141,10 +141,10 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         ("title_page.contact", &mut meta.contact),
                     ] {
                         ui.label(t(app.lang, label));
-                        ui.text_edit_singleline(value);
+                        ui.add(egui::TextEdit::singleline(value).id(egui::Id::new(("inspector_title_page", id, label))));
                     }
                     ui.label(t(app.lang, "title_page.logline"));
-                    ui.add(egui::TextEdit::multiline(&mut meta.logline).desired_rows(4));
+                    ui.add(egui::TextEdit::multiline(&mut meta.logline).id(egui::Id::new(("inspector_logline", id))).desired_rows(4));
                     node.sync_title_page_title(t(app.lang, "node.title_page"));
                 } else {
                     if node.kind == NodeKind::State {
@@ -165,7 +165,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                                             ui.selectable_value(&mut change.character_id, character.id, character.name.to_uppercase());
                                         }
                                     });
-                                ui.text_edit_singleline(&mut change.key);
+                                ui.add(egui::TextEdit::singleline(&mut change.key).id(egui::Id::new(("inspector_state_key", id, index))));
                                 egui::ComboBox::from_id_salt(("state_op", id, index))
                                     .selected_text(match change.op {
                                         crate::characters::StateOp::Set => t(app.lang, "state.set"),
@@ -175,7 +175,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                                         ui.selectable_value(&mut change.op, crate::characters::StateOp::Set, t(app.lang, "state.set"));
                                         ui.selectable_value(&mut change.op, crate::characters::StateOp::Add, t(app.lang, "state.add"));
                                     });
-                                ui.text_edit_singleline(&mut change.value);
+                                ui.add(egui::TextEdit::singleline(&mut change.value).id(egui::Id::new(("inspector_state_value", id, index))));
                                 if ui.small_button("×").clicked() {
                                     remove = Some(index);
                                 }
@@ -199,7 +199,11 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         ui.label(crate::i18n::node_label(node.kind, app.lang));
                     });
                     ui.label(t(app.lang, "props.name"));
-                    ui.text_edit_singleline(&mut node.title);
+                    let title_response = ui.add(egui::TextEdit::singleline(&mut node.title).id(egui::Id::new(("inspector_title", id))));
+                    if ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("inspector_title_focus")).unwrap_or(false)) {
+                        title_response.request_focus();
+                        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("inspector_title_focus"), false));
+                    }
                     if node.kind == NodeKind::Dialogue && ui.button(t(app.lang, "dialogue.open_editor")).clicked() {
                         app.focus_mode = true;
                     }
@@ -245,7 +249,11 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     }
                     if matches!(node.kind, NodeKind::Scene | NodeKind::Quest | NodeKind::Choice) {
                         ui.label(t(app.lang, "location.label"));
-                        ui.add(egui::TextEdit::singleline(&mut node.location).hint_text(t(app.lang, "location.hint")));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut node.location)
+                                .id(egui::Id::new(("inspector_location", id)))
+                                .hint_text(t(app.lang, "location.hint")),
+                        );
                     }
                     ui.add(egui::Slider::new(&mut node.width, 160.0..=720.0).step_by(10.0).suffix(" px").text(t(app.lang, "props.width")));
                     if node.kind != NodeKind::Dialogue {
@@ -253,7 +261,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
                             ui.add(
                                 egui::TextEdit::multiline(&mut node.content)
-                                    .id(egui::Id::new("inspector_content_edit"))
+                                    .id(egui::Id::new(("inspector_content_edit", id)))
                                     .desired_rows(6)
                                     .desired_width(ui.available_width()),
                             );
@@ -293,6 +301,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                                     |ui| {
                                         ui.add(
                                             egui::TextEdit::multiline(text)
+                                                .id(egui::Id::new(("inspector_component_text", id, key)))
                                                 .desired_rows(3)
                                                 .hint_text(t(app.lang, hint))
                                                 .desired_width(ui.available_width()),
@@ -352,6 +361,7 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
         .open(&mut open)
         .show(ctx, |ui| {
             let title_page_source = source.and_then(|id| app.project.node(id)).is_some_and(|node| node.kind == NodeKind::TitlePage);
+            let choice_source = source.and_then(|id| app.project.node(id)).is_some_and(|node| node.kind == NodeKind::Choice);
             let spine = [
                 (NodeKind::Chapter, "create.chapter"),
                 (NodeKind::Scene, "create.scene"),
@@ -360,7 +370,10 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 (NodeKind::End, "create.end"),
                 (NodeKind::Jump, "create.jump"),
             ];
-            let branches = [(NodeKind::Quest, "create.quest"), (NodeKind::Choice, "create.choice"), (NodeKind::Todo, "create.todo")];
+            let mut branches = vec![(NodeKind::Quest, "create.quest"), (NodeKind::Choice, "create.choice"), (NodeKind::Todo, "create.todo")];
+            if choice_source {
+                branches.push((NodeKind::Option, "create.option"));
+            }
             for (group_key, nodes) in [("create.group_spine", spine.as_slice()), ("create.group_branch", branches.as_slice())] {
                 let visible: Vec<_> =
                     nodes.iter().copied().filter(|(kind, _)| !title_page_source || matches!(kind, NodeKind::Scene | NodeKind::Chapter)).collect();

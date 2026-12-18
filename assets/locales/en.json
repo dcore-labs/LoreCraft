@@ -231,6 +231,7 @@
   "create.spoken_line": "A spoken line from a character.",
   "create.jump": "Continue at another node without a canvas connection.",
   "create.choice": "A decision with multiple options.",
+  "create.option": "An additional answer for a choice.",
   "dialogue.add_line": "Add line",
   "dialogue.move_up": "Move up",
   "dialogue.move_down": "Move down",

@@ -21,7 +21,9 @@ impl LoreCraftApp {
                 .map(|child| (child.id, child.kind))
         });
         let title_chapter = kind == NodeKind::Chapter && self.project.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage);
-        let created = if kind.is_spine() && kind != NodeKind::End && !title_chapter && spine_child.is_some() {
+        let created = if kind == NodeKind::Option {
+            self.project.add_option_to_choice(src, below, branch, title)
+        } else if kind.is_spine() && kind != NodeKind::End && !title_chapter && spine_child.is_some() {
             if let Some((next_id, _)) = spine_child {
                 self.project.insert_node_between(src, next_id, kind, below, branch, title)
             } else {

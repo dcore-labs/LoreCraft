@@ -32,7 +32,7 @@ pub fn render_panel(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     ui.painter().rect_filled(row_rect, 3.0, egui::Color32::from_rgb(38, 43, 53));
                 }
                 let icon_rect = egui::Rect::from_min_size(row_rect.min + egui::vec2(1.0, 1.0), egui::vec2(20.0, 20.0));
-                if let Some(icon) = character.icon.as_ref().filter(|icon| icon.len() == ICON_SIZE * ICON_SIZE && !character.icon_hidden) {
+                if let Some(icon) = character.icon.as_deref().filter(|icon| !character.icon_hidden && icon_has_visible_pixels(icon)) {
                     draw_icon_preview(ui, icon, icon_rect);
                 } else if !character.icon_hidden {
                     ui.painter().circle_filled(
@@ -191,18 +191,36 @@ pub fn render_inspector(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     });
 }
 
+fn icon_pixel_color(value: u32) -> Option<egui::Color32> {
+    if value == 0 {
+        return None;
+    }
+    let alpha = (value >> 24) as u8;
+    let alpha = if alpha == 0 { 255 } else { alpha };
+    Some(egui::Color32::from_rgba_unmultiplied((value >> 16) as u8, (value >> 8) as u8, value as u8, alpha))
+}
+
+pub fn icon_has_visible_pixels(icon: &[u32]) -> bool {
+    icon.len() == ICON_SIZE * ICON_SIZE && icon.iter().any(|value| icon_pixel_color(*value).is_some())
+}
+
 pub fn draw_icon_preview(ui: &egui::Ui, icon: &[u32], rect: egui::Rect) {
+    if icon.len() != ICON_SIZE * ICON_SIZE || rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let painter = ui.painter().with_clip_rect(rect);
+    let cell_w = rect.width() / ICON_SIZE as f32;
+    let cell_h = rect.height() / ICON_SIZE as f32;
     for y in 0..ICON_SIZE {
         for x in 0..ICON_SIZE {
-            let value = icon[y * ICON_SIZE + x];
-            if value >> 24 > 0 {
-                let color = egui::Color32::from_rgba_unmultiplied((value >> 16) as u8, (value >> 8) as u8, value as u8, (value >> 24) as u8);
-                let pixel_rect = egui::Rect::from_min_max(
-                    egui::pos2(rect.left() + x as f32 * 1.25, rect.top() + y as f32 * 1.25),
-                    egui::pos2(rect.left() + (x + 1) as f32 * 1.25 + 0.5, rect.top() + (y + 1) as f32 * 1.25 + 0.5),
-                );
-                ui.painter().rect_filled(pixel_rect, 0.0, color);
-            }
+            let Some(color) = icon_pixel_color(icon[y * ICON_SIZE + x]) else {
+                continue;
+            };
+            let pixel_rect = egui::Rect::from_min_max(
+                egui::pos2(rect.left() + x as f32 * cell_w, rect.top() + y as f32 * cell_h),
+                egui::pos2(rect.left() + (x + 1) as f32 * cell_w + 0.25, rect.top() + (y + 1) as f32 * cell_h + 0.25),
+            );
+            painter.rect_filled(pixel_rect, 0.0, color);
         }
     }
 }
@@ -215,13 +233,29 @@ fn draw_icon_editor(ui: &egui::Ui, icon: &[u32], rect: egui::Rect, cell: f32) {
     for y in 0..ICON_SIZE {
         for x in 0..ICON_SIZE {
             let value = icon[y * ICON_SIZE + x];
-            let color = egui::Color32::from_rgba_unmultiplied((value >> 16) as u8, (value >> 8) as u8, value as u8, (value >> 24) as u8);
+            let color = icon_pixel_color(value).unwrap_or(egui::Color32::from_gray(40));
             let pixel_rect = egui::Rect::from_min_max(
                 egui::pos2(rect.left() + x as f32 * cell, rect.top() + y as f32 * cell),
                 egui::pos2(rect.left() + (x + 1) as f32 * cell, rect.top() + (y + 1) as f32 * cell),
             );
-            painter.rect_filled(pixel_rect, 0.0, if value == 0 { egui::Color32::from_gray(40) } else { color });
+            painter.rect_filled(pixel_rect, 0.0, color);
             painter.rect_stroke(pixel_rect, 0.0, egui::Stroke::new(0.5_f32, egui::Color32::from_gray(52)), egui::StrokeKind::Inside);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icon_preview_detects_argb_and_legacy_rgb_pixels() {
+        let mut icon = vec![0; ICON_SIZE * ICON_SIZE];
+        assert!(!icon_has_visible_pixels(&icon));
+        icon[0] = 0x00FF8040;
+        assert!(icon_has_visible_pixels(&icon));
+        icon[0] = 0xFF112233;
+        assert!(icon_has_visible_pixels(&icon));
+        assert!(icon_pixel_color(0).is_none());
     }
 }

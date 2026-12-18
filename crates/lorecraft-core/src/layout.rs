@@ -54,7 +54,7 @@ fn layout_nodes(
                 .filter_map(|id| index.get(&id).copied())
                 .collect();
             let find = |predicate: &dyn Fn(&GraphNode) -> bool| kids.iter().copied().find(|i| predicate(&project.nodes[*i]));
-            let parallel_acts = node.kind == NodeKind::TitlePage && kids.iter().filter(|&&i| project.nodes[i].kind == NodeKind::Chapter).count() > 1;
+            let parallel_acts = node.kind == NodeKind::TitlePage && kids.len() >= 2;
             let spine = if node.kind == NodeKind::Choice {
                 find(&|n| n.kind == NodeKind::Option && n.option_mode == OptionMode::Merge)
                     .or_else(|| find(&|n| n.kind == NodeKind::Option))
@@ -314,6 +314,23 @@ mod tests {
         assert_eq!(a.pos[0] + card_width(a) * 0.5, a_scene.pos[0] + card_width(a_scene) * 0.5);
         assert_eq!(b.pos[0] + card_width(b) * 0.5, b_scene.pos[0] + card_width(b_scene) * 0.5);
         assert!(a_scene.pos[1] > a.pos[1] && b_scene.pos[1] > b.pos[1]);
+    }
+
+    #[test]
+    fn title_page_two_parallel_children_are_laid_out_side_by_side() {
+        let mut project = LoreCraftProject::new_empty("Acts");
+        let title = project.nodes[0].id;
+        let scene = project.nodes[1].id;
+        let chapter = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Act I").unwrap();
+        assert!(project.validate().is_empty());
+        auto_layout(&mut project, false, METRICS);
+        let title_x = project.node(title).unwrap().pos[0];
+        let scene_node = project.node(scene).unwrap();
+        let chapter_node = project.node(chapter).unwrap();
+        assert_eq!(project.node(title).unwrap().pos[0], title_x);
+        assert_eq!(scene_node.pos[1], chapter_node.pos[1]);
+        let (left, right) = if scene_node.pos[0] < chapter_node.pos[0] { (scene_node, chapter_node) } else { (chapter_node, scene_node) };
+        assert!(left.pos[0] + card_width(left) < right.pos[0]);
     }
 
     fn connect(project: &mut LoreCraftProject, from: u64, to: u64) {

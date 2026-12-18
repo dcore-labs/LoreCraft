@@ -548,6 +548,17 @@ mod chronicle_tests {
     }
 
     #[test]
+    fn non_dialogue_node_never_exposes_stale_dialogue_lines() {
+        let mut node = GraphNode::new(5, NodeKind::Dialogue, "Line");
+        node.dialogue_lines.push(DialogueLine { speaker_id: None, text: "Hello".into() });
+        assert_eq!(node.dialogue_line_count(), 1);
+        node.kind = NodeKind::Chapter;
+        assert_eq!(node.dialogue_line_count(), 0);
+        assert!(node.dialogue_line(0).is_none());
+        assert_eq!(node.story_text().as_ref(), "");
+    }
+
+    #[test]
     fn dialogue_round_trip_and_speaker_validation() {
         let mut project = LoreCraftProject::new_empty("Story");
         let speaker = project.add_character(Character { name: "Alex".into(), ..Default::default() });
