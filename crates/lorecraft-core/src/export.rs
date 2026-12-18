@@ -1,6 +1,9 @@
 use std::collections::HashSet;
 
 pub fn generate_export_text(project: &crate::graph::LoreCraftProject, extension: &str) -> Option<String> {
+    if extension == "json" {
+        return serde_json::to_string_pretty(project).ok();
+    }
     let mut visited = HashSet::new();
     let mut order = Vec::new();
 

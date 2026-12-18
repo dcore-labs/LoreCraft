@@ -1,0 +1,10 @@
+[package]
+name = "lorecraft-cli"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+lorecraft-core = { path = "../lorecraft-core" }
+
+[lints]
+workspace = true

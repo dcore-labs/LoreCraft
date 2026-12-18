@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/lorecraft-core", "crates/lorecraft-ui"]
+members = ["crates/lorecraft-core", "crates/lorecraft-ui", "crates/lorecraft-cli"]
 resolver = "2"
 
 [workspace.lints.rust]

@@ -10,7 +10,7 @@ pub fn default_node_width() -> f32 {
     240.0
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
 pub enum NodeKind {
     TitlePage,
     #[default]
@@ -26,6 +26,9 @@ pub enum NodeKind {
 }
 
 impl NodeKind {
+    pub const ALL: [Self; 10] =
+        [Self::TitlePage, Self::Scene, Self::Quest, Self::Choice, Self::Option, Self::Todo, Self::Lore, Self::End, Self::State, Self::Chapter];
+
     pub fn is_spine(self) -> bool {
         matches!(self, NodeKind::Scene | NodeKind::State | NodeKind::Chapter | NodeKind::Choice | NodeKind::End)
     }
@@ -199,7 +202,7 @@ fn first_character_id() -> u64 {
     1
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum DiagnosticKind {
     DuplicateNodeId,
     DanglingRedirect,
@@ -211,7 +214,7 @@ pub enum DiagnosticKind {
     NextCharacterIdUnderflow,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Diagnostic {
     pub kind: DiagnosticKind,
     pub node_id: Option<u64>,

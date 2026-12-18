@@ -2,6 +2,7 @@ use crate::graph::{GraphNode, LoreCraftProject, NodeKind, OutputPort, PROJECT_VE
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub fn save_project(path: &Path, project: &LoreCraftProject) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(project).map_err(|e| format!("Serialization failed: {e}"))?;
@@ -41,7 +42,22 @@ pub fn load_project(path: &Path) -> Result<LoreCraftProject, String> {
     parse_project(&text)
 }
 
+/// Read and migrate a project without repairing it, so validation can report the original issues.
+pub fn read_project(path: &Path) -> Result<LoreCraftProject, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("Project read failed: {e}"))?;
+    decode_project(&text)
+}
+
 pub(crate) fn parse_project(text: &str) -> Result<LoreCraftProject, String> {
+    let mut project = decode_project(text)?;
+    project.repair();
+    for diagnostic in project.validate() {
+        eprintln!("Project diagnostic: {diagnostic:?}");
+    }
+    Ok(project)
+}
+
+fn decode_project(text: &str) -> Result<LoreCraftProject, String> {
     let mut value: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("Invalid .lorecraft format: {e}"))?;
     let version = value.get("version").and_then(serde_json::Value::as_u64).unwrap_or(0);
     if version > u64::from(PROJECT_VERSION) {
@@ -64,11 +80,31 @@ pub(crate) fn parse_project(text: &str) -> Result<LoreCraftProject, String> {
         }
     }
     project.version = PROJECT_VERSION;
-    project.repair();
-    for diagnostic in project.validate() {
-        eprintln!("Project diagnostic: {diagnostic:?}");
-    }
     Ok(project)
+}
+
+/// Replace an output file by renaming a fully written temporary file in the same directory.
+pub fn write_output_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let (temporary, mut file) = loop {
+        let suffix = format!(".tmp-{}-{}", std::process::id(), SEQUENCE.fetch_add(1, Ordering::Relaxed));
+        let temporary = sibling_path(path, &suffix)?;
+        match fs::OpenOptions::new().write(true).create_new(true).open(&temporary) {
+            Ok(file) => break (temporary, file),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("Temporary output creation failed: {error}")),
+        }
+    };
+    let result = (|| {
+        file.write_all(data).map_err(|e| format!("Output write failed: {e}"))?;
+        file.sync_all().map_err(|e| format!("Output sync failed: {e}"))?;
+        drop(file);
+        fs::rename(&temporary, path).map_err(|e| format!("Output replacement failed: {e}"))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
 }
 
 /// Convert legacy cards into a vertical chain of scenes.
