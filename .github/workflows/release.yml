@@ -1,0 +1,79 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x86_64
+            ext: ".exe"
+          - os: ubuntu-latest
+            target: linux-x86_64
+            ext: ""
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libxrandr-dev \
+            libxi-dev \
+            libgl1-mesa-dev \
+            libdbus-1-dev \
+            pkg-config
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binaries
+        run: cargo build --release -p lorecraft-ui -p lorecraft-cli
+
+      - name: Package Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $dir = "dist/lorecraft-$tag-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item target/release/lorecraft.exe, target/release/lorecraft-cli.exe, README.md, LICENSE-MIT, LICENSE-APACHE $dir
+          Compress-Archive -Path "$dir/*" -DestinationPath "dist/lorecraft-$tag-${{ matrix.target }}.zip"
+
+      - name: Package Linux archive
+        if: runner.os == 'Linux'
+        run: |
+          TAG="${{ github.ref_name }}"
+          DIR="dist/lorecraft-${TAG}-${{ matrix.target }}"
+          mkdir -p "$DIR"
+          cp target/release/lorecraft target/release/lorecraft-cli README.md LICENSE-MIT LICENSE-APACHE "$DIR/"
+          tar -czf "dist/lorecraft-${TAG}-${{ matrix.target }}.tar.gz" -C dist "lorecraft-${TAG}-${{ matrix.target }}"
+
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*.zip
+            dist/*.tar.gz
