@@ -196,6 +196,7 @@ struct ParallelFrame {
     x: f32,
     y: f32,
     bottom: f32,
+    placed: Vec<bool>,
 }
 
 fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], widths: &[f32], positions: &mut [Option<[f32; 2]>]) {
@@ -218,6 +219,7 @@ fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], width
                         x,
                         y: y + nodes[i].height + V_GAP,
                         bottom: y + nodes[i].height,
+                        placed: Vec::new(),
                     }));
                     continue;
                 }
@@ -272,7 +274,7 @@ fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], width
                 if let Some(&child) = edges[frame.node].parallel.get(frame.next) {
                     let x = frame.x + nodes[child].left;
                     let y = frame.y;
-                    frame.x += widths[child] + H_GAP;
+                    frame.placed = positions.iter().map(Option::is_some).collect();
                     frame.next += 1;
                     tasks.push(PlaceTask::AfterParallel(frame));
                     tasks.push(PlaceTask::Enter(child, x, y));
@@ -282,6 +284,15 @@ fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], width
             }
             PlaceTask::AfterParallel(mut frame) => {
                 frame.bottom = frame.bottom.max(bottom);
+                let actual_max_x = positions
+                    .iter()
+                    .enumerate()
+                    .filter(|(idx, pos)| pos.is_some() && !frame.placed.get(*idx).copied().unwrap_or(false))
+                    .filter_map(|(idx, pos)| pos.map(|pos| pos[0] + nodes[idx].width + nodes[idx].right))
+                    .fold(f32::NEG_INFINITY, f32::max);
+                if actual_max_x.is_finite() {
+                    frame.x = frame.x.max(actual_max_x + H_GAP);
+                }
                 tasks.push(PlaceTask::Parallel(frame));
             }
             PlaceTask::RestoreBottom(previous) => bottom = previous,
@@ -367,6 +378,37 @@ mod tests {
         assert_eq!(scene_node.pos[1], chapter_node.pos[1]);
         let (left, right) = if scene_node.pos[0] < chapter_node.pos[0] { (scene_node, chapter_node) } else { (chapter_node, scene_node) };
         assert!(left.pos[0] + card_width(left) < right.pos[0]);
+    }
+
+    #[test]
+    fn parallel_columns_use_actual_right_edge_of_shifted_spine_subtree() {
+        let mut project = LoreCraftProject::new_empty("Acts");
+        let title = project.nodes[0].id;
+        project.nodes[0].outputs.clear();
+        let act_one = project.add_node(NodeKind::Chapter, "Act I", [0.0, 0.0]);
+        let act_two = project.add_node(NodeKind::Chapter, "Act II", [0.0, 0.0]);
+        project.node_mut(act_one).unwrap().width = 610.0;
+        let scene = project.add_node(NodeKind::Scene, "Scene 1", [0.0, 0.0]);
+        let notes: Vec<u64> = (0..3)
+            .map(|i| {
+                let title = format!("Note {i}");
+                project.add_node(NodeKind::Comment, &title, [0.0, 0.0])
+            })
+            .collect();
+        connect(&mut project, title, act_one);
+        connect(&mut project, title, act_two);
+        connect(&mut project, act_one, scene);
+        for note in &notes {
+            connect(&mut project, scene, *note);
+        }
+        auto_layout(&mut project, false, METRICS);
+        let act_two_x = project.node(act_two).unwrap().pos[0];
+        let mut max_right = f32::NEG_INFINITY;
+        for id in std::iter::once(act_one).chain(std::iter::once(scene)).chain(notes.iter().copied()) {
+            let node = project.node(id).unwrap();
+            max_right = max_right.max(node.pos[0] + card_width(node));
+        }
+        assert!(max_right <= act_two_x, "first parallel column overlaps the second: {max_right} > {act_two_x}");
     }
 
     fn connect(project: &mut LoreCraftProject, from: u64, to: u64) {
