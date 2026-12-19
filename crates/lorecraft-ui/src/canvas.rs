@@ -52,6 +52,38 @@ impl CanvasState {
         self.port_pos.clear();
         self.node_heights.clear();
     }
+
+    pub fn invalidate_layout(&mut self) {
+        self.layout_signature = None;
+    }
+
+    /// Effective layout height per node: the measured card height with the
+    /// deterministic wing height for the requested reading mode.
+    pub fn layout_heights(&self, project: &LoreCraftProject, reading_mode: bool) -> HashMap<u64, f32> {
+        let mut heights = self.node_heights.clone();
+        for node in &project.nodes {
+            let mut left = 0.0;
+            if node.is_lore_active() {
+                left = crate::node_ui::wing_height(node.lore_note.as_deref().unwrap_or_default());
+            }
+            if !reading_mode && node.is_reference_active() {
+                if left > 0.0 {
+                    left += 3.0;
+                }
+                left += crate::node_ui::wing_height(node.reference_note.as_deref().unwrap_or_default());
+            }
+            let right = if !reading_mode && node.is_gameplay_active() {
+                crate::node_ui::wing_height(node.gameplay_note.as_deref().unwrap_or_default())
+            } else {
+                0.0
+            };
+            if left > 0.0 || right > 0.0 {
+                let card = heights.get(&node.id).copied().unwrap_or(crate::layout::DEFAULT_CARD_H);
+                heights.insert(node.id, card.max(left).max(right));
+            }
+        }
+        heights
+    }
 }
 
 pub fn show(
@@ -140,12 +172,14 @@ pub fn show(
             .add_typed_branch(parent, crate::graph::NodeKind::Scene, 300.0, crate::i18n::t(lang, "node.branch"), crate::i18n::t(lang, "node.scene"))
             .is_some()
         {
-            crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
+            let heights = state.layout_heights(project, reading_mode);
+            crate::layout::auto_layout_filtered(project, &heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
             state.layout_signature = None;
         }
     }
     if state.layout_signature != Some(signature) {
-        crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
+        let heights = state.layout_heights(project, reading_mode);
+        crate::layout::auto_layout_filtered(project, &heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
         state.layout_signature = Some(signature);
     }
     let node_ids: std::collections::HashSet<_> = project.nodes.iter().map(|node| node.id).collect();
@@ -162,6 +196,7 @@ pub fn show(
         egui::Scene::new().zoom_range(0.125..=1.0).max_inner_size(egui::vec2(1_000_000.0, 1_000_000.0)).show(ui, &mut state.scene_rect, |ui| {
             let mut ports = HashMap::new();
             let mut rects = HashMap::new();
+            let mut card_heights = HashMap::new();
             let scene_rect = ui.max_rect();
             let characters = &project.characters;
 
@@ -206,6 +241,7 @@ pub fn show(
                     measured = ui.min_rect();
                 });
                 let card_rect = egui::Rect::from_min_size(node_rect.min, egui::vec2(width * RENDER_SCALE, measured.height()));
+                card_heights.insert(node_id, measured.height() / RENDER_SCALE);
                 rects.insert(node_id, card_rect);
                 let click = ui.interact(card_rect, egui::Id::new(("node_click", "main", node_id)), egui::Sense::click());
                 if click.clicked() {
@@ -231,11 +267,11 @@ pub fn show(
                 });
                 let mut max_height = measured.height();
                 let left_x = (node.pos[0] - WING_GAP - WING_W) * RENDER_SCALE;
+                let right_x = (node.pos[0] + width + WING_GAP) * RENDER_SCALE;
                 let top_y = node.pos[1] * RENDER_SCALE;
                 let mut left_y = top_y;
                 let wing_width = WING_W * RENDER_SCALE;
-                let wing_height =
-                    |s: &str| (58.0 + (s.lines().count().max(1) as f32 + s.chars().count() as f32 / 24.0) * 24.0).max(104.0) * RENDER_SCALE;
+                let wing_height = |s: &str| crate::node_ui::wing_height(s) * RENDER_SCALE;
                 if node.is_lore_active() {
                     let note = node.lore_note.as_deref().unwrap_or_default();
                     let h = wing_height(note);
@@ -293,11 +329,10 @@ pub fn show(
                     if node.is_gameplay_active() {
                         let note = node.gameplay_note.as_deref().unwrap_or_default();
                         let h = wing_height(note);
-                        let x = (node.pos[0] + width + WING_GAP) * RENDER_SCALE;
                         let r = show_wing(
                             ui,
                             crate::node_ui::WingContent {
-                                rect: egui::Rect::from_min_size(egui::pos2(x, top_y), egui::vec2(wing_width, h)),
+                                rect: egui::Rect::from_min_size(egui::pos2(right_x, top_y), egui::vec2(wing_width, h)),
                                 title: crate::i18n::t(lang, "comp.gameplay"),
                                 text: note,
                                 color: crate::theme::palette(ui.ctx()).node_color(crate::graph::NodeKind::Quest),
@@ -350,7 +385,7 @@ pub fn show(
                     );
                 }
             }
-            (ports, rects)
+            (ports, rects, card_heights)
         });
     if let Some(id) = double_clicked {
         *active_id = Some(id);
@@ -361,16 +396,16 @@ pub fn show(
             edit_state.store(&ctx, edit_id);
         }
     }
-    state.port_pos = scene_response.inner.0;
-    state.node_rects = scene_response.inner.1;
+    let (ports, rects, card_heights) = scene_response.inner;
+    state.port_pos = ports;
+    state.node_rects = rects;
     let zoom = rect.width() / state.scene_rect.width().max(1.0) * RENDER_SCALE;
     project.zoom = zoom;
     state.last_zoom = zoom;
 
     let mut height_changed = false;
     for node in &project.nodes {
-        if let Some(node_rect) = state.node_rects.get(&node.id) {
-            let height = node_rect.height() / RENDER_SCALE;
+        if let Some(&height) = card_heights.get(&node.id) {
             if state.node_heights.get(&node.id).is_none_or(|previous| (height - previous).abs() > 2.0) {
                 state.node_heights.insert(node.id, height);
                 height_changed = true;
@@ -378,7 +413,9 @@ pub fn show(
         }
     }
     if height_changed {
-        crate::layout::auto_layout_filtered(project, &state.node_heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
+        let heights = state.layout_heights(project, reading_mode);
+        crate::layout::auto_layout_filtered(project, &heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
+        state.layout_signature = Some(signature);
         ctx.request_repaint();
     }
     context_action

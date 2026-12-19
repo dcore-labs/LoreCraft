@@ -15,7 +15,7 @@ fn navigation_targets<'a>(project: &'a LoreCraftProject, node: &GraphNode) -> Ve
         .iter()
         .filter_map(|output| {
             let target = project.node(output.target?)?;
-            Some((target, target.id))
+            (!target.kind.is_attached()).then_some((target, target.id))
         })
         .collect();
     targets.sort_by_key(|(target, _)| !target.kind.is_spine());

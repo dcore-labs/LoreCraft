@@ -79,6 +79,8 @@ pub struct LoreCraftApp {
     pub show_story_bible: bool,
     pub bible_tab: crate::story_bible::BibleTab,
     pub bible_query: String,
+    pub bible_comment_author: String,
+    pub bible_comment_date: String,
 }
 
 impl Default for LoreCraftApp {
@@ -124,6 +126,8 @@ impl Default for LoreCraftApp {
             show_story_bible: false,
             bible_tab: crate::story_bible::BibleTab::All,
             bible_query: String::new(),
+            bible_comment_author: String::new(),
+            bible_comment_date: String::new(),
         }
     }
 }
@@ -132,7 +136,8 @@ impl LoreCraftApp {
     pub(crate) fn activate_first_node(&mut self) {
         self.active_id = self.project.nodes.first().map(|n| n.id);
         self.canvas.reset_layout_cache();
-        crate::layout::auto_layout_with_heights(&mut self.project, &self.canvas.node_heights, self.reading_mode, crate::node_ui::layout_metrics());
+        let heights = self.canvas.layout_heights(&self.project, self.reading_mode);
+        crate::layout::auto_layout_with_heights(&mut self.project, &heights, self.reading_mode, crate::node_ui::layout_metrics());
     }
 
     pub fn delete_active_node(&mut self) {

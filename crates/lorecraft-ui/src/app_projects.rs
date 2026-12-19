@@ -6,7 +6,9 @@ use std::path::PathBuf;
 
 impl LoreCraftApp {
     pub fn add_branch(&mut self, src: u64, kind: NodeKind) -> Option<u64> {
-        if self.project.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage) && !matches!(kind, NodeKind::Scene | NodeKind::Chapter) {
+        if self.project.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage)
+            && !matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment)
+        {
             return None;
         }
         let below = self.canvas.node_rects.get(&src).map(|rect| rect.height() / self.project.zoom.max(0.01) + 50.0).unwrap_or(300.0);
@@ -34,19 +36,16 @@ impl LoreCraftApp {
                 node.outputs.iter().filter_map(|port| port.target).filter_map(|id| self.project.node(id)).any(|child| child.kind.is_spine())
             });
             if kind != NodeKind::Scene || !plot_child {
-                self.project.add_typed_branch(src, kind, below, branch, title)
+                let option_title = crate::i18n::node_label(NodeKind::Option, self.lang);
+                self.project.add_typed_branch_with_option_title(src, kind, below, branch, title, option_title)
             } else {
                 None
             }
         };
         if created.is_some() {
             self.canvas.reset_layout_cache();
-            crate::layout::auto_layout_with_heights(
-                &mut self.project,
-                &self.canvas.node_heights,
-                self.reading_mode,
-                crate::node_ui::layout_metrics(),
-            );
+            let heights = self.canvas.layout_heights(&self.project, self.reading_mode);
+            crate::layout::auto_layout_with_heights(&mut self.project, &heights, self.reading_mode, crate::node_ui::layout_metrics());
         }
         created
     }
@@ -202,6 +201,8 @@ mod dirty_tests {
             |p| p.nodes[0].state_changes.push(StateChange { character_id: 42, key: "mood".into(), op: StateOp::Set, value: "calm".into() }),
             |p| p.nodes[0].option_mode = OptionMode::Branch,
             |p| p.nodes[0].redirect_target = Some(2),
+            |p| p.nodes[0].comment_note = Some("Review note".into()),
+            |p| p.nodes[0].comment_hidden = true,
             |p| p.project_name = "Renamed".into(),
             |p| p.characters[0].name = "Bea".into(),
             |p| p.characters[0].age = "31".into(),

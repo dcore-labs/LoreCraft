@@ -126,6 +126,7 @@
   "create.title": "Create Node",
   "create.group_spine": "Story Spine",
   "create.group_branch": "Side Branches",
+  "create.group_attached": "Attached / Current",
   "create.scene": "A story scene in the main plot.",
   "create.quest": "An optional quest or objective branch.",
   "create.dialogue": "A conversation or choice sequence.",
@@ -224,6 +225,7 @@
   "node_kind.chapter": "Chapter",
   "node_kind.dialogue": "Dialogue",
   "node_kind.jump": "Jump",
+  "node_kind.comment": "Comment",
   "dialogue.speaker": "Speaker",
   "jump.target": "Jump target",
   "jump.target_missing": "Jump has no target.",
@@ -233,6 +235,7 @@
   "create.jump": "Continue at another node without a canvas connection.",
   "create.choice": "A decision with multiple options.",
   "create.option": "An additional answer for a choice.",
+  "create.comment": "A sticky note attached to the current node.",
   "dialogue.add_line": "Add line",
   "dialogue.move_up": "Move up",
   "dialogue.move_down": "Move down",
@@ -240,5 +243,10 @@
   "dialogue.open_editor": "Open dialogue editor (F11)",
   "dialogue.narrator": "Narrator",
   "view.theme_dark": "Dark theme",
-  "view.theme_paper": "Paper theme"
+  "view.theme_paper": "Paper theme",
+  "props.comment_author": "Author",
+  "props.comment_created_at": "Created at",
+  "bible.filter_author": "Filter by author...",
+  "bible.filter_date": "Filter by date...",
+  "bible.tab_comments": "Comments"
 }

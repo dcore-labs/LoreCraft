@@ -11,10 +11,11 @@ pub enum BibleTab {
     Locations,
     Todo,
     Characters,
+    Comments,
 }
 
 impl BibleTab {
-    const ALL: [Self; 6] = [Self::All, Self::Lore, Self::References, Self::Locations, Self::Todo, Self::Characters];
+    const ALL: [Self; 7] = [Self::All, Self::Lore, Self::References, Self::Locations, Self::Todo, Self::Characters, Self::Comments];
 
     fn label_key(self) -> &'static str {
         match self {
@@ -24,6 +25,7 @@ impl BibleTab {
             Self::Locations => "bible.tab_locations",
             Self::Todo => "bible.tab_todo",
             Self::Characters => "bible.tab_characters",
+            Self::Comments => "bible.tab_comments",
         }
     }
 }
@@ -35,6 +37,8 @@ pub struct BibleEntry {
     pub snippet: String,
     pub node_id: Option<u64>,
     pub character_id: Option<u64>,
+    pub comment_author: Option<String>,
+    pub comment_created_at: Option<String>,
 }
 
 pub fn build_entries(project: &LoreCraftProject, tab: BibleTab, query: &str) -> Vec<BibleEntry> {
@@ -48,6 +52,8 @@ pub fn build_entries(project: &LoreCraftProject, tab: BibleTab, query: &str) -> 
                     snippet: note.to_string(),
                     node_id: Some(node.id),
                     character_id: None,
+                    comment_author: None,
+                    comment_created_at: None,
                 });
             }
         }
@@ -61,6 +67,34 @@ pub fn build_entries(project: &LoreCraftProject, tab: BibleTab, query: &str) -> 
                     snippet: note.to_string(),
                     node_id: Some(node.id),
                     character_id: None,
+                    comment_author: None,
+                    comment_created_at: None,
+                });
+            }
+        }
+    }
+    if matches!(tab, BibleTab::All | BibleTab::Comments) {
+        for node in project.nodes.iter().filter(|node| node.kind == NodeKind::Comment) {
+            entries.push(BibleEntry {
+                tab: BibleTab::Comments,
+                title: if node.title.trim().is_empty() { "Comment".to_string() } else { node.title.clone() },
+                snippet: node.content.clone(),
+                node_id: Some(node.id),
+                character_id: None,
+                comment_author: node.comment_author.clone(),
+                comment_created_at: node.comment_created_at.clone(),
+            });
+        }
+        for node in &project.nodes {
+            if let Some(note) = node.comment_note.as_deref().filter(|note| !note.trim().is_empty()) {
+                entries.push(BibleEntry {
+                    tab: BibleTab::Comments,
+                    title: node.title.clone(),
+                    snippet: note.to_string(),
+                    node_id: Some(node.id),
+                    character_id: None,
+                    comment_author: None,
+                    comment_created_at: None,
                 });
             }
         }
@@ -74,6 +108,8 @@ pub fn build_entries(project: &LoreCraftProject, tab: BibleTab, query: &str) -> 
                     snippet: node.location.clone(),
                     node_id: Some(node.id),
                     character_id: None,
+                    comment_author: None,
+                    comment_created_at: None,
                 });
             }
         }
@@ -86,6 +122,8 @@ pub fn build_entries(project: &LoreCraftProject, tab: BibleTab, query: &str) -> 
                 snippet: node.content.clone(),
                 node_id: Some(node.id),
                 character_id: None,
+                comment_author: None,
+                comment_created_at: None,
             });
         }
     }
@@ -105,14 +143,37 @@ pub fn build_entries(project: &LoreCraftProject, tab: BibleTab, query: &str) -> 
                 snippet,
                 node_id: None,
                 character_id: Some(character.id),
+                comment_author: None,
+                comment_created_at: None,
             });
         }
     }
+    apply_filters(entries, query, "", "")
+}
+
+pub fn build_entries_filtered(project: &LoreCraftProject, tab: BibleTab, query: &str, author: &str, date: &str) -> Vec<BibleEntry> {
+    let entries = build_entries(project, tab, "");
+    apply_filters(entries, query, author, date)
+}
+
+fn apply_filters(entries: Vec<BibleEntry>, query: &str, author: &str, date: &str) -> Vec<BibleEntry> {
     let query = query.trim().to_lowercase();
-    if !query.is_empty() {
-        entries.retain(|entry| entry.title.to_lowercase().contains(&query) || entry.snippet.to_lowercase().contains(&query));
-    }
+    let author = author.trim().to_lowercase();
+    let date = date.trim().to_lowercase();
     entries
+        .into_iter()
+        .filter(|entry| {
+            let meta_matches = query.is_empty()
+                || entry.title.to_lowercase().contains(&query)
+                || entry.snippet.to_lowercase().contains(&query)
+                || entry.comment_author.as_deref().is_some_and(|value| value.to_lowercase().contains(&query))
+                || entry.comment_created_at.as_deref().is_some_and(|value| value.to_lowercase().contains(&query));
+            let comment_matches = entry.tab != BibleTab::Comments
+                || ((author.is_empty() || entry.comment_author.as_deref().is_some_and(|value| value.to_lowercase().contains(&author)))
+                    && (date.is_empty() || entry.comment_created_at.as_deref().is_some_and(|value| value.to_lowercase().contains(&date))));
+            meta_matches && comment_matches
+        })
+        .collect()
 }
 
 pub fn show(app: &mut LoreCraftApp, ctx: &egui::Context) {
@@ -123,7 +184,7 @@ pub fn show(app: &mut LoreCraftApp, ctx: &egui::Context) {
         app.show_story_bible = false;
         return;
     }
-    let entries = build_entries(&app.project, app.bible_tab, &app.bible_query);
+    let entries = build_entries_filtered(&app.project, app.bible_tab, &app.bible_query, &app.bible_comment_author, &app.bible_comment_date);
     let mut open = app.show_story_bible;
     egui::Window::new(t(app.lang, "bible.title"))
         .id(egui::Id::new("story_bible_window"))
@@ -144,13 +205,27 @@ pub fn show(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     app.bible_query.clear();
                 }
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for tab in BibleTab::ALL {
                     if ui.selectable_label(app.bible_tab == tab, t(app.lang, tab.label_key())).clicked() {
                         app.bible_tab = tab;
                     }
                 }
             });
+            if matches!(app.bible_tab, BibleTab::All | BibleTab::Comments) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.bible_comment_author)
+                            .id(egui::Id::new("story_bible_author"))
+                            .hint_text(t(app.lang, "bible.filter_author")),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.bible_comment_date)
+                            .id(egui::Id::new("story_bible_date"))
+                            .hint_text(t(app.lang, "bible.filter_date")),
+                    );
+                });
+            }
             ui.separator();
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 if entries.is_empty() {
@@ -158,13 +233,23 @@ pub fn show(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 }
                 for entry in &entries {
                     let width = ui.available_width();
+                    let meta = match (entry.comment_author.as_deref(), entry.comment_created_at.as_deref()) {
+                        (Some(author), Some(date)) => Some(format!("{author} · {date}")),
+                        (Some(author), None) => Some(author.to_string()),
+                        (None, Some(date)) => Some(date.to_string()),
+                        (None, None) => None,
+                    };
+                    let row_height = if meta.is_some() { 54.0 } else { 36.0 };
                     let response = ui
-                        .allocate_ui_with_layout(egui::vec2(width, 36.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        .allocate_ui_with_layout(egui::vec2(width, row_height), egui::Layout::top_down(egui::Align::Min), |ui| {
                             let title = ui.add_sized(
                                 [width, 18.0],
                                 egui::Label::new(egui::RichText::new(&entry.title).strong()).truncate().sense(egui::Sense::click()),
                             );
                             ui.add_sized([width, 18.0], egui::Label::new(&entry.snippet).truncate());
+                            if let Some(meta) = &meta {
+                                ui.add_sized([width, 14.0], egui::Label::new(egui::RichText::new(meta).small().weak()).truncate());
+                            }
                             title
                         })
                         .inner;
@@ -222,6 +307,33 @@ mod tests {
         let all = build_entries(&project, BibleTab::All, "");
         assert_eq!(all.len(), 5);
         assert!(all.iter().any(|entry| entry.tab == BibleTab::Characters && entry.snippet == "Hero / 30 · 1"));
+    }
+
+    #[test]
+    fn comment_notes_are_listed_and_searchable() {
+        let mut project = LoreCraftProject::new_empty("Start");
+        project.nodes[0].comment_note = Some("Reviewer asks for foreshadowing".into());
+        let entries = build_entries(&project, BibleTab::Comments, "");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].snippet, "Reviewer asks for foreshadowing");
+        assert_eq!(build_entries(&project, BibleTab::All, "FORESHADOWING").len(), 1);
+        assert!(build_entries(&project, BibleTab::Comments, "missing").is_empty());
+    }
+
+    #[test]
+    fn standalone_comments_are_listed_and_filtered_by_author_and_date() {
+        let mut project = LoreCraftProject::new_empty("Start");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let comment = project.add_typed_branch(scene, NodeKind::Comment, 0.0, "Note", "Comment").unwrap();
+        let node = project.node_mut(comment).unwrap();
+        node.content = "Foreshadow the storm".into();
+        node.comment_author = Some("Ada".into());
+        node.comment_created_at = Some("2025-02-03".into());
+        assert_eq!(build_entries(&project, BibleTab::Comments, "").len(), 1);
+        assert_eq!(build_entries_filtered(&project, BibleTab::Comments, "", "ada", "").len(), 1);
+        assert_eq!(build_entries_filtered(&project, BibleTab::Comments, "", "", "2025-02").len(), 1);
+        assert!(build_entries_filtered(&project, BibleTab::Comments, "", "Grace", "").is_empty());
+        assert_eq!(build_entries_filtered(&project, BibleTab::All, "storm", "", "").len(), 1);
     }
 
     #[test]

@@ -25,10 +25,11 @@ pub enum NodeKind {
     Chapter,
     Dialogue,
     Jump,
+    Comment,
 }
 
 impl NodeKind {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::TitlePage,
         Self::Scene,
         Self::Quest,
@@ -41,6 +42,7 @@ impl NodeKind {
         Self::Chapter,
         Self::Dialogue,
         Self::Jump,
+        Self::Comment,
     ];
 
     pub fn is_spine(self) -> bool {
@@ -48,6 +50,9 @@ impl NodeKind {
     }
     pub fn is_terminal(self) -> bool {
         matches!(self, Self::End | Self::Jump)
+    }
+    pub fn is_attached(self) -> bool {
+        matches!(self, Self::Comment)
     }
     pub fn english_name(self) -> &'static str {
         match self {
@@ -63,6 +68,7 @@ impl NodeKind {
             NodeKind::Chapter => "Chapter",
             NodeKind::Dialogue => "Dialogue",
             NodeKind::Jump => "Jump",
+            NodeKind::Comment => "Comment",
         }
     }
 }
@@ -128,11 +134,19 @@ pub struct GraphNode {
     #[serde(default)]
     pub reference_note: Option<String>,
     #[serde(default)]
+    pub comment_note: Option<String>,
+    #[serde(default)]
     pub lore_hidden: bool,
     #[serde(default)]
     pub gameplay_hidden: bool,
     #[serde(default)]
     pub reference_hidden: bool,
+    #[serde(default)]
+    pub comment_hidden: bool,
+    #[serde(default)]
+    pub comment_author: Option<String>,
+    #[serde(default)]
+    pub comment_created_at: Option<String>,
     #[serde(default)]
     pub state_changes: Vec<StateChange>,
     #[serde(default)]
@@ -162,9 +176,13 @@ impl GraphNode {
             lore_note: None,
             gameplay_note: None,
             reference_note: None,
+            comment_note: None,
             lore_hidden: false,
             gameplay_hidden: false,
             reference_hidden: false,
+            comment_hidden: false,
+            comment_author: None,
+            comment_created_at: None,
             state_changes: Vec::new(),
             option_mode: OptionMode::default(),
             redirect_target: None,
@@ -495,15 +513,19 @@ impl LoreCraftProject {
     pub fn hidden_in_reading_mode(&self) -> HashSet<u64> {
         let mut reachable = HashSet::new();
         let incoming: HashSet<u64> = self.nodes.iter().flat_map(|n| n.outputs.iter().filter_map(|p| p.target).chain(n.redirect_target)).collect();
-        let mut queue: VecDeque<u64> =
-            self.nodes.iter().filter(|n| !matches!(n.kind, NodeKind::Quest | NodeKind::Todo) && !incoming.contains(&n.id)).map(|n| n.id).collect();
+        let mut queue: VecDeque<u64> = self
+            .nodes
+            .iter()
+            .filter(|n| !matches!(n.kind, NodeKind::Quest | NodeKind::Todo | NodeKind::Comment) && !incoming.contains(&n.id))
+            .map(|n| n.id)
+            .collect();
         while let Some(id) = queue.pop_front() {
             if !reachable.insert(id) {
                 continue;
             }
             if let Some(node) = self.node(id) {
                 for target in node.outputs.iter().filter_map(|p| p.target).chain(node.redirect_target) {
-                    if self.node(target).is_some_and(|n| !matches!(n.kind, NodeKind::Quest | NodeKind::Todo)) {
+                    if self.node(target).is_some_and(|n| !matches!(n.kind, NodeKind::Quest | NodeKind::Todo | NodeKind::Comment)) {
                         queue.push_back(target);
                     }
                 }
@@ -687,6 +709,52 @@ mod chronicle_tests {
         assert_eq!(project.nodes[0].outputs, ports);
         assert!(project.next_id > project.max_graph_id());
         assert!(project.next_character_id > 800);
+    }
+
+    #[test]
+    fn legacy_comment_note_fields_still_round_trip_without_a_component_wing() {
+        let mut project = crate::storage::parse_project(r#"{"version":2,"nodes":[{"id":1,"kind":"Scene"}]}"#).unwrap();
+        let node = &mut project.nodes[0];
+        assert_eq!(node.comment_note, None);
+        assert!(!node.comment_hidden);
+        assert_eq!(node.comment_author, None);
+        assert_eq!(node.comment_created_at, None);
+        node.comment_note = Some("Reviewer note".into());
+        node.comment_hidden = true;
+        assert!(!node.has_left_wing(false));
+        assert!(!node.has_right_wing(false));
+        let json = serde_json::to_string(&project).unwrap();
+        let loaded = crate::storage::parse_project(&json).unwrap();
+        assert_eq!(loaded.nodes[0].comment_note.as_deref(), Some("Reviewer note"));
+        assert!(loaded.nodes[0].comment_hidden);
+        assert_eq!(loaded.nodes[0].comment_author, None);
+        assert_eq!(loaded.nodes[0].comment_created_at, None);
+    }
+
+    #[test]
+    fn comment_is_an_attached_node_round_trips_and_hides_in_reading_mode() {
+        assert!(NodeKind::Comment.is_attached());
+        assert!(!NodeKind::Comment.is_spine());
+        let mut project = LoreCraftProject::new_empty("Example");
+        let comment = project.add_node(NodeKind::Comment, "Review", [0.0, 0.0]);
+        let node = project.node_mut(comment).unwrap();
+        node.content = "Reviewer asks for foreshadowing".into();
+        node.comment_author = Some("Ada".into());
+        node.comment_created_at = Some("2025-02-03".into());
+        let json = serde_json::to_string(&project).unwrap();
+        let loaded = crate::storage::parse_project(&json).unwrap();
+        let loaded_comment = loaded.node(comment).unwrap();
+        assert_eq!(loaded_comment.kind, NodeKind::Comment);
+        assert_eq!(loaded_comment.comment_author.as_deref(), Some("Ada"));
+        assert_eq!(loaded_comment.comment_created_at.as_deref(), Some("2025-02-03"));
+        assert!(project.hidden_in_reading_mode().contains(&comment));
+    }
+
+    #[test]
+    fn legacy_save_without_comment_author_or_date_loads() {
+        let project = crate::storage::parse_project(r#"{"version":2,"nodes":[{"id":1,"kind":"Comment","title":"Note"}]}"#).unwrap();
+        assert_eq!(project.nodes[0].comment_author, None);
+        assert_eq!(project.nodes[0].comment_created_at, None);
     }
 
     #[test]

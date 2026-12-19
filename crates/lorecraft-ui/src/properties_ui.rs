@@ -204,6 +204,18 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         title_response.request_focus();
                         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("inspector_title_focus"), false));
                     }
+                    if node.kind == NodeKind::Comment {
+                        ui.label(t(app.lang, "props.comment_author"));
+                        let mut author = node.comment_author.clone().unwrap_or_default();
+                        if ui.add(egui::TextEdit::singleline(&mut author).id(egui::Id::new(("inspector_comment_author", id)))).changed() {
+                            node.comment_author = (!author.trim().is_empty()).then_some(author);
+                        }
+                        ui.label(t(app.lang, "props.comment_created_at"));
+                        let mut created_at = node.comment_created_at.clone().unwrap_or_default();
+                        if ui.add(egui::TextEdit::singleline(&mut created_at).id(egui::Id::new(("inspector_comment_created_at", id)))).changed() {
+                            node.comment_created_at = (!created_at.trim().is_empty()).then_some(created_at);
+                        }
+                    }
                     if node.kind == NodeKind::Dialogue && ui.button(t(app.lang, "dialogue.open_editor")).clicked() {
                         app.focus_mode = true;
                     }
@@ -365,18 +377,27 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
             let spine = [
                 (NodeKind::Chapter, "create.chapter"),
                 (NodeKind::Scene, "create.scene"),
+                (NodeKind::Choice, "create.choice"),
                 (NodeKind::Dialogue, "create.spoken_line"),
                 (NodeKind::State, "create.state"),
                 (NodeKind::End, "create.end"),
                 (NodeKind::Jump, "create.jump"),
             ];
-            let mut branches = vec![(NodeKind::Quest, "create.quest"), (NodeKind::Choice, "create.choice"), (NodeKind::Todo, "create.todo")];
+            let mut branches = vec![(NodeKind::Quest, "create.quest"), (NodeKind::Todo, "create.todo")];
             if choice_source {
                 branches.push((NodeKind::Option, "create.option"));
             }
-            for (group_key, nodes) in [("create.group_spine", spine.as_slice()), ("create.group_branch", branches.as_slice())] {
-                let visible: Vec<_> =
-                    nodes.iter().copied().filter(|(kind, _)| !title_page_source || matches!(kind, NodeKind::Scene | NodeKind::Chapter)).collect();
+            let attached = [(NodeKind::Comment, "create.comment")];
+            for (group_key, nodes) in [
+                ("create.group_spine", spine.as_slice()),
+                ("create.group_branch", branches.as_slice()),
+                ("create.group_attached", attached.as_slice()),
+            ] {
+                let visible: Vec<_> = nodes
+                    .iter()
+                    .copied()
+                    .filter(|(kind, _)| !title_page_source || matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment))
+                    .collect();
                 if visible.is_empty() {
                     continue;
                 }

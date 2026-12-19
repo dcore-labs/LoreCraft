@@ -123,10 +123,24 @@ impl LoreCraftProject {
     }
 
     pub fn add_typed_branch(&mut self, src: u64, kind: NodeKind, below: f32, branch_word: &str, title_word: &str) -> Option<u64> {
+        self.add_typed_branch_with_option_title(src, kind, below, branch_word, title_word, "Option")
+    }
+
+    pub fn add_typed_branch_with_option_title(
+        &mut self,
+        src: u64,
+        kind: NodeKind,
+        below: f32,
+        branch_word: &str,
+        title_word: &str,
+        option_title: &str,
+    ) -> Option<u64> {
         if self.node(src)?.kind.is_terminal() {
             return None;
         }
-        if self.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage) && !matches!(kind, NodeKind::Scene | NodeKind::Chapter) {
+        if self.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage)
+            && !matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment)
+        {
             return None;
         }
         if kind == NodeKind::Option && self.node(src).is_some_and(|node| node.kind != NodeKind::Choice) {
@@ -145,11 +159,8 @@ impl LoreCraftProject {
         node.pos = [pos[0] + offset_x, pos[1] + below];
         self.nodes.push(node);
         if kind == NodeKind::Choice {
-            for index in 1..=2 {
-                let option_id = self.add_typed_branch(new_id, NodeKind::Option, 180.0, branch_word, "Option")?;
-                if let Some(option) = self.node_mut(option_id) {
-                    option.title = format!("Option {index}");
-                }
+            for _ in 1..=2 {
+                self.add_typed_branch_with_option_title(new_id, NodeKind::Option, 180.0, branch_word, option_title, option_title)?;
             }
         }
         Some(new_id)
@@ -191,7 +202,7 @@ impl LoreCraftProject {
     }
 
     pub fn insert_node_between(&mut self, src: u64, next_id: u64, kind: NodeKind, below: f32, branch_word: &str, title_word: &str) -> Option<u64> {
-        if !matches!(kind, NodeKind::Scene | NodeKind::State | NodeKind::Chapter | NodeKind::Dialogue | NodeKind::Jump) {
+        if !matches!(kind, NodeKind::Scene | NodeKind::State | NodeKind::Chapter | NodeKind::Choice | NodeKind::Dialogue | NodeKind::Jump) {
             return None;
         }
         let source = self.node(src)?;
@@ -225,6 +236,17 @@ impl LoreCraftProject {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn insert_choice_inline_preserves_continuation() {
+        let mut project = LoreCraftProject::new_empty("Story");
+        let parent = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).map(|node| node.id).unwrap();
+        let next = project.add_typed_branch(parent, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+        let choice = project.insert_node_between(parent, next, NodeKind::Choice, 300.0, "Branch", "Choice").unwrap();
+        assert_eq!(project.node(choice).unwrap().kind, NodeKind::Choice);
+        assert_eq!(project.node(parent).unwrap().outputs[0].target, Some(choice));
+        assert_eq!(project.node(choice).unwrap().outputs[0].target, Some(next));
+    }
 
     #[test]
     fn insert_jump_on_option_preserves_continuation_without_output() {
@@ -347,6 +369,27 @@ mod tests {
         assert_eq!(project.node(fourth).unwrap().title, "Option 4");
         let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
         assert!(project.add_option_to_choice(scene, 180.0, "Branch", "Option").is_none());
+        assert!(project.validate().is_empty());
+    }
+
+    #[test]
+    fn localized_option_prefix_is_used_for_auto_spawned_and_added_options() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let parent = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).map(|node| node.id).unwrap();
+        let choice = project.add_typed_branch_with_option_title(parent, NodeKind::Choice, 300.0, "Ветка", "Выбор", "Вариант").unwrap();
+        let options: Vec<u64> = project
+            .node(choice)
+            .unwrap()
+            .outputs
+            .iter()
+            .filter_map(|port| port.target)
+            .filter(|id| project.node(*id).is_some_and(|node| node.kind == NodeKind::Option))
+            .collect();
+        assert_eq!(options.len(), 2);
+        assert_eq!(project.node(options[0]).unwrap().title, "Вариант 1");
+        assert_eq!(project.node(options[1]).unwrap().title, "Вариант 2");
+        let third = project.add_option_to_choice(choice, 180.0, "Ветка", "Вариант").unwrap();
+        assert_eq!(project.node(third).unwrap().title, "Вариант 3");
         assert!(project.validate().is_empty());
     }
 

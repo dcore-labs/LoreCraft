@@ -83,6 +83,7 @@ pub fn node_label(kind: lorecraft_core::graph::NodeKind, lang: Lang) -> &'static
         NodeKind::Chapter => "node_kind.chapter",
         NodeKind::Dialogue => "node_kind.dialogue",
         NodeKind::Jump => "node_kind.jump",
+        NodeKind::Comment => "node_kind.comment",
     };
     t(lang, key)
 }

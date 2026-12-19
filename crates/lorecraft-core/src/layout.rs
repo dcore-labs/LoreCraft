@@ -9,7 +9,7 @@ pub struct LayoutMetrics {
 
 const H_GAP: f32 = 48.0;
 const V_GAP: f32 = 64.0;
-const DEFAULT_CARD_H: f32 = 130.0;
+pub const DEFAULT_CARD_H: f32 = 130.0;
 
 pub fn auto_layout(project: &mut LoreCraftProject, reading_mode: bool, metrics: LayoutMetrics) {
     auto_layout_with_heights(project, &HashMap::new(), reading_mode, metrics);
@@ -27,6 +27,7 @@ struct LayoutNode {
     spine: Option<usize>,
     sides: Vec<usize>,
     parallel: Vec<usize>,
+    attached: Vec<usize>,
 }
 
 fn card_width(node: &GraphNode) -> f32 {
@@ -53,6 +54,7 @@ fn layout_nodes(
                 .filter(|id| !hidden.contains(id) && seen.insert(*id))
                 .filter_map(|id| index.get(&id).copied())
                 .collect();
+            let (attached, kids): (Vec<_>, Vec<_>) = kids.into_iter().partition(|&i| project.nodes[i].kind.is_attached());
             let find = |predicate: &dyn Fn(&GraphNode) -> bool| kids.iter().copied().find(|i| predicate(&project.nodes[*i]));
             let parallel_acts = node.kind == NodeKind::TitlePage && kids.len() >= 2;
             let spine = if node.kind == NodeKind::Choice {
@@ -72,6 +74,7 @@ fn layout_nodes(
                 spine,
                 sides,
                 parallel,
+                attached,
             }
         })
         .collect()
@@ -86,15 +89,18 @@ fn subtree_widths(nodes: &[LayoutNode], edges: &[LayoutEdges]) -> Vec<f32> {
         while let Some((i, finish)) = stack.pop() {
             if finish {
                 let sides: f32 = edges[i].sides.iter().map(|&child| (if state[child] == 2 { widths[child] } else { base[child] }) + H_GAP).sum();
+                let attached: f32 =
+                    edges[i].attached.iter().map(|&child| (if state[child] == 2 { widths[child] } else { base[child] }) + H_GAP).sum();
                 let spine = edges[i].spine.map(|child| if state[child] == 2 { widths[child] } else { base[child] }).unwrap_or(base[i]);
                 let parallel: f32 =
                     edges[i].parallel.iter().map(|&child| widths[child]).sum::<f32>() + H_GAP * edges[i].parallel.len().saturating_sub(1) as f32;
-                widths[i] = (base[i] + sides).max(spine).max(parallel);
+                widths[i] = (base[i] + sides + attached).max(spine).max(parallel);
                 state[i] = 2;
             } else if state[i] == 0 {
                 state[i] = 1;
                 stack.push((i, true));
                 stack.extend(edges[i].sides.iter().rev().map(|&child| (child, false)));
+                stack.extend(edges[i].attached.iter().rev().map(|&child| (child, false)));
                 stack.extend(edges[i].parallel.iter().rev().map(|&child| (child, false)));
                 if let Some(child) = edges[i].spine {
                     stack.push((child, false));
@@ -110,13 +116,21 @@ struct LayoutEdges {
     spine: Option<usize>,
     sides: Vec<usize>,
     parallel: Vec<usize>,
+    attached: Vec<usize>,
+}
+
+#[derive(Clone, Copy)]
+enum LinkKind {
+    Side,
+    Parallel,
+    Attached,
 }
 
 // Claim each spine once before visiting its side branches. Shared merges have one owner.
 fn layout_forest(nodes: &[LayoutNode], visible: &[bool]) -> (Vec<usize>, Vec<LayoutEdges>) {
     let mut incoming = vec![false; nodes.len()];
     for (_, node) in nodes.iter().enumerate().filter(|(i, _)| visible[*i]) {
-        for child in node.spine.iter().chain(&node.sides).chain(&node.parallel) {
+        for child in node.spine.iter().chain(&node.sides).chain(&node.parallel).chain(&node.attached) {
             incoming[*child] = true;
         }
     }
@@ -129,24 +143,25 @@ fn layout_forest(nodes: &[LayoutNode], visible: &[bool]) -> (Vec<usize>, Vec<Lay
             continue;
         }
         roots.push(root);
-        let mut tasks: Vec<(usize, Option<(usize, bool)>)> = vec![(root, None)];
+        let mut tasks: Vec<(usize, Option<(usize, LinkKind)>)> = vec![(root, None)];
         while let Some((start, parent)) = tasks.pop() {
             if claimed[start] {
                 continue;
             }
-            if let Some((parent, parallel)) = parent {
-                if parallel {
-                    edges[parent].parallel.push(start);
-                } else {
-                    edges[parent].sides.push(start);
+            if let Some((parent, kind)) = parent {
+                match kind {
+                    LinkKind::Parallel => edges[parent].parallel.push(start),
+                    LinkKind::Attached => edges[parent].attached.push(start),
+                    LinkKind::Side => edges[parent].sides.push(start),
                 }
             }
             let mut current = Some(start);
             let mut sides = Vec::new();
             while let Some(i) = current {
                 claimed[i] = true;
-                sides.extend(nodes[i].sides.iter().map(|&child| (child, Some((i, false)))));
-                sides.extend(nodes[i].parallel.iter().map(|&child| (child, Some((i, true)))));
+                sides.extend(nodes[i].sides.iter().map(|&child| (child, Some((i, LinkKind::Side)))));
+                sides.extend(nodes[i].attached.iter().map(|&child| (child, Some((i, LinkKind::Attached)))));
+                sides.extend(nodes[i].parallel.iter().map(|&child| (child, Some((i, LinkKind::Parallel)))));
                 current = nodes[i].spine.filter(|&child| !claimed[child]);
                 edges[i].spine = current;
             }
@@ -172,6 +187,7 @@ enum PlaceTask {
     AfterSpine(f32),
     Parallel(ParallelFrame),
     AfterParallel(ParallelFrame),
+    RestoreBottom(f32),
 }
 
 struct ParallelFrame {
@@ -191,6 +207,11 @@ fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], width
                 if !edges[i].parallel.is_empty() {
                     let card_x = x + nodes[i].left;
                     positions[i] = Some([card_x, y]);
+                    let mut attached_x = card_x + nodes[i].width + nodes[i].right + H_GAP;
+                    for &child in &edges[i].attached {
+                        positions[child] = Some([attached_x + nodes[child].left, y]);
+                        attached_x += widths[child] + H_GAP;
+                    }
                     tasks.push(PlaceTask::Parallel(ParallelFrame {
                         node: i,
                         next: 0,
@@ -201,14 +222,28 @@ fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], width
                     continue;
                 }
                 positions[i] = Some([x, y]);
+                let attached_width: f32 = edges[i].attached.iter().map(|&child| widths[child] + H_GAP).sum();
+                let parent_bottom = y + nodes[i].height;
                 tasks.push(PlaceTask::Sides(PlaceFrame {
                     node: i,
                     x,
-                    side_x: x + nodes[i].width + nodes[i].right + H_GAP,
-                    bottom: y + nodes[i].height,
-                    child_y: y + nodes[i].height + 40.0,
+                    side_x: x + nodes[i].width + nodes[i].right + H_GAP + attached_width,
+                    bottom: parent_bottom,
+                    child_y: parent_bottom + 40.0,
                     next_side: 0,
                 }));
+                if !edges[i].attached.is_empty() {
+                    let mut attached_x = x + nodes[i].width + nodes[i].right + H_GAP;
+                    let mut attached = Vec::new();
+                    for &child in &edges[i].attached {
+                        attached.push((child, attached_x + nodes[child].left));
+                        attached_x += widths[child] + H_GAP;
+                    }
+                    tasks.push(PlaceTask::RestoreBottom(parent_bottom));
+                    for (child, child_x) in attached.into_iter().rev() {
+                        tasks.push(PlaceTask::Enter(child, child_x, y));
+                    }
+                }
             }
             PlaceTask::Sides(mut frame) => {
                 let i = frame.node;
@@ -249,6 +284,7 @@ fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], width
                 frame.bottom = frame.bottom.max(bottom);
                 tasks.push(PlaceTask::Parallel(frame));
             }
+            PlaceTask::RestoreBottom(previous) => bottom = previous,
         }
     }
 }
@@ -409,6 +445,22 @@ mod tests {
         assert_eq!(center(parent_node), center(scene_node));
         assert!(scene_node.pos[1] > parent_node.pos[1]);
         assert!(project.node(quest).is_some());
+    }
+
+    #[test]
+    fn comment_is_placed_horizontally_right_of_parent() {
+        let mut project = LoreCraftProject::new_empty("Story");
+        let parent = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let next = project.add_typed_branch(parent, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+        let comment = project.add_typed_branch(parent, NodeKind::Comment, 300.0, "Branch", "Comment").unwrap();
+        auto_layout(&mut project, false, METRICS);
+        let parent_pos = project.node(parent).unwrap().pos;
+        let parent_width = card_width(project.node(parent).unwrap());
+        let comment_pos = project.node(comment).unwrap().pos;
+        let next_pos = project.node(next).unwrap().pos;
+        assert_eq!(comment_pos[1], parent_pos[1]);
+        assert!(comment_pos[0] >= parent_pos[0] + parent_width + H_GAP);
+        assert!(next_pos[1] > parent_pos[1]);
     }
 
     #[test]

@@ -6,6 +6,21 @@ use eframe::egui;
 use std::path::PathBuf;
 
 impl LoreCraftApp {
+    pub fn set_reading_mode(&mut self, enabled: bool) {
+        if self.reading_mode == enabled {
+            return;
+        }
+        self.reading_mode = enabled;
+        let hidden = if enabled { self.project.hidden_in_reading_mode() } else { Default::default() };
+        let heights = self.canvas.layout_heights(&self.project, self.reading_mode);
+        crate::layout::auto_layout_filtered(&mut self.project, &heights, &hidden, self.reading_mode, crate::node_ui::layout_metrics());
+        self.canvas.invalidate_layout();
+    }
+
+    pub fn toggle_reading_mode(&mut self) {
+        self.set_reading_mode(!self.reading_mode);
+    }
+
     pub fn request_close_project(&mut self) {
         if self.is_dirty() {
             self.pending_action = Some(PendingAction::CloseProject);
@@ -237,5 +252,38 @@ impl LoreCraftApp {
         if !self.show_recovery_prompt {
             storage::remove_autosave();
         }
+    }
+}
+
+#[cfg(test)]
+mod reading_mode_tests {
+    use super::*;
+    use crate::graph::{LoreCraftProject, NodeKind, OutputPort};
+
+    fn connect(project: &mut LoreCraftProject, from: u64, to: u64) {
+        let id = project.alloc_id();
+        project.node_mut(from).unwrap().outputs.push(OutputPort { id, label: String::new(), target: Some(to) });
+    }
+
+    #[test]
+    fn toggling_reading_mode_relayouts_immediately() {
+        let mut app = LoreCraftApp { project: LoreCraftProject::new_empty("test"), ..Default::default() };
+        let root = app.project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let side = app.project.add_node(NodeKind::Lore, "Side", [0.0, 0.0]);
+        let next = app.project.add_node(NodeKind::Scene, "Next", [0.0, 0.0]);
+        connect(&mut app.project, root, side);
+        connect(&mut app.project, root, next);
+        let comment = app.project.add_typed_branch(root, NodeKind::Comment, 300.0, "Branch", "Comment").unwrap();
+        app.project.node_mut(comment).unwrap().content = "Reviewer note".into();
+        crate::layout::auto_layout(&mut app.project, false, crate::node_ui::layout_metrics());
+        let side_x_with_comment = app.project.node(side).unwrap().pos[0];
+        let comment_y = app.project.node(comment).unwrap().pos[1];
+        let root_y = app.project.node(root).unwrap().pos[1];
+        assert_eq!(comment_y, root_y);
+        app.set_reading_mode(true);
+        let side_x_reading = app.project.node(side).unwrap().pos[0];
+        assert!(side_x_reading < side_x_with_comment);
+        app.set_reading_mode(false);
+        assert_eq!(app.project.node(side).unwrap().pos[0], side_x_with_comment);
     }
 }

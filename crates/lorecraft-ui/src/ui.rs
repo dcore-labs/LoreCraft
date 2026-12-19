@@ -25,7 +25,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     });
     if app.screen == Screen::Editor && !wants_keyboard_input {
         if f10 {
-            app.reading_mode = !app.reading_mode;
+            app.toggle_reading_mode();
         }
         if f5 {
             let root = crate::playtest::story_start(&app.project);

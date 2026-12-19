@@ -84,7 +84,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 }
                 ui.separator();
                 if ui.selectable_label(app.reading_mode, t(app.lang, "view.reading_mode")).clicked() {
-                    app.reading_mode = !app.reading_mode;
+                    app.toggle_reading_mode();
                     ui.close_menu();
                 }
                 if ui.button(t(app.lang, "view.reset_camera")).clicked() {
@@ -140,11 +140,8 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 if ui.add(btn).on_hover_text(crate::i18n::t(app.lang, "menu.github_tooltip")).clicked() {
                     ctx.open_url(egui::OpenUrl::new_tab(crate::i18n::GITHUB_URL));
                 }
-                ui.label(
-                    egui::RichText::new(crate::i18n::t(app.lang, "menu.github_prompt"))
-                        .small()
-                        .color(theme::palette(ui.ctx()).muted),
-                );
+                ui.label(egui::RichText::new("⭐").small().color(theme::palette(ui.ctx()).muted));
+                ui.label(egui::RichText::new(crate::i18n::t(app.lang, "menu.github_prompt")).small().color(theme::palette(ui.ctx()).muted));
             });
         });
     });

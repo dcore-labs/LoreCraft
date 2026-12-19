@@ -32,6 +32,8 @@ pub struct Palette {
     pub lore_wing: Color32,
     pub gameplay_wing: Color32,
     pub reference_wing: Color32,
+    pub comment_wing: Color32,
+    pub comment_fold: Color32,
 }
 
 impl Palette {
@@ -54,6 +56,8 @@ impl Palette {
                 lore_wing: Color32::from_rgb(28, 30, 36),
                 gameplay_wing: Color32::from_rgb(30, 35, 42),
                 reference_wing: Color32::from_rgb(44, 42, 38),
+                comment_wing: Color32::from_rgb(46, 45, 38),
+                comment_fold: Color32::from_rgb(88, 82, 54),
             },
             ThemeMode::Paper => Self {
                 paper: true,
@@ -72,6 +76,8 @@ impl Palette {
                 lore_wing: Color32::from_rgb(251, 242, 218),
                 gameplay_wing: Color32::from_rgb(229, 241, 232),
                 reference_wing: Color32::from_rgb(242, 234, 221),
+                comment_wing: Color32::from_rgb(252, 247, 214),
+                comment_fold: Color32::from_rgb(206, 190, 140),
             },
         }
     }
@@ -93,6 +99,7 @@ impl Palette {
             NodeKind::Chapter => Color32::from_rgb(68, 81, 143),
             NodeKind::Dialogue => Color32::from_rgb(35, 104, 119),
             NodeKind::Jump => Color32::from_rgb(73, 86, 109),
+            NodeKind::Comment => Color32::from_rgb(126, 88, 12),
         }
     }
 
@@ -166,12 +173,15 @@ fn dark_node_color(kind: NodeKind) -> Color32 {
         NodeKind::Chapter => Color32::from_rgb(78, 96, 178),
         NodeKind::Dialogue => Color32::from_rgb(74, 168, 192),
         NodeKind::Jump => Color32::from_rgb(94, 106, 130),
+        NodeKind::Comment => Color32::from_rgb(214, 170, 72),
     }
 }
 
 fn dark_header_text_color(kind: NodeKind) -> Color32 {
     match kind {
-        NodeKind::Scene | NodeKind::Choice | NodeKind::Option | NodeKind::State | NodeKind::Chapter | NodeKind::Jump => Color32::WHITE,
+        NodeKind::Scene | NodeKind::Choice | NodeKind::Option | NodeKind::State | NodeKind::Chapter | NodeKind::Jump | NodeKind::Comment => {
+            Color32::WHITE
+        }
         NodeKind::TitlePage | NodeKind::Todo | NodeKind::Quest | NodeKind::Lore | NodeKind::Dialogue => Color32::from_rgb(18, 20, 24),
         NodeKind::End => Color32::WHITE,
     }
@@ -191,6 +201,17 @@ mod tests {
             }
         };
         0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+    }
+
+    #[test]
+    fn comment_fold_contrasts_with_sticky_note_body() {
+        for mode in [ThemeMode::Dark, ThemeMode::Paper] {
+            let palette = Palette::for_mode(mode);
+            let body = luminance(palette.comment_wing);
+            let fold = luminance(palette.comment_fold);
+            let ratio = (body.max(fold) + 0.05) / (body.min(fold) + 0.05);
+            assert!(ratio >= 1.5, "{mode:?} contrast ratio {ratio}");
+        }
     }
 
     #[test]

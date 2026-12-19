@@ -88,7 +88,7 @@ fn fountain(project: &LoreCraftProject, nodes: &[&GraphNode]) -> String {
         }
     }
     for node in nodes {
-        if matches!(node.kind, NodeKind::TitlePage | NodeKind::Todo | NodeKind::Lore | NodeKind::State) {
+        if matches!(node.kind, NodeKind::TitlePage | NodeKind::Todo | NodeKind::Lore | NodeKind::State | NodeKind::Comment) {
             continue;
         }
         if !node.location.trim().is_empty() {
@@ -142,6 +142,7 @@ enum EngineKind {
     Chapter,
     Dialogue,
     Jump,
+    Comment,
 }
 
 impl From<NodeKind> for EngineKind {
@@ -159,6 +160,7 @@ impl From<NodeKind> for EngineKind {
             NodeKind::Chapter => Self::Chapter,
             NodeKind::Dialogue => Self::Dialogue,
             NodeKind::Jump => Self::Jump,
+            NodeKind::Comment => Self::Comment,
         }
     }
 }
@@ -294,6 +296,9 @@ pub fn generate_export_text(project: &LoreCraftProject, extension: &str) -> Opti
                 lines.push(String::new());
             }
             for node in ordered {
+                if node.kind == NodeKind::Comment {
+                    continue;
+                }
                 if node.kind == NodeKind::Chapter {
                     lines.push(if extension == "md" {
                         format!("# {}", node.title.to_uppercase())
@@ -392,6 +397,7 @@ mod tests {
         node.lore_note = Some("Secret lore".into());
         node.gameplay_note = Some("Secret gameplay".into());
         node.reference_note = Some("Secret reference".into());
+        node.comment_note = Some("Secret comment".into());
         let chapter = project.add_node(NodeKind::Chapter, "Act One", [0.0, 0.0]);
         let dialogue = project.add_node(NodeKind::Dialogue, "Conversation", [0.0, 0.0]);
         project.node_mut(dialogue).unwrap().dialogue_lines = vec![
@@ -400,6 +406,11 @@ mod tests {
         ];
         let todo = project.add_node(NodeKind::Todo, "Task", [0.0, 0.0]);
         project.node_mut(todo).unwrap().content = "Secret todo".into();
+        let comment = project.add_node(NodeKind::Comment, "Note", [0.0, 0.0]);
+        project.node_mut(comment).unwrap().content = "Secret standalone comment".into();
+        connect(&mut project, scene, comment, "Note");
+        let markdown = generate_export_text(&project, "md").unwrap();
+        assert!(!markdown.contains("Secret standalone comment"));
         let jump = project.add_node(NodeKind::Jump, "Jump", [0.0, 0.0]);
         project.node_mut(jump).unwrap().redirect_target = Some(chapter);
         connect(&mut project, scene, chapter, "Continue");
