@@ -94,7 +94,7 @@ fn subtree_widths(nodes: &[LayoutNode], edges: &[LayoutEdges]) -> Vec<f32> {
                 let spine = edges[i].spine.map(|child| if state[child] == 2 { widths[child] } else { base[child] }).unwrap_or(base[i]);
                 let parallel: f32 =
                     edges[i].parallel.iter().map(|&child| widths[child]).sum::<f32>() + H_GAP * edges[i].parallel.len().saturating_sub(1) as f32;
-                widths[i] = (base[i] + sides + attached).max(spine).max(parallel);
+                widths[i] = (base[i] + sides.max(attached)).max(spine).max(parallel);
                 state[i] = 2;
             } else if state[i] == 0 {
                 state[i] = 1;
@@ -222,14 +222,14 @@ fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], width
                     continue;
                 }
                 positions[i] = Some([x, y]);
-                let attached_width: f32 = edges[i].attached.iter().map(|&child| widths[child] + H_GAP).sum();
                 let parent_bottom = y + nodes[i].height;
+                let attached_bottom = edges[i].attached.iter().map(|&child| y + nodes[child].height).fold(parent_bottom, f32::max);
                 tasks.push(PlaceTask::Sides(PlaceFrame {
                     node: i,
                     x,
-                    side_x: x + nodes[i].width + nodes[i].right + H_GAP + attached_width,
+                    side_x: x + nodes[i].width + nodes[i].right + H_GAP,
                     bottom: parent_bottom,
-                    child_y: parent_bottom + 40.0,
+                    child_y: attached_bottom + 40.0,
                     next_side: 0,
                 }));
                 if !edges[i].attached.is_empty() {
@@ -500,6 +500,54 @@ mod tests {
         assert_eq!(p1[0], p2[0]);
         assert_eq!(p2[0], pe[0]);
         assert!(pq[0] > p1[0]);
+    }
+
+    #[test]
+    fn side_branches_align_with_attached_row_and_clear_tall_material() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let side1 = project.add_node(NodeKind::Quest, "Side 1", [0.0, 0.0]);
+        let side2 = project.add_node(NodeKind::Quest, "Side 2", [0.0, 0.0]);
+        let material = project.add_node(NodeKind::Material, "Material", [0.0, 0.0]);
+        let comment = project.add_node(NodeKind::Comment, "Comment", [0.0, 0.0]);
+        connect(&mut project, scene, material);
+        connect(&mut project, scene, comment);
+        connect(&mut project, scene, side1);
+        connect(&mut project, scene, side2);
+        let mut heights = HashMap::new();
+        heights.insert(material, 500.0);
+        auto_layout_with_heights(&mut project, &heights, false, METRICS);
+        let scene_node = project.node(scene).unwrap();
+        let material_node = project.node(material).unwrap();
+        let attached_x = scene_node.pos[0] + card_width(scene_node) + H_GAP;
+        let side1_node = project.node(side1).unwrap();
+        let side2_node = project.node(side2).unwrap();
+        assert_eq!(material_node.pos[0], attached_x);
+        assert_eq!(side1_node.pos[0], attached_x);
+        assert_eq!(side2_node.pos[0], side1_node.pos[0] + card_width(side1_node) + H_GAP);
+        let attached_bottom = (scene_node.pos[1] + DEFAULT_CARD_H).max(material_node.pos[1] + 500.0);
+        assert_eq!(side1_node.pos[1], attached_bottom + 40.0);
+        assert_eq!(side2_node.pos[1], attached_bottom + 40.0);
+    }
+
+    #[test]
+    fn parent_subtree_width_uses_max_of_side_and_attached_rows() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let side = project.add_node(NodeKind::Quest, "Side", [0.0, 0.0]);
+        let comment = project.add_node(NodeKind::Comment, "Comment", [0.0, 0.0]);
+        connect(&mut project, scene, side);
+        connect(&mut project, scene, comment);
+        let next_root = project.add_node(NodeKind::Scene, "Disconnected root", [0.0, 0.0]);
+        auto_layout(&mut project, false, METRICS);
+        let scene_node = project.node(scene).unwrap();
+        let side_node = project.node(side).unwrap();
+        let comment_node = project.node(comment).unwrap();
+        let next_node = project.node(next_root).unwrap();
+        let side_right = side_node.pos[0] + card_width(side_node);
+        let comment_right = comment_node.pos[0] + card_width(comment_node);
+        assert_eq!(next_node.pos[0], side_right.max(comment_right) + H_GAP);
+        assert!(next_node.pos[0] > scene_node.pos[0] + card_width(scene_node));
     }
 
     #[test]

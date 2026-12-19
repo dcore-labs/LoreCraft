@@ -481,6 +481,84 @@ fn attached_clusters(project: &LoreCraftProject, hidden: &HashSet<u64>) -> Vec<(
     clusters
 }
 
+fn non_attached_children(project: &LoreCraftProject, parent_id: u64, hidden: &HashSet<u64>) -> Vec<u64> {
+    let Some(parent) = project.node(parent_id) else {
+        return Vec::new();
+    };
+    let mut seen = HashSet::new();
+    parent
+        .outputs
+        .iter()
+        .filter_map(|port| port.target)
+        .filter(|target_id| {
+            !hidden.contains(target_id) && seen.insert(*target_id) && project.node(*target_id).is_some_and(|target| !target.kind.is_attached())
+        })
+        .collect()
+}
+
+fn split_structure_children(project: &LoreCraftProject, parent_id: u64, hidden: &HashSet<u64>) -> (Option<u64>, Vec<u64>, Vec<u64>) {
+    let children = non_attached_children(project, parent_id, hidden);
+    let parent = project.node(parent_id);
+    let parallel_acts = parent.is_some_and(|parent| parent.kind == NodeKind::TitlePage) && children.len() >= 2;
+    if parallel_acts {
+        return (None, Vec::new(), children);
+    }
+    let spine = parent.and_then(|parent| project.spine_child(parent, &children));
+    let sides = children.into_iter().filter(|child| Some(*child) != spine).collect();
+    (spine, sides, Vec::new())
+}
+
+fn spine_clusters(project: &LoreCraftProject, hidden: &HashSet<u64>) -> Vec<Vec<u64>> {
+    let visible: HashSet<u64> =
+        project.nodes.iter().filter(|node| !hidden.contains(&node.id) && !node.kind.is_attached()).map(|node| node.id).collect();
+    let mut next: HashMap<u64, u64> = HashMap::new();
+    let mut has_spine_parent: HashSet<u64> = HashSet::new();
+    for node in &project.nodes {
+        if !visible.contains(&node.id) {
+            continue;
+        }
+        let (spine, _, _) = split_structure_children(project, node.id, hidden);
+        if let Some(child) = spine.filter(|child| visible.contains(child)) {
+            next.insert(node.id, child);
+            has_spine_parent.insert(child);
+        }
+    }
+    let mut claimed = HashSet::new();
+    let mut clusters = Vec::new();
+    for node in &project.nodes {
+        if !visible.contains(&node.id) || has_spine_parent.contains(&node.id) || claimed.contains(&node.id) {
+            continue;
+        }
+        let mut chain = Vec::new();
+        let mut current = Some(node.id);
+        while let Some(id) = current {
+            if !visible.contains(&id) || !claimed.insert(id) {
+                break;
+            }
+            chain.push(id);
+            current = next.get(&id).copied();
+        }
+        if !chain.is_empty() {
+            clusters.push(chain);
+        }
+    }
+    clusters
+}
+
+fn side_clusters(project: &LoreCraftProject, hidden: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
+    let mut clusters = Vec::new();
+    for parent in &project.nodes {
+        if hidden.contains(&parent.id) || parent.kind.is_attached() {
+            continue;
+        }
+        let (_, sides, _) = split_structure_children(project, parent.id, hidden);
+        if !sides.is_empty() {
+            clusters.push((parent.id, sides));
+        }
+    }
+    clusters
+}
+
 fn is_elevated_attached(project: &LoreCraftProject, target_id: u64) -> bool {
     let Some(parent_id) = project.parent_of(target_id) else {
         return false;
@@ -511,29 +589,30 @@ fn draw_structure_clusters(
     hidden: &HashSet<u64>,
     lang: crate::i18n::Lang,
 ) {
-    let amber = crate::theme::palette(painter.ctx()).node_color(NodeKind::Comment);
-    let fill = egui::Color32::from_rgba_unmultiplied(amber.r(), amber.g(), amber.b(), 30);
-    let stroke = egui::Stroke::new(1.5 * RENDER_SCALE, amber);
-    let label = crate::i18n::t(lang, "create.group_attached");
     let font = egui::FontId::proportional(11.0 * RENDER_SCALE);
-    for (_parent_id, children) in attached_clusters(project, hidden) {
+    let node_rect = |id: u64| -> Option<egui::Rect> {
+        let node = project.node(id)?;
+        let width = node.width.clamp(160.0, 720.0).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 }) * RENDER_SCALE;
+        let height = heights.get(&node.id).copied().unwrap_or(crate::layout::DEFAULT_CARD_H) * RENDER_SCALE;
+        Some(egui::Rect::from_min_size(egui::pos2(node.pos[0] * RENDER_SCALE, node.pos[1] * RENDER_SCALE), egui::vec2(width, height)))
+    };
+    let draw_zone = |ids: &[u64], color: egui::Color32, alpha: u8, label: &str| {
         let mut bounds: Option<egui::Rect> = None;
-        for child_id in children {
-            let Some(node) = project.node(child_id) else {
+        for &id in ids {
+            let Some(rect) = node_rect(id) else {
                 continue;
             };
-            let width = node.width.clamp(160.0, 720.0).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 }) * RENDER_SCALE;
-            let height = heights.get(&node.id).copied().unwrap_or(crate::layout::DEFAULT_CARD_H) * RENDER_SCALE;
-            let rect = egui::Rect::from_min_size(egui::pos2(node.pos[0] * RENDER_SCALE, node.pos[1] * RENDER_SCALE), egui::vec2(width, height));
             bounds = Some(match bounds {
                 Some(existing) => existing.union(rect),
                 None => rect,
             });
         }
         let Some(bounds) = bounds else {
-            continue;
+            return;
         };
         let padded = bounds.expand(12.0 * RENDER_SCALE);
+        let fill = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha);
+        let stroke = egui::Stroke::new(1.5 * RENDER_SCALE, color);
         painter.rect_filled(padded, egui::CornerRadius::same((6.0 * RENDER_SCALE) as u8), fill);
         painter.rect_stroke(padded, egui::CornerRadius::same((6.0 * RENDER_SCALE) as u8), stroke, egui::StrokeKind::Inside);
         painter.text(
@@ -541,8 +620,31 @@ fn draw_structure_clusters(
             egui::Align2::LEFT_BOTTOM,
             label,
             font.clone(),
-            amber,
+            color,
         );
+    };
+
+    let palette = crate::theme::palette(painter.ctx());
+    let spine_color = palette.node_color(NodeKind::Chapter);
+    let branch_color = palette.node_color(NodeKind::Quest);
+    let attached_color = palette.node_color(NodeKind::Comment);
+
+    // 1. Blue/indigo zone per independent spine / parallel Chapter act (Story Spine)
+    let spine_label = crate::i18n::t(lang, "create.group_spine");
+    for chain in spine_clusters(project, hidden) {
+        draw_zone(&chain, spine_color, 26, spine_label);
+    }
+
+    // 2. Purple/teal zone per parent's own Side Branches cluster (excluding parallel TitlePage acts and Attached nodes)
+    let branch_label = crate::i18n::t(lang, "create.group_branch");
+    for (_parent_id, sides) in side_clusters(project, hidden) {
+        draw_zone(&sides, branch_color, 28, branch_label);
+    }
+
+    // 3. Amber zone per parent's own Attached cluster (both Comment and Material)
+    let attached_label = crate::i18n::t(lang, "create.group_attached");
+    for (_parent_id, children) in attached_clusters(project, hidden) {
+        draw_zone(&children, attached_color, 30, attached_label);
     }
 }
 
@@ -563,5 +665,35 @@ mod structure_tests {
         assert!(children.contains(&material));
         let second_elevated = is_elevated_attached(&project, comment) ^ is_elevated_attached(&project, material);
         assert!(second_elevated, "one attached sibling uses the elevated bus");
+    }
+
+    #[test]
+    fn parallel_title_acts_have_separate_spines_and_no_side_cluster() {
+        let mut project = LoreCraftProject::new_empty("Structure");
+        let title = project.nodes[0].id;
+        let act_one = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Act", "Act I").expect("first act");
+        let act_two = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Act", "Act II").expect("second act");
+        let hidden = HashSet::new();
+        assert!(side_clusters(&project, &hidden).iter().all(|(parent, _)| *parent != title));
+        let spines = spine_clusters(&project, &hidden);
+        assert!(spines.iter().any(|chain| chain.contains(&act_one) && !chain.contains(&act_two)));
+        assert!(spines.iter().any(|chain| chain.contains(&act_two) && !chain.contains(&act_one)));
+    }
+
+    #[test]
+    fn side_clusters_exclude_spine_and_attached_children() {
+        let mut project = LoreCraftProject::new_empty("Structure");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).expect("initial scene").id;
+        let spine = project.add_typed_branch(scene, NodeKind::Scene, 300.0, "Branch", "Next").expect("spine child");
+        let side = project.add_typed_branch(scene, NodeKind::Quest, 300.0, "Branch", "Side").expect("side child");
+        let note = project.add_typed_branch(scene, NodeKind::Comment, 300.0, "Branch", "Note").expect("attached child");
+        let hidden = HashSet::new();
+        let sides = side_clusters(&project, &hidden);
+        let (_, children) = sides.iter().find(|(parent, _)| *parent == scene).expect("scene side cluster");
+        assert!(children.contains(&side));
+        assert!(!children.contains(&spine));
+        assert!(!children.contains(&note));
+        let spines = spine_clusters(&project, &hidden);
+        assert!(spines.iter().any(|chain| chain.contains(&scene) && chain.contains(&spine) && !chain.contains(&side) && !chain.contains(&note)));
     }
 }

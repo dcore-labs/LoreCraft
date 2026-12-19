@@ -315,6 +315,7 @@ mod reading_mode_tests {
         connect(&mut app.project, root, next);
         let comment = app.project.add_typed_branch(root, NodeKind::Comment, 300.0, "Branch", "Comment").unwrap();
         app.project.node_mut(comment).unwrap().content = "Reviewer note".into();
+        app.project.node_mut(root).unwrap().gameplay_note = Some("Gameplay note".into());
         crate::layout::auto_layout(&mut app.project, false, crate::node_ui::layout_metrics());
         let side_x_with_comment = app.project.node(side).unwrap().pos[0];
         let comment_y = app.project.node(comment).unwrap().pos[1];
