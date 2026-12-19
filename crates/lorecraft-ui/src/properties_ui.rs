@@ -343,6 +343,17 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     if node.kind == NodeKind::Dialogue && ui.button(t(app.lang, "dialogue.open_editor")).clicked() {
                         app.focus_mode = true;
                     }
+                    if node.kind == NodeKind::Drawing {
+                        ui.label(format!("{}: {}", t(app.lang, "props.drawing_strokes"), node.drawing_strokes.len()));
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button(t(app.lang, "props.drawing_edit")).clicked() {
+                                app.focus_mode = true;
+                            }
+                            if ui.add_enabled(!node.drawing_strokes.is_empty(), egui::Button::new(t(app.lang, "props.drawing_clear"))).clicked() {
+                                node.drawing_strokes.clear();
+                            }
+                        });
+                    }
                     if node.kind == NodeKind::Jump {
                         ui.label(t(app.lang, "jump.target"));
                         let selected = node
@@ -390,7 +401,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         ui.add(egui::TextEdit::singleline(&mut node.location).id(location_id).hint_text(t(app.lang, "location.hint")));
                     }
                     ui.add(egui::Slider::new(&mut node.width, 160.0..=720.0).step_by(10.0).suffix(" px").text(t(app.lang, "props.width")));
-                    if node.kind != NodeKind::Dialogue {
+                    if node.kind != NodeKind::Dialogue && node.kind != NodeKind::Drawing {
                         ui.label(t(app.lang, "node.content_hint"));
                         egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
                             let content_id = egui::Id::new(("inspector_content_edit", id));
@@ -524,7 +535,7 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
             if choice_source {
                 branches.push((NodeKind::Option, "create.option"));
             }
-            let attached = [(NodeKind::Comment, "create.comment"), (NodeKind::Material, "create.material")];
+            let attached = [(NodeKind::Comment, "create.comment"), (NodeKind::Material, "create.material"), (NodeKind::Drawing, "create.drawing")];
             for (group_key, nodes) in [
                 ("create.group_spine", spine.as_slice()),
                 ("create.group_branch", branches.as_slice()),
@@ -534,7 +545,8 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     .iter()
                     .copied()
                     .filter(|(kind, _)| {
-                        !title_page_source || matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment | NodeKind::Material)
+                        !title_page_source
+                            || matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment | NodeKind::Material | NodeKind::Drawing)
                     })
                     .collect();
                 if visible.is_empty() {

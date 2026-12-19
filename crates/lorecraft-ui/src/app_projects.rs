@@ -7,7 +7,7 @@ use std::path::PathBuf;
 impl LoreCraftApp {
     pub fn add_branch(&mut self, src: u64, kind: NodeKind) -> Option<u64> {
         if self.project.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage)
-            && !matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment | NodeKind::Material)
+            && !matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment | NodeKind::Material | NodeKind::Drawing)
         {
             return None;
         }

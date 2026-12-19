@@ -266,5 +266,14 @@
   "material.kind_other": "Other",
   "material.missing": "Material file not found",
   "material.unreadable": "Cannot read image",
-  "bible.tab_materials": "Materials"
+  "bible.tab_materials": "Materials",
+  "node_kind.drawing": "Drawing",
+  "create.drawing": "A freehand vector sketch attached to the current node.",
+  "props.drawing_edit": "Edit Sketch (F11)",
+  "props.drawing_strokes": "Strokes",
+  "props.drawing_clear": "Clear",
+  "focus.drawing_undo": "Undo Stroke",
+  "focus.drawing_clear": "Clear",
+  "focus.drawing_width": "Stroke width",
+  "bible.tab_drawings": "Drawings"
 }

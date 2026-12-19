@@ -101,6 +101,7 @@ impl Palette {
             NodeKind::Jump => Color32::from_rgb(73, 86, 109),
             NodeKind::Comment => Color32::from_rgb(126, 88, 12),
             NodeKind::Material => Color32::from_rgb(126, 88, 12),
+            NodeKind::Drawing => Color32::from_rgb(126, 88, 12),
         }
     }
 
@@ -176,6 +177,7 @@ fn dark_node_color(kind: NodeKind) -> Color32 {
         NodeKind::Jump => Color32::from_rgb(94, 106, 130),
         NodeKind::Comment => Color32::from_rgb(214, 170, 72),
         NodeKind::Material => Color32::from_rgb(214, 170, 72),
+        NodeKind::Drawing => Color32::from_rgb(214, 170, 72),
     }
 }
 
@@ -188,7 +190,8 @@ fn dark_header_text_color(kind: NodeKind) -> Color32 {
         | NodeKind::Chapter
         | NodeKind::Jump
         | NodeKind::Comment
-        | NodeKind::Material => Color32::WHITE,
+        | NodeKind::Material
+        | NodeKind::Drawing => Color32::WHITE,
         NodeKind::TitlePage | NodeKind::Todo | NodeKind::Quest | NodeKind::Lore | NodeKind::Dialogue => Color32::from_rgb(18, 20, 24),
         NodeKind::End => Color32::WHITE,
     }

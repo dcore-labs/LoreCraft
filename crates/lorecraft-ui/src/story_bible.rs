@@ -13,10 +13,12 @@ pub enum BibleTab {
     Characters,
     Comments,
     Materials,
+    Drawings,
 }
 
 impl BibleTab {
-    const ALL: [Self; 8] = [Self::All, Self::Lore, Self::References, Self::Locations, Self::Todo, Self::Characters, Self::Comments, Self::Materials];
+    const ALL: [Self; 9] =
+        [Self::All, Self::Lore, Self::References, Self::Locations, Self::Todo, Self::Characters, Self::Comments, Self::Materials, Self::Drawings];
 
     fn label_key(self) -> &'static str {
         match self {
@@ -28,6 +30,7 @@ impl BibleTab {
             Self::Characters => "bible.tab_characters",
             Self::Comments => "bible.tab_comments",
             Self::Materials => "bible.tab_materials",
+            Self::Drawings => "bible.tab_drawings",
         }
     }
 }
@@ -121,6 +124,21 @@ pub fn build_entries(project: &LoreCraftProject, tab: BibleTab, query: &str) -> 
             };
             entries.push(BibleEntry {
                 tab: BibleTab::Materials,
+                title,
+                snippet,
+                node_id: Some(node.id),
+                character_id: None,
+                comment_author: None,
+                comment_created_at: None,
+            });
+        }
+    }
+    if matches!(tab, BibleTab::All | BibleTab::Drawings) {
+        for node in project.nodes.iter().filter(|node| node.kind == NodeKind::Drawing) {
+            let title = if node.title.trim().is_empty() { "Drawing".to_string() } else { node.title.clone() };
+            let snippet = format!("{} strokes", node.drawing_strokes.len());
+            entries.push(BibleEntry {
+                tab: BibleTab::Drawings,
                 title,
                 snippet,
                 node_id: Some(node.id),

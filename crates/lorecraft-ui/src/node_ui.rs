@@ -1,4 +1,4 @@
-use crate::graph::{GraphNode, NodeKind};
+use crate::graph::{DrawingStroke, GraphNode, NodeKind};
 use crate::i18n::t;
 use eframe::egui;
 use std::collections::HashMap;
@@ -326,6 +326,85 @@ fn show_material_content(
         });
 }
 
+pub const DRAWING_COLORS: [[u8; 4]; 6] =
+    [[30, 32, 36, 255], [245, 245, 245, 255], [214, 62, 62, 255], [58, 120, 214, 255], [52, 168, 110, 255], [224, 164, 58, 255]];
+
+pub fn drawing_surface_color(palette: &crate::theme::Palette) -> egui::Color32 {
+    if palette.paper {
+        egui::Color32::from_rgb(255, 252, 243)
+    } else {
+        egui::Color32::from_rgb(34, 37, 44)
+    }
+}
+
+fn smooth_stroke_points(points: &[egui::Pos2]) -> Vec<egui::Pos2> {
+    if points.len() < 3 {
+        return points.to_vec();
+    }
+    let mut out = Vec::with_capacity(points.len() * 4);
+    out.push(points[0]);
+    for index in 0..points.len() - 1 {
+        let p0 = if index == 0 { points[index] } else { points[index - 1] };
+        let p1 = points[index];
+        let p2 = points[index + 1];
+        let p3 = if index + 2 < points.len() { points[index + 2] } else { p2 };
+        let steps = ((p1.distance(p2) / 4.0).ceil() as usize).clamp(1, 12);
+        for step in 1..=steps {
+            let t = step as f32 / steps as f32;
+            let t2 = t * t;
+            let t3 = t2 * t;
+            let x = 0.5
+                * ((2.0 * p1.x)
+                    + (-p0.x + p2.x) * t
+                    + (2.0 * p0.x - 5.0 * p1.x + 4.0 * p2.x - p3.x) * t2
+                    + (-p0.x + 3.0 * p1.x - 3.0 * p2.x + p3.x) * t3);
+            let y = 0.5
+                * ((2.0 * p1.y)
+                    + (-p0.y + p2.y) * t
+                    + (2.0 * p0.y - 5.0 * p1.y + 4.0 * p2.y - p3.y) * t2
+                    + (-p0.y + 3.0 * p1.y - 3.0 * p2.y + p3.y) * t3);
+            out.push(egui::pos2(x, y));
+        }
+    }
+    out
+}
+
+pub fn paint_drawing_strokes(painter: &egui::Painter, rect: egui::Rect, strokes: &[DrawingStroke]) {
+    let width_scale = (rect.width() / 360.0).clamp(0.35, 4.0);
+    for stroke in strokes {
+        let color = egui::Color32::from_rgba_unmultiplied(stroke.color[0], stroke.color[1], stroke.color[2], stroke.color[3]);
+        let stroke_width = (stroke.width.max(0.5) * width_scale).max(0.6);
+        let points: Vec<egui::Pos2> = stroke
+            .points
+            .iter()
+            .map(|point| egui::pos2(rect.left() + point[0].clamp(0.0, 1.0) * rect.width(), rect.top() + point[1].clamp(0.0, 1.0) * rect.height()))
+            .collect();
+        if points.is_empty() {
+            continue;
+        }
+        if points.len() == 1 {
+            painter.circle_filled(points[0], stroke_width * 0.5, color);
+        } else {
+            painter.add(egui::Shape::line(smooth_stroke_points(&points), egui::Stroke::new(stroke_width, color)));
+        }
+    }
+}
+
+fn show_drawing_content(ui: &mut egui::Ui, node: &GraphNode, palette: &crate::theme::Palette) {
+    let width = ui.available_width().max(1.0);
+    let height = (width * 0.68).max(80.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let painter = ui.painter().with_clip_rect(rect);
+    painter.rect_filled(rect, egui::CornerRadius::same((3.0 * RENDER_SCALE) as u8), drawing_surface_color(palette));
+    painter.rect_stroke(
+        rect,
+        egui::CornerRadius::same((3.0 * RENDER_SCALE) as u8),
+        egui::Stroke::new(RENDER_SCALE, palette.border),
+        egui::StrokeKind::Inside,
+    );
+    paint_drawing_strokes(&painter, rect.shrink(2.0 * RENDER_SCALE), &node.drawing_strokes);
+}
+
 pub fn show_node_content(
     ui: &mut egui::Ui,
     node: &mut GraphNode,
@@ -423,6 +502,9 @@ pub fn show_node_content(
                 if node.kind == NodeKind::Material {
                     show_material_content(ui, node, lang, project_path, &palette);
                 }
+                if node.kind == NodeKind::Drawing {
+                    show_drawing_content(ui, node, &palette);
+                }
                 if node.kind == NodeKind::Chapter {
                     let title = node.title.to_uppercase();
                     let title_font = egui::FontId::proportional(20.0 * RENDER_SCALE);
@@ -472,7 +554,7 @@ pub fn show_node_content(
                 } else {
                     &node.content
                 };
-                if node.kind != NodeKind::TitlePage && node.kind != NodeKind::Chapter && node.kind != NodeKind::Material {
+                if !matches!(node.kind, NodeKind::TitlePage | NodeKind::Chapter | NodeKind::Material | NodeKind::Drawing) {
                     let body_font = egui::FontId::monospace(26.0);
                     let body_color = palette.text;
                     if node.kind == NodeKind::Jump {

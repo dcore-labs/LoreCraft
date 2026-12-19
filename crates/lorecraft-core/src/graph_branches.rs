@@ -183,7 +183,7 @@ impl LoreCraftProject {
             return None;
         }
         if self.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage)
-            && !matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment | NodeKind::Material)
+            && !matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment | NodeKind::Material | NodeKind::Drawing)
         {
             return None;
         }

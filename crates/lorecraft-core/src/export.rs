@@ -88,7 +88,10 @@ fn fountain(project: &LoreCraftProject, nodes: &[&GraphNode]) -> String {
         }
     }
     for node in nodes {
-        if matches!(node.kind, NodeKind::TitlePage | NodeKind::Todo | NodeKind::Lore | NodeKind::State | NodeKind::Comment | NodeKind::Material) {
+        if matches!(
+            node.kind,
+            NodeKind::TitlePage | NodeKind::Todo | NodeKind::Lore | NodeKind::State | NodeKind::Comment | NodeKind::Material | NodeKind::Drawing
+        ) {
             continue;
         }
         if !node.location.trim().is_empty() {
@@ -144,6 +147,7 @@ enum EngineKind {
     Jump,
     Comment,
     Material,
+    Drawing,
 }
 
 impl From<NodeKind> for EngineKind {
@@ -163,6 +167,7 @@ impl From<NodeKind> for EngineKind {
             NodeKind::Jump => Self::Jump,
             NodeKind::Comment => Self::Comment,
             NodeKind::Material => Self::Material,
+            NodeKind::Drawing => Self::Drawing,
         }
     }
 }
@@ -309,7 +314,7 @@ pub fn generate_export_text(project: &LoreCraftProject, extension: &str) -> Opti
                 lines.push(String::new());
             }
             for node in ordered {
-                if matches!(node.kind, NodeKind::Comment | NodeKind::Material) {
+                if matches!(node.kind, NodeKind::Comment | NodeKind::Material | NodeKind::Drawing) {
                     continue;
                 }
                 if node.kind == NodeKind::Chapter {
@@ -439,6 +444,22 @@ mod tests {
         assert!(output.contains("[[Jump -> Act One]]"));
         assert!(!output.contains("Secret"));
         assert!(!output.contains("::"));
+    }
+
+    #[test]
+    fn fountain_excludes_drawing_nodes_cleanly() {
+        let mut project = LoreCraftProject::new_empty("Example");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).map(|node| node.id).unwrap_or(0);
+        let drawing = project.add_node(NodeKind::Drawing, "Sketch", [0.0, 0.0]);
+        let node = project.node_mut(drawing).unwrap();
+        node.content = "Secret sketch note".into();
+        node.drawing_strokes.push(crate::graph::DrawingStroke { color: [20, 20, 20, 255], width: 4.0, points: vec![[0.1, 0.2], [0.8, 0.9]] });
+        connect(&mut project, scene, drawing, "Sketch");
+        let fountain = generate_export_text(&project, "fountain").unwrap();
+        assert!(!fountain.contains("Sketch"));
+        assert!(!fountain.contains("Secret sketch note"));
+        let markdown = generate_export_text(&project, "md").unwrap();
+        assert!(!markdown.contains("Secret sketch note"));
     }
 
     #[test]

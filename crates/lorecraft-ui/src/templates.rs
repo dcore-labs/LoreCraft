@@ -54,7 +54,8 @@ pub fn insert_skeleton_for(kind: NodeKind, content: &mut String, lang: Lang) {
         | NodeKind::Dialogue
         | NodeKind::Jump
         | NodeKind::Comment
-        | NodeKind::Material, _) => "",
+        | NodeKind::Material
+        | NodeKind::Drawing, _) => "",
         (NodeKind::Scene, Lang::En) => {
             "[LOCATION & MOOD]\nWhere does the scene happen, and what does the player feel?\n\n[EVENT]\nWhat happens here?\n\n[HOOKS]\nWhere does this lead next?\n"
         }

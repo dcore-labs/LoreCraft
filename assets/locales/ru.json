@@ -266,5 +266,14 @@
   "material.kind_other": "Другое",
   "material.missing": "Файл материала не найден",
   "material.unreadable": "Не удалось прочитать изображение",
-  "bible.tab_materials": "Материалы"
+  "bible.tab_materials": "Материалы",
+  "node_kind.drawing": "Рисунок",
+  "create.drawing": "Рисунок от руки, прикреплённый к текущему узлу.",
+  "props.drawing_edit": "Редактировать скетч (F11)",
+  "props.drawing_strokes": "Штрихи",
+  "props.drawing_clear": "Очистить",
+  "focus.drawing_undo": "Отменить штрих",
+  "focus.drawing_clear": "Очистить",
+  "focus.drawing_width": "Толщина линии",
+  "bible.tab_drawings": "Рисунки"
 }

@@ -27,10 +27,11 @@ pub enum NodeKind {
     Jump,
     Comment,
     Material,
+    Drawing,
 }
 
 impl NodeKind {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::TitlePage,
         Self::Scene,
         Self::Quest,
@@ -45,6 +46,7 @@ impl NodeKind {
         Self::Jump,
         Self::Comment,
         Self::Material,
+        Self::Drawing,
     ];
 
     pub fn is_spine(self) -> bool {
@@ -54,7 +56,7 @@ impl NodeKind {
         matches!(self, Self::End | Self::Jump)
     }
     pub fn is_attached(self) -> bool {
-        matches!(self, Self::Comment | Self::Material)
+        matches!(self, Self::Comment | Self::Material | Self::Drawing)
     }
     pub fn english_name(self) -> &'static str {
         match self {
@@ -72,6 +74,7 @@ impl NodeKind {
             NodeKind::Jump => "Jump",
             NodeKind::Comment => "Comment",
             NodeKind::Material => "Material",
+            NodeKind::Drawing => "Drawing",
         }
     }
 }
@@ -128,6 +131,14 @@ pub struct DialogueLine {
     pub text: String,
 }
 
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+#[serde(default)]
+pub struct DrawingStroke {
+    pub color: [u8; 4],
+    pub width: f32,
+    pub points: Vec<[f32; 2]>,
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct GraphNode {
     #[serde(default)]
@@ -160,6 +171,8 @@ pub struct GraphNode {
     pub material_path: Option<String>,
     #[serde(default)]
     pub material_kind: Option<MaterialKind>,
+    #[serde(default)]
+    pub drawing_strokes: Vec<DrawingStroke>,
     #[serde(default)]
     pub lore_hidden: bool,
     #[serde(default)]
@@ -204,6 +217,7 @@ impl GraphNode {
             comment_note: None,
             material_path: None,
             material_kind: None,
+            drawing_strokes: Vec::new(),
             lore_hidden: false,
             gameplay_hidden: false,
             reference_hidden: false,
@@ -543,7 +557,10 @@ impl LoreCraftProject {
         let mut queue: VecDeque<u64> = self
             .nodes
             .iter()
-            .filter(|n| !matches!(n.kind, NodeKind::Quest | NodeKind::Todo | NodeKind::Comment | NodeKind::Material) && !incoming.contains(&n.id))
+            .filter(|n| {
+                !matches!(n.kind, NodeKind::Quest | NodeKind::Todo | NodeKind::Comment | NodeKind::Material | NodeKind::Drawing)
+                    && !incoming.contains(&n.id)
+            })
             .map(|n| n.id)
             .collect();
         while let Some(id) = queue.pop_front() {
@@ -552,8 +569,9 @@ impl LoreCraftProject {
             }
             if let Some(node) = self.node(id) {
                 for target in node.outputs.iter().filter_map(|p| p.target).chain(node.redirect_target) {
-                    if self.node(target).is_some_and(|n| !matches!(n.kind, NodeKind::Quest | NodeKind::Todo | NodeKind::Comment | NodeKind::Material))
-                    {
+                    if self.node(target).is_some_and(|n| {
+                        !matches!(n.kind, NodeKind::Quest | NodeKind::Todo | NodeKind::Comment | NodeKind::Material | NodeKind::Drawing)
+                    }) {
                         queue.push_back(target);
                     }
                 }
@@ -818,6 +836,29 @@ mod chronicle_tests {
         for path in ["notes.txt", "board.storyboard", "no_extension", ""] {
             assert_eq!(infer_material_kind(path), MaterialKind::Other, "{path}");
         }
+    }
+
+    #[test]
+    fn drawing_node_round_trips_strokes_and_legacy_defaults_empty() {
+        assert!(NodeKind::Drawing.is_attached());
+        assert!(!NodeKind::Drawing.is_spine());
+        assert!(!NodeKind::Drawing.is_terminal());
+        let mut project = LoreCraftProject::new_empty("Example");
+        let drawing = project.add_node(NodeKind::Drawing, "Sketch", [0.0, 0.0]);
+        let node = project.node_mut(drawing).unwrap();
+        node.drawing_strokes = vec![
+            DrawingStroke { color: [30, 30, 30, 255], width: 3.5, points: vec![[0.0, 0.0], [0.5, 0.25], [1.0, 1.0]] },
+            DrawingStroke { color: [200, 40, 40, 255], width: 5.0, points: vec![[0.2, 0.8], [0.7, 0.1]] },
+        ];
+        let json = serde_json::to_string(&project).unwrap();
+        let loaded = crate::storage::parse_project(&json).unwrap();
+        let loaded_node = loaded.node(drawing).unwrap();
+        assert_eq!(loaded_node.kind, NodeKind::Drawing);
+        assert_eq!(loaded_node.drawing_strokes, project.node(drawing).unwrap().drawing_strokes);
+        assert!(loaded.hidden_in_reading_mode().contains(&drawing));
+        let legacy = crate::storage::parse_project(r#"{"version":2,"nodes":[{"id":1,"kind":"Drawing","title":"Sketch"}]}"#).unwrap();
+        assert_eq!(legacy.nodes[0].kind, NodeKind::Drawing);
+        assert!(legacy.nodes[0].drawing_strokes.is_empty());
     }
 
     #[test]
