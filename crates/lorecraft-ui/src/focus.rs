@@ -78,9 +78,11 @@ pub fn show(
                 ui.add_enabled_ui(!sprint.is_active(), |ui| dialogue_editor(ui, node, characters, lang));
             } else {
                 egui::ScrollArea::vertical().show(ui, |ui| {
+                    let content_id = egui::Id::new(("focus_content_edit", node.id));
+                    crate::properties_ui::handle_delete_next_word(ui, content_id, &mut node.content);
                     ui.add(
                         egui::TextEdit::multiline(&mut node.content)
-                            .id(egui::Id::new(("focus_content_edit", node.id)))
+                            .id(content_id)
                             .desired_width(f32::INFINITY)
                             .desired_rows(24)
                             .frame(false)
@@ -168,8 +170,10 @@ fn dialogue_editor(ui: &mut egui::Ui, node: &mut GraphNode, characters: &[Charac
                                 action = Some((index, None));
                             }
                         });
-                        let editor = ui.add(egui::TextEdit::multiline(&mut line.text).desired_width(f32::INFINITY).desired_rows(2));
-                        changed |= editor.changed();
+                        let line_id = egui::Id::new(("focus_dialogue_line", node.id, index));
+                        let deleted = crate::properties_ui::handle_delete_next_word(ui, line_id, &mut line.text);
+                        let editor = ui.add(egui::TextEdit::multiline(&mut line.text).id(line_id).desired_width(f32::INFINITY).desired_rows(2));
+                        changed |= deleted || editor.changed();
                         if editor.has_focus() {
                             selected = Some(index);
                         }

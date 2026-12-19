@@ -5,6 +5,80 @@ use crate::templates;
 use crate::theme;
 use eframe::egui;
 use std::time::Duration;
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn byte_index_for_char(text: &str, char_index: usize) -> usize {
+    text.char_indices().nth(char_index).map(|(index, _)| index).unwrap_or(text.len())
+}
+
+/// Deletes the next word starting at `char_cursor` (a character index, not a byte index)
+/// and returns the new character cursor.
+///
+/// Unicode-aware word matching is used so Cyrillic and other non-ASCII words are not
+/// treated as punctuation/symbol runs.
+pub fn delete_next_word_utf8(text: &mut String, char_cursor: usize) -> usize {
+    let chars: Vec<char> = text.chars().collect();
+    let len = chars.len();
+    let start = char_cursor.min(len);
+    if start >= len {
+        return len;
+    }
+    let mut end = start;
+    while end < len && chars[end].is_whitespace() {
+        end += 1;
+    }
+    if end < len {
+        if is_word_char(chars[end]) {
+            while end < len && is_word_char(chars[end]) {
+                end += 1;
+            }
+        } else {
+            while end < len && !chars[end].is_whitespace() && !is_word_char(chars[end]) {
+                end += 1;
+            }
+        }
+    }
+    let byte_start = byte_index_for_char(text, start);
+    let byte_end = byte_index_for_char(text, end);
+    text.replace_range(byte_start..byte_end, "");
+    start
+}
+
+/// Handles `Ctrl+Delete` for a focused `TextEdit` before egui processes input.
+///
+/// Returns `true` when the key press was handled and its event was consumed.
+pub fn handle_delete_next_word(ui: &egui::Ui, id: egui::Id, text: &mut String) -> bool {
+    let ctx = ui.ctx();
+    if !ctx.memory(|memory| memory.has_focus(id)) {
+        return false;
+    }
+    let triggered = ctx.input(|input| input.modifiers.ctrl && !input.modifiers.shift && !input.modifiers.alt && input.key_pressed(egui::Key::Delete));
+    if !triggered {
+        return false;
+    }
+    ctx.input_mut(|input| {
+        input.events.retain(|event| {
+            !matches!(
+                event,
+                egui::Event::Key {
+                    key: egui::Key::Delete,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if modifiers.ctrl && !modifiers.shift && !modifiers.alt
+            )
+        });
+    });
+    let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+    let char_cursor = state.cursor.char_range().map(|range| range.primary.index).unwrap_or_else(|| text.chars().count());
+    let new_cursor = delete_next_word_utf8(text, char_cursor);
+    state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(new_cursor))));
+    state.store(ctx, id);
+    true
+}
 pub fn render_preferences(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if !app.show_preferences {
         return;
@@ -141,10 +215,14 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         ("title_page.contact", &mut meta.contact),
                     ] {
                         ui.label(t(app.lang, label));
-                        ui.add(egui::TextEdit::singleline(value).id(egui::Id::new(("inspector_title_page", id, label))));
+                        let edit_id = egui::Id::new(("inspector_title_page", id, label));
+                        handle_delete_next_word(ui, edit_id, value);
+                        ui.add(egui::TextEdit::singleline(value).id(edit_id));
                     }
                     ui.label(t(app.lang, "title_page.logline"));
-                    ui.add(egui::TextEdit::multiline(&mut meta.logline).id(egui::Id::new(("inspector_logline", id))).desired_rows(4));
+                    let logline_id = egui::Id::new(("inspector_logline", id));
+                    handle_delete_next_word(ui, logline_id, &mut meta.logline);
+                    ui.add(egui::TextEdit::multiline(&mut meta.logline).id(logline_id).desired_rows(4));
                     node.sync_title_page_title(t(app.lang, "node.title_page"));
                 } else {
                     if node.kind == NodeKind::State {
@@ -165,7 +243,9 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                                             ui.selectable_value(&mut change.character_id, character.id, character.name.to_uppercase());
                                         }
                                     });
-                                ui.add(egui::TextEdit::singleline(&mut change.key).id(egui::Id::new(("inspector_state_key", id, index))));
+                                let key_id = egui::Id::new(("inspector_state_key", id, index));
+                                handle_delete_next_word(ui, key_id, &mut change.key);
+                                ui.add(egui::TextEdit::singleline(&mut change.key).id(key_id));
                                 egui::ComboBox::from_id_salt(("state_op", id, index))
                                     .selected_text(match change.op {
                                         crate::characters::StateOp::Set => t(app.lang, "state.set"),
@@ -175,7 +255,9 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                                         ui.selectable_value(&mut change.op, crate::characters::StateOp::Set, t(app.lang, "state.set"));
                                         ui.selectable_value(&mut change.op, crate::characters::StateOp::Add, t(app.lang, "state.add"));
                                     });
-                                ui.add(egui::TextEdit::singleline(&mut change.value).id(egui::Id::new(("inspector_state_value", id, index))));
+                                let value_id = egui::Id::new(("inspector_state_value", id, index));
+                                handle_delete_next_word(ui, value_id, &mut change.value);
+                                ui.add(egui::TextEdit::singleline(&mut change.value).id(value_id));
                                 if ui.small_button("×").clicked() {
                                     remove = Some(index);
                                 }
@@ -199,7 +281,9 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         ui.label(crate::i18n::node_label(node.kind, app.lang));
                     });
                     ui.label(t(app.lang, "props.name"));
-                    let title_response = ui.add(egui::TextEdit::singleline(&mut node.title).id(egui::Id::new(("inspector_title", id))));
+                    let title_id = egui::Id::new(("inspector_title", id));
+                    handle_delete_next_word(ui, title_id, &mut node.title);
+                    let title_response = ui.add(egui::TextEdit::singleline(&mut node.title).id(title_id));
                     if ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("inspector_title_focus")).unwrap_or(false)) {
                         title_response.request_focus();
                         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("inspector_title_focus"), false));
@@ -207,12 +291,16 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     if node.kind == NodeKind::Comment {
                         ui.label(t(app.lang, "props.comment_author"));
                         let mut author = node.comment_author.clone().unwrap_or_default();
-                        if ui.add(egui::TextEdit::singleline(&mut author).id(egui::Id::new(("inspector_comment_author", id)))).changed() {
+                        let author_id = egui::Id::new(("inspector_comment_author", id));
+                        let author_deleted = handle_delete_next_word(ui, author_id, &mut author);
+                        if ui.add(egui::TextEdit::singleline(&mut author).id(author_id)).changed() || author_deleted {
                             node.comment_author = (!author.trim().is_empty()).then_some(author);
                         }
                         ui.label(t(app.lang, "props.comment_created_at"));
                         let mut created_at = node.comment_created_at.clone().unwrap_or_default();
-                        if ui.add(egui::TextEdit::singleline(&mut created_at).id(egui::Id::new(("inspector_comment_created_at", id)))).changed() {
+                        let created_at_id = egui::Id::new(("inspector_comment_created_at", id));
+                        let created_at_deleted = handle_delete_next_word(ui, created_at_id, &mut created_at);
+                        if ui.add(egui::TextEdit::singleline(&mut created_at).id(created_at_id)).changed() || created_at_deleted {
                             node.comment_created_at = (!created_at.trim().is_empty()).then_some(created_at);
                         }
                     }
@@ -261,22 +349,17 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     }
                     if matches!(node.kind, NodeKind::Scene | NodeKind::Quest | NodeKind::Choice) {
                         ui.label(t(app.lang, "location.label"));
-                        ui.add(
-                            egui::TextEdit::singleline(&mut node.location)
-                                .id(egui::Id::new(("inspector_location", id)))
-                                .hint_text(t(app.lang, "location.hint")),
-                        );
+                        let location_id = egui::Id::new(("inspector_location", id));
+                        handle_delete_next_word(ui, location_id, &mut node.location);
+                        ui.add(egui::TextEdit::singleline(&mut node.location).id(location_id).hint_text(t(app.lang, "location.hint")));
                     }
                     ui.add(egui::Slider::new(&mut node.width, 160.0..=720.0).step_by(10.0).suffix(" px").text(t(app.lang, "props.width")));
                     if node.kind != NodeKind::Dialogue {
                         ui.label(t(app.lang, "node.content_hint"));
                         egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-                            ui.add(
-                                egui::TextEdit::multiline(&mut node.content)
-                                    .id(egui::Id::new(("inspector_content_edit", id)))
-                                    .desired_rows(6)
-                                    .desired_width(ui.available_width()),
-                            );
+                            let content_id = egui::Id::new(("inspector_content_edit", id));
+                            handle_delete_next_word(ui, content_id, &mut node.content);
+                            ui.add(egui::TextEdit::multiline(&mut node.content).id(content_id).desired_rows(6).desired_width(ui.available_width()));
                         });
                     }
                     ui.separator();
@@ -308,12 +391,14 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     ] {
                         if active {
                             if let Some(text) = field {
+                                let component_id = egui::Id::new(("inspector_component_text", id, key));
                                 egui::CollapsingHeader::new(t(app.lang, key)).id_salt(("inspector_component", key, id)).default_open(true).show(
                                     ui,
                                     |ui| {
+                                        handle_delete_next_word(ui, component_id, text);
                                         ui.add(
                                             egui::TextEdit::multiline(text)
-                                                .id(egui::Id::new(("inspector_component_text", id, key)))
+                                                .id(component_id)
                                                 .desired_rows(3)
                                                 .hint_text(t(app.lang, hint))
                                                 .desired_width(ui.available_width()),
@@ -434,4 +519,62 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
         open = false;
     }
     app.create_node_open = open;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::delete_next_word_utf8;
+
+    #[test]
+    fn deletes_next_word_in_english_sentence() {
+        let mut text = String::from("The quick brown fox");
+        let cursor = delete_next_word_utf8(&mut text, 3);
+        assert_eq!(text, "The brown fox");
+        assert_eq!(cursor, 3);
+    }
+
+    #[test]
+    fn deletes_next_word_in_cyrillic_sentence() {
+        let mut text = String::from("Быстрая коричневая лиса прыгает");
+        let cursor = delete_next_word_utf8(&mut text, 7);
+        assert_eq!(text, "Быстрая лиса прыгает");
+        assert_eq!(cursor, 7);
+    }
+
+    #[test]
+    fn deletes_leading_spaces_before_next_word_without_wiping_line() {
+        let mut text = String::from("one   two three");
+        let cursor = delete_next_word_utf8(&mut text, 3);
+        assert_eq!(text, "one three");
+        assert_eq!(cursor, 3);
+    }
+
+    #[test]
+    fn deletes_only_punctuation_run() {
+        let mut text = String::from("Hello, world!");
+        let cursor = delete_next_word_utf8(&mut text, 5);
+        assert_eq!(text, "Hello world!");
+        assert_eq!(cursor, 5);
+
+        let mut text = String::from("Wow!!! Nice");
+        let cursor = delete_next_word_utf8(&mut text, 3);
+        assert_eq!(text, "Wow Nice");
+        assert_eq!(cursor, 3);
+    }
+
+    #[test]
+    fn deletes_from_mid_word_to_word_boundary() {
+        let mut text = String::from("Быстрая коричневая лиса");
+        let cursor = delete_next_word_utf8(&mut text, 2);
+        assert_eq!(text, "Бы коричневая лиса");
+        assert_eq!(cursor, 2);
+    }
+
+    #[test]
+    fn cursor_at_end_is_noop() {
+        let mut text = String::from("Конец");
+        let cursor = delete_next_word_utf8(&mut text, 5);
+        assert_eq!(text, "Конец");
+        assert_eq!(cursor, 5);
+    }
 }
