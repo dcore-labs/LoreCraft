@@ -1,10 +1,10 @@
-use crate::canvas_draw::{draw_curve, draw_grid, input_pos};
+use crate::canvas_draw::{attached_input_pos, draw_attached_bus_curve, draw_attached_curve, draw_curve, draw_grid, input_pos};
 use crate::canvas_nav::center_on;
-use crate::graph::LoreCraftProject;
+use crate::graph::{LoreCraftProject, NodeKind};
 use crate::node_ui::{show_node_content, show_wing, RENDER_SCALE, WING_GAP, WING_W};
 use crate::theme;
 use eframe::egui;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CanvasAction {
@@ -86,6 +86,7 @@ impl CanvasState {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
     project: &mut LoreCraftProject,
@@ -93,6 +94,8 @@ pub fn show(
     active_id: &mut Option<u64>,
     lang: crate::i18n::Lang,
     reading_mode: bool,
+    show_structure: bool,
+    project_path: Option<&std::path::Path>,
 ) -> Option<CanvasAction> {
     let rect = ui.max_rect();
     let ctx = ui.ctx().clone();
@@ -190,6 +193,7 @@ pub fn show(
     let view_origin = rect.center().to_vec2() - state.scene_rect.center().to_vec2() * (project.zoom / RENDER_SCALE);
     let grid_painter = ui.painter().with_clip_rect(rect);
     draw_grid(&grid_painter, rect, project.zoom, view_origin);
+    let structure_heights = if show_structure { state.layout_heights(project, reading_mode) } else { HashMap::new() };
     let mut double_clicked = None;
     let mut context_action = None;
     let scene_response =
@@ -199,6 +203,11 @@ pub fn show(
             let mut card_heights = HashMap::new();
             let scene_rect = ui.max_rect();
             let characters = &project.characters;
+
+            if show_structure {
+                let structure_painter = ui.painter().with_clip_rect(scene_rect);
+                draw_structure_clusters(&structure_painter, project, &structure_heights, &hidden, lang);
+            }
 
             for idx in 0..project.nodes.len() {
                 let node_id = project.nodes[idx].id;
@@ -217,6 +226,12 @@ pub fn show(
                 let spine = project.spine_child(source, &children);
                 let spine_ports: std::collections::HashSet<u64> =
                     source.outputs.iter().find(|port| port.target.is_some() && port.target == spine).map(|port| port.id).into_iter().collect();
+                let attached_ports: HashSet<u64> = source
+                    .outputs
+                    .iter()
+                    .filter(|port| port.target.and_then(|id| project.node(id)).is_some_and(|target| target.kind.is_attached()))
+                    .map(|port| port.id)
+                    .collect();
                 let node = &mut project.nodes[idx];
                 let mut measured = egui::Rect::NOTHING;
                 let width = node.width.clamp(160.0, 720.0).max(if node.kind == crate::graph::NodeKind::Chapter { 320.0 } else { 0.0 });
@@ -232,8 +247,10 @@ pub fn show(
                             characters,
                             is_active,
                             spine_ports: &spine_ports,
+                            attached_ports: &attached_ports,
                             lang,
                             jump_title: jump_title.as_deref(),
+                            project_path,
                         },
                         active_id,
                         &mut ports,
@@ -351,6 +368,8 @@ pub fn show(
             }
 
             let painter = ui.painter().with_clip_rect(scene_rect);
+            let palette = theme::palette(ui.ctx());
+            let mut attached_seen: HashMap<u64, usize> = HashMap::new();
             for node in &project.nodes {
                 for output in &node.outputs {
                     let (Some(from), Some(target_id)) = (ports.get(&(node.id, output.id)), output.target) else {
@@ -359,30 +378,52 @@ pub fn show(
                     if hidden.contains(&target_id) {
                         continue;
                     }
-                    if let Some(target_rect) = rects.get(&target_id) {
-                        draw_curve(
-                            &painter,
-                            *from,
-                            input_pos(target_rect),
-                            crate::theme::palette(ui.ctx()).node_color(node.kind),
-                            2.0 * RENDER_SCALE,
-                        );
+                    let Some(target) = project.node(target_id) else {
+                        continue;
+                    };
+                    let Some(target_rect) = rects.get(&target_id) else {
+                        continue;
+                    };
+                    let color = palette.node_color(node.kind);
+                    let thickness = 2.0 * RENDER_SCALE;
+                    if target.kind.is_attached() {
+                        let seen = attached_seen.entry(node.id).or_insert(0);
+                        let elevated = *seen > 0;
+                        *seen += 1;
+                        let card_height = card_heights.get(&target_id).copied().unwrap_or(target_rect.height() / RENDER_SCALE) * RENDER_SCALE;
+                        let card_rect = egui::Rect::from_min_size(target_rect.min, egui::vec2(target_rect.width(), card_height));
+                        let to = attached_input_pos(&card_rect, elevated);
+                        if elevated {
+                            let min_top = rects
+                                .values()
+                                .filter(|rect| rect.max.x > from.x && rect.min.x < to.x)
+                                .map(|rect| rect.min.y)
+                                .fold(f32::INFINITY, f32::min);
+                            let clearance = if min_top.is_finite() { (from.y - min_top).max(0.0) } else { 0.0 };
+                            let lift = (clearance + 34.0 * RENDER_SCALE) * 1.35;
+                            draw_attached_bus_curve(&painter, *from, to, lift, color, thickness);
+                        } else {
+                            draw_attached_curve(&painter, *from, to, color, thickness);
+                        }
+                    } else {
+                        draw_curve(&painter, *from, input_pos(target_rect), color, thickness);
                     }
                 }
             }
             let port_painter = ui.painter().with_clip_rect(scene_rect);
             for node in &project.nodes {
-                if node.kind == crate::graph::NodeKind::TitlePage {
+                if node.kind == NodeKind::TitlePage {
                     continue;
                 }
                 if let Some(node_rect) = rects.get(&node.id) {
-                    let center = input_pos(node_rect);
-                    port_painter.circle_filled(center, 6.0 * RENDER_SCALE, theme::palette(ui.ctx()).card);
-                    port_painter.circle_stroke(
-                        center,
-                        6.0 * RENDER_SCALE,
-                        egui::Stroke::new(2.0_f32 * RENDER_SCALE, crate::theme::palette(ui.ctx()).node_color(node.kind)),
-                    );
+                    let center = if node.kind.is_attached() {
+                        let elevated = is_elevated_attached(project, node.id);
+                        attached_input_pos(node_rect, elevated)
+                    } else {
+                        input_pos(node_rect)
+                    };
+                    port_painter.circle_filled(center, 6.0 * RENDER_SCALE, palette.card);
+                    port_painter.circle_stroke(center, 6.0 * RENDER_SCALE, egui::Stroke::new(2.0_f32 * RENDER_SCALE, palette.node_color(node.kind)));
                 }
             }
             (ports, rects, card_heights)
@@ -419,4 +460,108 @@ pub fn show(
         ctx.request_repaint();
     }
     context_action
+}
+
+fn attached_clusters(project: &LoreCraftProject, hidden: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
+    let mut clusters = Vec::new();
+    for parent in &project.nodes {
+        if hidden.contains(&parent.id) {
+            continue;
+        }
+        let children: Vec<u64> = parent
+            .outputs
+            .iter()
+            .filter_map(|port| port.target)
+            .filter(|target_id| !hidden.contains(target_id) && project.node(*target_id).is_some_and(|target| target.kind.is_attached()))
+            .collect();
+        if !children.is_empty() {
+            clusters.push((parent.id, children));
+        }
+    }
+    clusters
+}
+
+fn is_elevated_attached(project: &LoreCraftProject, target_id: u64) -> bool {
+    let Some(parent_id) = project.parent_of(target_id) else {
+        return false;
+    };
+    let Some(parent) = project.node(parent_id) else {
+        return false;
+    };
+    let mut seen = 0usize;
+    for output in &parent.outputs {
+        let Some(target) = output.target.and_then(|id| project.node(id)) else {
+            continue;
+        };
+        if !target.kind.is_attached() {
+            continue;
+        }
+        if target.id == target_id {
+            return seen > 0;
+        }
+        seen += 1;
+    }
+    false
+}
+
+fn draw_structure_clusters(
+    painter: &egui::Painter,
+    project: &LoreCraftProject,
+    heights: &HashMap<u64, f32>,
+    hidden: &HashSet<u64>,
+    lang: crate::i18n::Lang,
+) {
+    let amber = crate::theme::palette(painter.ctx()).node_color(NodeKind::Comment);
+    let fill = egui::Color32::from_rgba_unmultiplied(amber.r(), amber.g(), amber.b(), 30);
+    let stroke = egui::Stroke::new(1.5 * RENDER_SCALE, amber);
+    let label = crate::i18n::t(lang, "create.group_attached");
+    let font = egui::FontId::proportional(11.0 * RENDER_SCALE);
+    for (_parent_id, children) in attached_clusters(project, hidden) {
+        let mut bounds: Option<egui::Rect> = None;
+        for child_id in children {
+            let Some(node) = project.node(child_id) else {
+                continue;
+            };
+            let width = node.width.clamp(160.0, 720.0).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 }) * RENDER_SCALE;
+            let height = heights.get(&node.id).copied().unwrap_or(crate::layout::DEFAULT_CARD_H) * RENDER_SCALE;
+            let rect = egui::Rect::from_min_size(egui::pos2(node.pos[0] * RENDER_SCALE, node.pos[1] * RENDER_SCALE), egui::vec2(width, height));
+            bounds = Some(match bounds {
+                Some(existing) => existing.union(rect),
+                None => rect,
+            });
+        }
+        let Some(bounds) = bounds else {
+            continue;
+        };
+        let padded = bounds.expand(12.0 * RENDER_SCALE);
+        painter.rect_filled(padded, egui::CornerRadius::same((6.0 * RENDER_SCALE) as u8), fill);
+        painter.rect_stroke(padded, egui::CornerRadius::same((6.0 * RENDER_SCALE) as u8), stroke, egui::StrokeKind::Inside);
+        painter.text(
+            egui::pos2(padded.left() + 4.0 * RENDER_SCALE, padded.top() - 4.0 * RENDER_SCALE),
+            egui::Align2::LEFT_BOTTOM,
+            label,
+            font.clone(),
+            amber,
+        );
+    }
+}
+
+#[cfg(test)]
+mod structure_tests {
+    use super::*;
+    use crate::graph::NodeKind;
+
+    #[test]
+    fn material_and_comment_share_parent_attached_cluster() {
+        let mut project = LoreCraftProject::new_empty("Structure");
+        let parent = project.add_node(NodeKind::Scene, "Scene", [0.0, 0.0]);
+        let comment = project.add_typed_branch(parent, NodeKind::Comment, 300.0, "Note", "Note").expect("comment branch");
+        let material = project.add_typed_branch(parent, NodeKind::Material, 500.0, "Image", "Image").expect("material branch");
+        let clusters = attached_clusters(&project, &HashSet::new());
+        let (_, children) = clusters.iter().find(|(id, _)| *id == parent).expect("parent cluster");
+        assert!(children.contains(&comment));
+        assert!(children.contains(&material));
+        let second_elevated = is_elevated_attached(&project, comment) ^ is_elevated_attached(&project, material);
+        assert!(second_elevated, "one attached sibling uses the elevated bus");
+    }
 }

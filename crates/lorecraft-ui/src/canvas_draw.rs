@@ -46,3 +46,43 @@ fn draw_arrow(painter: &egui::Painter, tip: egui::Pos2, color: egui::Color32, th
     painter.line_segment([tip, left], egui::Stroke::new(thickness, color));
     painter.line_segment([tip, right], egui::Stroke::new(thickness, color));
 }
+
+/// Outgoing port for attached nodes: right center of the parent card.
+/// Incoming port for attached nodes: left center, or top center when the
+/// connection arrives on the elevated bus for the second and later siblings.
+pub fn attached_input_pos(rect: &egui::Rect, elevated: bool) -> egui::Pos2 {
+    if elevated {
+        input_pos(rect)
+    } else {
+        egui::pos2(rect.min.x, rect.center().y)
+    }
+}
+
+/// Smooth horizontal curve from a parent's right port to an attached child's left port.
+pub fn draw_attached_curve(painter: &egui::Painter, from: egui::Pos2, to: egui::Pos2, color: egui::Color32, thickness: f32) {
+    let dx = ((to.x - from.x).abs() * 0.5).clamp(24.0, 180.0);
+    let pts = [from, egui::pos2(from.x + dx, from.y), egui::pos2(to.x - dx, to.y), to];
+    let shape = egui::epaint::CubicBezierShape::from_points_stroke(pts, false, egui::Color32::TRANSPARENT, egui::Stroke::new(thickness, color));
+    painter.add(shape);
+    draw_arrow_left(painter, to, color, thickness);
+}
+
+pub fn draw_attached_bus_curve(painter: &egui::Painter, from: egui::Pos2, to: egui::Pos2, _lift: f32, color: egui::Color32, thickness: f32) {
+    let scale = crate::node_ui::RENDER_SCALE;
+    let bus_y = to.y - 18.0 * scale;
+    let exit_x = from.x + 14.0 * scale;
+    let stroke = egui::Stroke::new(thickness, color);
+    painter.line_segment([from, egui::pos2(exit_x, from.y)], stroke);
+    painter.line_segment([egui::pos2(exit_x, from.y), egui::pos2(exit_x, bus_y)], stroke);
+    painter.line_segment([egui::pos2(exit_x, bus_y), egui::pos2(to.x, bus_y)], stroke);
+    painter.line_segment([egui::pos2(to.x, bus_y), to], stroke);
+    draw_arrow(painter, to, color, thickness);
+}
+
+fn draw_arrow_left(painter: &egui::Painter, tip: egui::Pos2, color: egui::Color32, thickness: f32) {
+    let arrow_scale = thickness / 2.0;
+    let left = tip + egui::vec2(-8.0 * arrow_scale, -5.0 * arrow_scale);
+    let right = tip + egui::vec2(-8.0 * arrow_scale, 5.0 * arrow_scale);
+    painter.line_segment([tip, left], egui::Stroke::new(thickness, color));
+    painter.line_segment([tip, right], egui::Stroke::new(thickness, color));
+}

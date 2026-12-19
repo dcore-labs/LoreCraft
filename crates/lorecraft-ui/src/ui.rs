@@ -137,6 +137,16 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                                 node.title = title;
                             }
                         }
+                        crate::tree::TreeAction::MoveUp(id) => {
+                            if app.project.move_node_up(id) {
+                                app.canvas.invalidate_layout();
+                            }
+                        }
+                        crate::tree::TreeAction::MoveDown(id) => {
+                            if app.project.move_node_down(id) {
+                                app.canvas.invalidate_layout();
+                            }
+                        }
                     }
                 }
             }
@@ -198,7 +208,16 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 }
             } else {
                 let _ = crate::properties_ui::block_sprint_keys(app, ctx);
-                if let Some(action) = canvas::show(ui, &mut app.project, &mut app.canvas, &mut app.active_id, app.lang, app.reading_mode) {
+                if let Some(action) = canvas::show(
+                    ui,
+                    &mut app.project,
+                    &mut app.canvas,
+                    &mut app.active_id,
+                    app.lang,
+                    app.reading_mode,
+                    app.show_structure,
+                    app.project_path.as_deref(),
+                ) {
                     match action {
                         canvas::CanvasAction::CreateBranch(id) => {
                             app.active_id = Some(id);

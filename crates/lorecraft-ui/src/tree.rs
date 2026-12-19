@@ -10,6 +10,8 @@ pub enum TreeAction {
     Delete(u64),
     Rename(u64, String),
     StartRename(u64),
+    MoveUp(u64),
+    MoveDown(u64),
     ToggleCollapse,
 }
 
@@ -225,6 +227,18 @@ fn visit(
         if ui.button(crate::i18n::t(lang, "tree.rename")).clicked() {
             *action = Some(TreeAction::StartRename(id));
             ui.close_menu();
+        }
+        if project.parent_of(id).is_some() {
+            ui.separator();
+            if ui.add_enabled(project.can_move_node_up(id), egui::Button::new(crate::i18n::t(lang, "tree.move_up"))).clicked() {
+                *action = Some(TreeAction::MoveUp(id));
+                ui.close_menu();
+            }
+            if ui.add_enabled(project.can_move_node_down(id), egui::Button::new(crate::i18n::t(lang, "tree.move_down"))).clicked() {
+                *action = Some(TreeAction::MoveDown(id));
+                ui.close_menu();
+            }
+            ui.separator();
         }
         if project.can_delete_node(id) && ui.button(crate::i18n::t(lang, "tree.delete")).clicked() {
             *action = Some(TreeAction::Delete(id));

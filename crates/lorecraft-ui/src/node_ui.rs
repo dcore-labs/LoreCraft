@@ -216,8 +216,114 @@ pub struct NodeContentContext<'a> {
     pub characters: &'a [crate::characters::Character],
     pub is_active: bool,
     pub spine_ports: &'a HashSet<u64>,
+    pub attached_ports: &'a HashSet<u64>,
     pub lang: crate::i18n::Lang,
     pub jump_title: Option<&'a str>,
+    pub project_path: Option<&'a std::path::Path>,
+}
+
+#[derive(Clone)]
+enum MaterialThumbnail {
+    Ready(egui::TextureHandle),
+    Unreadable,
+}
+
+fn material_kind_label(kind: crate::graph::MaterialKind, lang: crate::i18n::Lang) -> &'static str {
+    let key = match kind {
+        crate::graph::MaterialKind::Image => "material.kind_image",
+        crate::graph::MaterialKind::Audio => "material.kind_audio",
+        crate::graph::MaterialKind::Storyboard => "material.kind_storyboard",
+        crate::graph::MaterialKind::Other => "material.kind_other",
+    };
+    t(lang, key)
+}
+
+fn material_filename(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().filter(|name| !name.is_empty()).unwrap_or(path)
+}
+
+fn show_material_content(
+    ui: &mut egui::Ui,
+    node: &GraphNode,
+    lang: crate::i18n::Lang,
+    project_path: Option<&std::path::Path>,
+    palette: &crate::theme::Palette,
+) {
+    let path = node.material_path.as_deref().filter(|value| !value.trim().is_empty());
+    let Some(path) = path else {
+        ui.add(egui::Label::new(egui::RichText::new(t(lang, "props.material_none")).size(11.0 * RENDER_SCALE).color(palette.muted)).wrap());
+        return;
+    };
+    let kind = node.material_kind.unwrap_or_else(|| crate::graph::infer_material_kind(path));
+    if matches!(kind, crate::graph::MaterialKind::Image | crate::graph::MaterialKind::Storyboard) {
+        let resolved = crate::storage::resolve_material_path(project_path, path);
+        if !resolved.is_file() {
+            ui.add(egui::Label::new(egui::RichText::new(t(lang, "material.missing")).size(11.0 * RENDER_SCALE).color(palette.muted)).wrap());
+            return;
+        }
+        let key = resolved.to_string_lossy().to_string();
+        let cache_id = egui::Id::new(("material_thumbnail", key.clone()));
+        let mut cached = ui.ctx().data(|d| d.get_temp::<MaterialThumbnail>(cache_id));
+        if cached.is_none() {
+            let loaded = match image::open(&resolved) {
+                Ok(image) => {
+                    let resized = image.thumbnail(640, 420);
+                    let size = [resized.width() as usize, resized.height() as usize];
+                    let pixels = resized.into_rgba8().into_raw();
+                    let color_image = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
+                    let texture = ui.ctx().load_texture(format!("material:{key}"), color_image, egui::TextureOptions::LINEAR);
+                    MaterialThumbnail::Ready(texture)
+                }
+                Err(_) => MaterialThumbnail::Unreadable,
+            };
+            ui.ctx().data_mut(|d| d.insert_temp(cache_id, loaded.clone()));
+            cached = Some(loaded);
+        }
+        match cached {
+            Some(MaterialThumbnail::Ready(texture)) => {
+                let texture_size = texture.size();
+                let aspect = texture_size[0] as f32 / texture_size[1].max(1) as f32;
+                let max_width = ui.available_width().max(1.0);
+                let max_height = 180.0 * RENDER_SCALE;
+                let mut width = max_width;
+                let mut height = width / aspect.max(0.01);
+                if height > max_height {
+                    height = max_height;
+                    width = height * aspect;
+                }
+                ui.vertical_centered(|ui| {
+                    ui.add(egui::Image::new((texture.id(), egui::vec2(width, height))));
+                });
+                ui.add_space(3.0);
+                ui.add(egui::Label::new(egui::RichText::new(material_filename(path)).size(9.5 * RENDER_SCALE).color(palette.muted)).wrap());
+            }
+            Some(MaterialThumbnail::Unreadable) | None => {
+                ui.add(egui::Label::new(egui::RichText::new(t(lang, "material.unreadable")).size(11.0 * RENDER_SCALE).color(palette.muted)).wrap());
+            }
+        }
+        return;
+    }
+    let color = palette.node_color(NodeKind::Material);
+    let badge_text = material_kind_label(kind, lang).to_uppercase();
+    egui::Frame::NONE
+        .fill(palette.inset)
+        .corner_radius(egui::CornerRadius::same((3.0 * RENDER_SCALE) as u8))
+        .inner_margin(egui::Margin::symmetric((7.0 * RENDER_SCALE) as i8, (5.0 * RENDER_SCALE) as i8))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                egui::Frame::NONE
+                    .fill(color)
+                    .corner_radius(egui::CornerRadius::same((2.0 * RENDER_SCALE) as u8))
+                    .inner_margin(egui::Margin::symmetric((4.0 * RENDER_SCALE) as i8, (1.5 * RENDER_SCALE) as i8))
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(badge_text).strong().size(9.0 * RENDER_SCALE).color(palette.header_text_color(NodeKind::Material)),
+                        );
+                    });
+                ui.add(egui::Label::new(egui::RichText::new(material_filename(path)).size(10.5 * RENDER_SCALE).color(palette.text)).wrap());
+            });
+        });
 }
 
 pub fn show_node_content(
@@ -227,7 +333,7 @@ pub fn show_node_content(
     active_id: &mut Option<u64>,
     port_pos: &mut HashMap<(u64, u64), egui::Pos2>,
 ) {
-    let NodeContentContext { characters, is_active, spine_ports, lang, jump_title } = context;
+    let NodeContentContext { characters, is_active, spine_ports, attached_ports, lang, jump_title, project_path } = context;
     let node_id = node.id;
     let palette = crate::theme::palette(ui.ctx());
     let width = node_width(node).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 }) * RENDER_SCALE;
@@ -314,6 +420,9 @@ pub fn show_node_content(
                 painter.galley(title_rect.min + egui::vec2(6.0, 2.0), title_galley, header_text_color);
             }
             egui::Frame::NONE.inner_margin(egui::Margin::symmetric((8.0 * RENDER_SCALE) as i8, (5.0 * RENDER_SCALE) as i8)).show(ui, |ui| {
+                if node.kind == NodeKind::Material {
+                    show_material_content(ui, node, lang, project_path, &palette);
+                }
                 if node.kind == NodeKind::Chapter {
                     let title = node.title.to_uppercase();
                     let title_font = egui::FontId::proportional(20.0 * RENDER_SCALE);
@@ -363,7 +472,7 @@ pub fn show_node_content(
                 } else {
                     &node.content
                 };
-                if node.kind != NodeKind::TitlePage && node.kind != NodeKind::Chapter {
+                if node.kind != NodeKind::TitlePage && node.kind != NodeKind::Chapter && node.kind != NodeKind::Material {
                     let body_font = egui::FontId::monospace(26.0);
                     let body_color = palette.text;
                     if node.kind == NodeKind::Jump {
@@ -433,7 +542,7 @@ pub fn show_node_content(
                     }
                 }
             });
-            let connected_outputs: Vec<_> = node.outputs.iter().filter(|port| port.target.is_some()).collect();
+            let connected_outputs: Vec<_> = node.outputs.iter().filter(|port| port.target.is_some() && !attached_ports.contains(&port.id)).collect();
             if !connected_outputs.is_empty() {
                 ui.add_space(5.0);
                 let left = ui.min_rect().left() + 8.0;
@@ -475,6 +584,17 @@ pub fn show_node_content(
         let p2 = egui::pos2(rect.right(), rect.bottom() - fold);
         ui.painter().add(egui::Shape::convex_polygon(vec![p1, p2, rect.right_bottom()], palette.comment_fold, egui::Stroke::NONE));
         ui.painter().line_segment([p1, p2], egui::Stroke::new(RENDER_SCALE, palette.border));
+    }
+    for port in node.outputs.iter().filter(|port| port.target.is_some() && attached_ports.contains(&port.id)) {
+        let center = response.response.rect.right_center();
+        let rect = egui::Rect::from_center_size(center, egui::vec2(18.0, 18.0));
+        let interact = ui.interact(rect, egui::Id::new(("output", node.id, port.id)), egui::Sense::hover()).on_hover_text(&port.label);
+        port_pos.insert((node.id, port.id), center);
+        ui.painter().circle_filled(center, 4.0, color);
+        ui.painter().circle_stroke(center, 4.0, egui::Stroke::new(1.0_f32, palette.text));
+        if interact.clicked() {
+            *active_id = Some(node_id);
+        }
     }
     let hit = ui.interact(response.response.rect, egui::Id::new(("node_click", "main", node_id)), egui::Sense::click());
     if hit.clicked() {

@@ -1,6 +1,6 @@
 use crate::app::{LoreCraftApp, PendingAction, Preset, Screen};
 use crate::canvas::CanvasState;
-use crate::graph::{LoreCraftProject, NodeKind};
+use crate::graph::{infer_material_kind, LoreCraftProject, NodeKind};
 use crate::storage;
 use eframe::egui;
 use std::path::PathBuf;
@@ -98,6 +98,46 @@ impl LoreCraftApp {
         self.has_open_project = false;
         self.focus_mode = false;
         self.playtest.open = false;
+    }
+
+    pub fn pick_material_file(&mut self, node_id: u64) {
+        let Some(source) = rfd::FileDialog::new()
+            .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
+            .add_filter("Audio", &["wav", "mp3", "ogg", "flac", "m4a"])
+            .add_filter("All files", &["*"])
+            .pick_file()
+        else {
+            return;
+        };
+        let stored_path = match &self.project_path {
+            Some(project_path) => match storage::copy_material_into_project(project_path, &source) {
+                Ok(relative) => relative,
+                Err(error) => {
+                    self.status_msg = error;
+                    return;
+                }
+            },
+            None => source.to_string_lossy().to_string(),
+        };
+        let inferred_kind = infer_material_kind(&stored_path);
+        if let Some(node) = self.project.node_mut(node_id) {
+            node.material_path = Some(stored_path);
+            node.material_kind = Some(inferred_kind);
+        }
+    }
+
+    pub fn open_material_externally(&mut self, node_id: u64) {
+        let Some(stored_path) = self.project.node(node_id).and_then(|node| node.material_path.clone()) else {
+            return;
+        };
+        let resolved = storage::resolve_material_path(self.project_path.as_deref(), &stored_path);
+        if !resolved.is_file() {
+            self.status_msg = crate::i18n::t(self.lang, "material.missing").to_string();
+            return;
+        }
+        if let Err(error) = storage::open_path_externally(&resolved) {
+            self.status_msg = error;
+        }
     }
 
     pub fn create_preset_project(&mut self, preset: Preset) {

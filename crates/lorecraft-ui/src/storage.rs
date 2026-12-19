@@ -91,3 +91,111 @@ pub fn add_recent(path: &Path) {
         let _ = fs::write(RECENT_FILE, json);
     }
 }
+
+/// Directory that stores material files copied into a saved project.
+pub fn project_assets_dir(project_path: &Path) -> Option<PathBuf> {
+    let parent = project_path.parent()?;
+    let stem = project_path.file_stem()?.to_str()?;
+    if stem.is_empty() {
+        return None;
+    }
+    Some(parent.join(format!("{stem}_assets")))
+}
+
+fn unique_destination(directory: &Path, file_name: &std::ffi::OsStr) -> PathBuf {
+    let candidate = directory.join(file_name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let path = Path::new(file_name);
+    let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or("material");
+    let extension = path.extension().and_then(|value| value.to_str());
+    for index in 1..10_000 {
+        let name = match extension {
+            Some(extension) if !extension.is_empty() => format!("{stem}_{index}.{extension}"),
+            _ => format!("{stem}_{index}"),
+        };
+        let candidate = directory.join(name);
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    directory.join(format!("{stem}_copy"))
+}
+
+/// Copies a material file into `<project_dir>/<project_stem>_assets/`
+/// without overwriting an existing file and returns a relative path.
+pub fn copy_material_into_project(project_path: &Path, source: &Path) -> Result<String, String> {
+    let directory = project_assets_dir(project_path).ok_or_else(|| "Project path has no assets directory".to_string())?;
+    let file_name = source.file_name().ok_or_else(|| "Selected material has no file name".to_string())?;
+    fs::create_dir_all(&directory).map_err(|error| format!("Failed to create assets directory: {error}"))?;
+    let destination = unique_destination(&directory, file_name);
+    fs::copy(source, &destination).map_err(|error| format!("Failed to copy material file: {error}"))?;
+    let directory_name = directory.file_name().ok_or_else(|| "Assets directory has no name".to_string())?.to_string_lossy();
+    let file_name = destination.file_name().ok_or_else(|| "Material destination has no file name".to_string())?.to_string_lossy();
+    Ok(format!("{directory_name}/{file_name}"))
+}
+
+/// Resolves a stored material path against the project directory when needed.
+pub fn resolve_material_path(project_path: Option<&Path>, stored_path: &str) -> PathBuf {
+    let path = Path::new(stored_path);
+    if path.is_absolute() {
+        return path.to_path_buf();
+    }
+    match project_path.and_then(Path::parent) {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(path),
+        _ => path.to_path_buf(),
+    }
+}
+
+/// Opens a material file with the platform's default application.
+pub fn open_path_externally(path: &Path) -> Result<(), String> {
+    let status = if cfg!(target_os = "windows") {
+        std::process::Command::new("cmd").args(["/C", "start", "", &path.to_string_lossy()]).status()
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(path).status()
+    } else {
+        std::process::Command::new("xdg-open").arg(path).status()
+    };
+    match status {
+        Ok(status) if status.success() => Ok(()),
+        Ok(_) => Err("Failed to open material file".to_string()),
+        Err(error) => Err(format!("Failed to open material file: {error}")),
+    }
+}
+
+#[cfg(test)]
+mod asset_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|value| value.as_nanos()).unwrap_or(0);
+        let directory = std::env::temp_dir().join(format!("lorecraft_{name}_{}_{}", std::process::id(), stamp));
+        fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    #[test]
+    fn copies_material_into_project_assets_without_overwriting() {
+        let root = temp_dir("assets");
+        let project_path = root.join("Example.lorecraft");
+        let source_a = root.join("a").join("cover.png");
+        let source_b = root.join("b").join("cover.png");
+        fs::create_dir_all(source_a.parent().unwrap()).unwrap();
+        fs::create_dir_all(source_b.parent().unwrap()).unwrap();
+        fs::write(&source_a, b"first").unwrap();
+        fs::write(&source_b, b"second").unwrap();
+        let first = copy_material_into_project(&project_path, &source_a).unwrap();
+        let second = copy_material_into_project(&project_path, &source_b).unwrap();
+        assert_eq!(first, "Example_assets/cover.png");
+        assert_eq!(second, "Example_assets/cover_1.png");
+        let assets = project_assets_dir(&project_path).unwrap();
+        assert_eq!(fs::read(assets.join("cover.png")).unwrap(), b"first");
+        assert_eq!(fs::read(assets.join("cover_1.png")).unwrap(), b"second");
+        assert_eq!(resolve_material_path(Some(&project_path), &first), assets.join("cover.png"));
+        let absolute = root.join("external.png");
+        assert_eq!(resolve_material_path(Some(&project_path), &absolute.to_string_lossy()), absolute);
+        fs::remove_dir_all(root).unwrap();
+    }
+}

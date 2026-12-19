@@ -12,10 +12,11 @@ pub enum BibleTab {
     Todo,
     Characters,
     Comments,
+    Materials,
 }
 
 impl BibleTab {
-    const ALL: [Self; 7] = [Self::All, Self::Lore, Self::References, Self::Locations, Self::Todo, Self::Characters, Self::Comments];
+    const ALL: [Self; 8] = [Self::All, Self::Lore, Self::References, Self::Locations, Self::Todo, Self::Characters, Self::Comments, Self::Materials];
 
     fn label_key(self) -> &'static str {
         match self {
@@ -26,6 +27,7 @@ impl BibleTab {
             Self::Todo => "bible.tab_todo",
             Self::Characters => "bible.tab_characters",
             Self::Comments => "bible.tab_comments",
+            Self::Materials => "bible.tab_materials",
         }
     }
 }
@@ -97,6 +99,35 @@ pub fn build_entries(project: &LoreCraftProject, tab: BibleTab, query: &str) -> 
                     comment_created_at: None,
                 });
             }
+        }
+    }
+    if matches!(tab, BibleTab::All | BibleTab::Materials) {
+        for node in project.nodes.iter().filter(|node| node.kind == NodeKind::Material) {
+            let path = node.material_path.as_deref().unwrap_or("");
+            let file_name = path.rsplit(['/', '\\']).next().filter(|name| !name.is_empty()).unwrap_or("");
+            let kind = match node.material_kind.unwrap_or_else(|| crate::graph::infer_material_kind(path)) {
+                crate::graph::MaterialKind::Image => "image",
+                crate::graph::MaterialKind::Audio => "audio",
+                crate::graph::MaterialKind::Storyboard => "storyboard",
+                crate::graph::MaterialKind::Other => "other",
+            };
+            let snippet = if path.is_empty() { kind.to_string() } else { format!("{kind} · {path}") };
+            let title = if !node.title.trim().is_empty() {
+                node.title.clone()
+            } else if !file_name.is_empty() {
+                file_name.to_string()
+            } else {
+                "Material".to_string()
+            };
+            entries.push(BibleEntry {
+                tab: BibleTab::Materials,
+                title,
+                snippet,
+                node_id: Some(node.id),
+                character_id: None,
+                comment_author: None,
+                comment_created_at: None,
+            });
         }
     }
     if matches!(tab, BibleTab::All | BibleTab::Locations) {
@@ -344,5 +375,23 @@ mod tests {
         assert_eq!(build_entries(&project, BibleTab::Lore, "START").len(), 1);
         assert_eq!(build_entries(&project, BibleTab::Lore, "MOON").len(), 1);
         assert!(build_entries(&project, BibleTab::Lore, "missing").is_empty());
+    }
+    #[test]
+    fn material_nodes_are_listed_in_story_bible() {
+        let mut project = LoreCraftProject::new_empty("Start");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let material = project.add_typed_branch(scene, NodeKind::Material, 0.0, "Material", "Material").unwrap();
+        {
+            let node = project.node_mut(material).unwrap();
+            node.title = "Cover Art".into();
+            node.material_path = Some("Start_assets/cover.png".into());
+            node.material_kind = Some(crate::graph::MaterialKind::Image);
+        }
+        let entries = build_entries(&project, BibleTab::Materials, "");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].title, "Cover Art");
+        assert!(entries[0].snippet.contains("image"));
+        assert!(entries[0].snippet.contains("cover.png"));
+        assert_eq!(build_entries(&project, BibleTab::All, "cover").len(), 1);
     }
 }

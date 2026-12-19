@@ -7,7 +7,7 @@ use std::path::PathBuf;
 impl LoreCraftApp {
     pub fn add_branch(&mut self, src: u64, kind: NodeKind) -> Option<u64> {
         if self.project.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage)
-            && !matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment)
+            && !matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment | NodeKind::Material)
         {
             return None;
         }
@@ -42,7 +42,12 @@ impl LoreCraftApp {
                 None
             }
         };
-        if created.is_some() {
+        if let Some(id) = created {
+            if kind == NodeKind::Comment {
+                if let Some(comment) = self.project.node_mut(id) {
+                    comment.comment_created_at = Some(current_date_iso());
+                }
+            }
             self.canvas.reset_layout_cache();
             let heights = self.canvas.layout_heights(&self.project, self.reading_mode);
             crate::layout::auto_layout_with_heights(&mut self.project, &heights, self.reading_mode, crate::node_ui::layout_metrics());
@@ -160,6 +165,26 @@ impl LoreCraftApp {
     }
 }
 
+/// Current UTC date formatted as `YYYY-MM-DD`.
+pub fn current_date_iso() -> String {
+    let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|duration| (duration.as_secs() / 86_400) as i64).unwrap_or(0);
+    format_date_from_days(days)
+}
+
+fn format_date_from_days(days: i64) -> String {
+    let z = days + 719_468;
+    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
 #[cfg(test)]
 mod dirty_tests {
     use super::*;
@@ -213,5 +238,25 @@ mod dirty_tests {
             edit(&mut app.project);
             assert!(app.is_dirty());
         }
+    }
+
+    #[test]
+    fn comment_creation_populates_current_date() {
+        let mut app = LoreCraftApp { project: LoreCraftProject::new_empty("test"), has_open_project: true, ..Default::default() };
+        let scene = app.project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let comment = app.add_branch(scene, NodeKind::Comment).unwrap();
+        let created_at = app.project.node(comment).unwrap().comment_created_at.clone().unwrap();
+        let parts: Vec<_> = created_at.split('-').collect();
+        assert_eq!(parts.len(), 3);
+        assert_eq!(parts[0].len(), 4);
+        assert_eq!(parts[1].len(), 2);
+        assert_eq!(parts[2].len(), 2);
+    }
+
+    #[test]
+    fn formats_unix_epoch_days_as_iso_dates() {
+        assert_eq!(format_date_from_days(0), "1970-01-01");
+        assert_eq!(format_date_from_days(10_957), "2000-01-01");
+        assert_eq!(format_date_from_days(19_782), "2024-02-29");
     }
 }

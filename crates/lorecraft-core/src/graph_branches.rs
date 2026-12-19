@@ -122,6 +122,50 @@ impl LoreCraftProject {
         true
     }
 
+    /// Returns the first parent node that has an output targeting `id`.
+    pub fn parent_of(&self, id: u64) -> Option<u64> {
+        self.nodes.iter().find_map(|parent| (parent.id != id && parent.outputs.iter().any(|port| port.target == Some(id))).then_some(parent.id))
+    }
+
+    fn sibling_swap_indices(&self, id: u64, delta: isize) -> Option<(usize, usize, usize)> {
+        let (parent_index, parent) =
+            self.nodes.iter().enumerate().find(|(_, parent)| parent.id != id && parent.outputs.iter().any(|port| port.target == Some(id)))?;
+        let connected: Vec<usize> = parent.outputs.iter().enumerate().filter(|(_, port)| port.target.is_some()).map(|(index, _)| index).collect();
+        let position = connected.iter().position(|&index| parent.outputs[index].target == Some(id))?;
+        let target_position = position.checked_add_signed(delta)?;
+        let &swap_index = connected.get(target_position)?;
+        if parent.outputs[swap_index].target == Some(id) {
+            return None;
+        }
+        Some((parent_index, connected[position], swap_index))
+    }
+
+    pub fn can_move_node_up(&self, id: u64) -> bool {
+        self.sibling_swap_indices(id, -1).is_some()
+    }
+
+    pub fn can_move_node_down(&self, id: u64) -> bool {
+        self.sibling_swap_indices(id, 1).is_some()
+    }
+
+    /// Moves `id` one connected sibling earlier in its parent's output order.
+    pub fn move_node_up(&mut self, id: u64) -> bool {
+        self.move_node_by(id, -1)
+    }
+
+    /// Moves `id` one connected sibling later in its parent's output order.
+    pub fn move_node_down(&mut self, id: u64) -> bool {
+        self.move_node_by(id, 1)
+    }
+
+    fn move_node_by(&mut self, id: u64, delta: isize) -> bool {
+        let Some((parent_index, from, to)) = self.sibling_swap_indices(id, delta) else {
+            return false;
+        };
+        self.nodes[parent_index].outputs.swap(from, to);
+        true
+    }
+
     pub fn add_typed_branch(&mut self, src: u64, kind: NodeKind, below: f32, branch_word: &str, title_word: &str) -> Option<u64> {
         self.add_typed_branch_with_option_title(src, kind, below, branch_word, title_word, "Option")
     }
@@ -139,7 +183,7 @@ impl LoreCraftProject {
             return None;
         }
         if self.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage)
-            && !matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment)
+            && !matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment | NodeKind::Material)
         {
             return None;
         }
@@ -415,6 +459,32 @@ mod tests {
         assert!(positions.iter().all(|pos| pos[1] == positions[0][1]));
         assert!(positions[0][0] < positions[1][0] && positions[1][0] < positions[2][0]);
         assert!(project.validate().is_empty());
+    }
+
+    #[test]
+    fn moving_sibling_nodes_respects_output_order_and_boundaries() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let parent = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let first = project.add_typed_branch(parent, NodeKind::Quest, 300.0, "Branch", "Quest").unwrap();
+        let second = project.add_typed_branch(parent, NodeKind::Todo, 300.0, "Branch", "TODO").unwrap();
+        assert_eq!(project.parent_of(first), Some(parent));
+        assert!(!project.can_move_node_up(first));
+        assert!(project.can_move_node_up(second));
+        assert!(project.can_move_node_down(first));
+        assert!(!project.can_move_node_down(second));
+        assert!(project.move_node_up(second));
+        let targets: Vec<u64> = project
+            .node(parent)
+            .unwrap()
+            .outputs
+            .iter()
+            .filter_map(|port| port.target)
+            .filter(|target| *target == first || *target == second)
+            .collect();
+        assert_eq!(targets, vec![second, first]);
+        assert!(!project.move_node_up(second));
+        assert!(project.move_node_down(second));
+        assert!(!project.move_node_down(second));
     }
 
     #[test]

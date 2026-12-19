@@ -88,7 +88,7 @@ fn fountain(project: &LoreCraftProject, nodes: &[&GraphNode]) -> String {
         }
     }
     for node in nodes {
-        if matches!(node.kind, NodeKind::TitlePage | NodeKind::Todo | NodeKind::Lore | NodeKind::State | NodeKind::Comment) {
+        if matches!(node.kind, NodeKind::TitlePage | NodeKind::Todo | NodeKind::Lore | NodeKind::State | NodeKind::Comment | NodeKind::Material) {
             continue;
         }
         if !node.location.trim().is_empty() {
@@ -143,6 +143,7 @@ enum EngineKind {
     Dialogue,
     Jump,
     Comment,
+    Material,
 }
 
 impl From<NodeKind> for EngineKind {
@@ -161,6 +162,7 @@ impl From<NodeKind> for EngineKind {
             NodeKind::Dialogue => Self::Dialogue,
             NodeKind::Jump => Self::Jump,
             NodeKind::Comment => Self::Comment,
+            NodeKind::Material => Self::Material,
         }
     }
 }
@@ -230,6 +232,10 @@ struct EngineNode<'a> {
     redirect_target: Option<u64>,
     state_changes: Vec<EngineChange<'a>>,
     jump_target: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    material_path: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    material_kind: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -274,6 +280,13 @@ fn engine_json(project: &LoreCraftProject, ordered: &[&GraphNode]) -> Option<Str
                 redirect_target: if node.kind == NodeKind::Jump { None } else { node.redirect_target },
                 state_changes: node.state_changes.iter().map(EngineChange::from).collect(),
                 jump_target: if node.kind == NodeKind::Jump { node.redirect_target } else { None },
+                material_path: node.material_path.as_deref(),
+                material_kind: node.material_kind.map(|kind| match kind {
+                    crate::graph::MaterialKind::Image => "image",
+                    crate::graph::MaterialKind::Audio => "audio",
+                    crate::graph::MaterialKind::Storyboard => "storyboard",
+                    crate::graph::MaterialKind::Other => "other",
+                }),
             })
             .collect(),
     };
@@ -296,7 +309,7 @@ pub fn generate_export_text(project: &LoreCraftProject, extension: &str) -> Opti
                 lines.push(String::new());
             }
             for node in ordered {
-                if node.kind == NodeKind::Comment {
+                if matches!(node.kind, NodeKind::Comment | NodeKind::Material) {
                     continue;
                 }
                 if node.kind == NodeKind::Chapter {

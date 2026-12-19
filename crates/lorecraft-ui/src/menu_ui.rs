@@ -87,6 +87,10 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     app.toggle_reading_mode();
                     ui.close_menu();
                 }
+                if ui.selectable_label(app.show_structure, t(app.lang, "menu.show_structure")).clicked() {
+                    app.show_structure = !app.show_structure;
+                    ui.close_menu();
+                }
                 if ui.button(t(app.lang, "view.reset_camera")).clicked() {
                     app.center_active();
                     ui.close_menu();
@@ -140,9 +144,21 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 if ui.add(btn).on_hover_text(crate::i18n::t(app.lang, "menu.github_tooltip")).clicked() {
                     ctx.open_url(egui::OpenUrl::new_tab(crate::i18n::GITHUB_URL));
                 }
-                ui.label(egui::RichText::new("⭐").small().color(theme::palette(ui.ctx()).muted));
+                let (star_rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                paint_star(ui.painter(), star_rect.center(), 6.0, egui::Color32::from_rgb(245, 190, 50));
                 ui.label(egui::RichText::new(crate::i18n::t(app.lang, "menu.github_prompt")).small().color(theme::palette(ui.ctx()).muted));
             });
         });
     });
+}
+
+fn paint_star(painter: &egui::Painter, center: egui::Pos2, outer_radius: f32, color: egui::Color32) {
+    let inner_radius = outer_radius * 0.45;
+    let mut points = Vec::with_capacity(10);
+    for index in 0..10 {
+        let angle = -std::f32::consts::FRAC_PI_2 + index as f32 * std::f32::consts::PI / 5.0;
+        let radius = if index % 2 == 0 { outer_radius } else { inner_radius };
+        points.push(center + egui::vec2(angle.cos() * radius, angle.sin() * radius));
+    }
+    painter.add(egui::Shape::Path(egui::epaint::PathShape { points, closed: true, fill: color, stroke: egui::Stroke::NONE.into() }));
 }

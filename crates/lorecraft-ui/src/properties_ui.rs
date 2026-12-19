@@ -199,6 +199,8 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         crate::characters_ui::render_inspector(app, ui);
         return;
     }
+    let mut material_pick_id: Option<u64> = None;
+    let mut material_open_id: Option<u64> = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let active_id = app.active_id;
         let characters = app.project.characters.clone();
@@ -303,6 +305,40 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         if ui.add(egui::TextEdit::singleline(&mut created_at).id(created_at_id)).changed() || created_at_deleted {
                             node.comment_created_at = (!created_at.trim().is_empty()).then_some(created_at);
                         }
+                    }
+                    if node.kind == NodeKind::Material {
+                        ui.label(t(app.lang, "props.material_kind"));
+                        let inferred = node.material_path.as_deref().map(crate::graph::infer_material_kind).unwrap_or_default();
+                        let mut kind = node.material_kind.unwrap_or(inferred);
+                        let previous = kind;
+                        egui::ComboBox::from_id_salt(("material_kind", id)).selected_text(material_kind_label(kind, app.lang)).show_ui(ui, |ui| {
+                            for option in [
+                                crate::graph::MaterialKind::Image,
+                                crate::graph::MaterialKind::Audio,
+                                crate::graph::MaterialKind::Storyboard,
+                                crate::graph::MaterialKind::Other,
+                            ] {
+                                ui.selectable_value(&mut kind, option, material_kind_label(option, app.lang));
+                            }
+                        });
+                        if kind != previous {
+                            node.material_kind = Some(kind);
+                        }
+                        ui.label(t(app.lang, "props.material_path"));
+                        let path_text = node.material_path.clone().unwrap_or_else(|| t(app.lang, "props.material_none").to_string());
+                        ui.add(egui::Label::new(egui::RichText::new(path_text).small()).wrap());
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button(t(app.lang, "props.material_pick")).clicked() {
+                                material_pick_id = Some(id);
+                            }
+                            if ui.add_enabled(node.material_path.is_some(), egui::Button::new(t(app.lang, "props.material_open"))).clicked() {
+                                material_open_id = Some(id);
+                            }
+                            if ui.add_enabled(node.material_path.is_some(), egui::Button::new(t(app.lang, "props.material_clear"))).clicked() {
+                                node.material_path = None;
+                                node.material_kind = None;
+                            }
+                        });
                     }
                     if node.kind == NodeKind::Dialogue && ui.button(t(app.lang, "dialogue.open_editor")).clicked() {
                         app.focus_mode = true;
@@ -411,6 +447,12 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                 }
             }
         }
+        if let Some(id) = material_pick_id {
+            app.pick_material_file(id);
+        }
+        if let Some(id) = material_open_id {
+            app.open_material_externally(id);
+        }
         let (words, minutes) = app.word_count_and_read_time();
         ui.label(format!("{}: {}  |  {}: ~{} {}", t(app.lang, "props.words"), words, t(app.lang, "props.read"), minutes, t(app.lang, "props.min")));
         if ui.add_sized([ui.available_width(), 26.0], egui::Button::new(t(app.lang, "props.skeleton"))).clicked() {
@@ -434,6 +476,16 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
             app.sprint.start();
         }
     });
+}
+
+fn material_kind_label(kind: crate::graph::MaterialKind, lang: crate::i18n::Lang) -> &'static str {
+    let key = match kind {
+        crate::graph::MaterialKind::Image => "material.kind_image",
+        crate::graph::MaterialKind::Audio => "material.kind_audio",
+        crate::graph::MaterialKind::Storyboard => "material.kind_storyboard",
+        crate::graph::MaterialKind::Other => "material.kind_other",
+    };
+    t(lang, key)
 }
 
 pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
@@ -472,7 +524,7 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
             if choice_source {
                 branches.push((NodeKind::Option, "create.option"));
             }
-            let attached = [(NodeKind::Comment, "create.comment")];
+            let attached = [(NodeKind::Comment, "create.comment"), (NodeKind::Material, "create.material")];
             for (group_key, nodes) in [
                 ("create.group_spine", spine.as_slice()),
                 ("create.group_branch", branches.as_slice()),
@@ -481,7 +533,9 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 let visible: Vec<_> = nodes
                     .iter()
                     .copied()
-                    .filter(|(kind, _)| !title_page_source || matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment))
+                    .filter(|(kind, _)| {
+                        !title_page_source || matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment | NodeKind::Material)
+                    })
                     .collect();
                 if visible.is_empty() {
                     continue;

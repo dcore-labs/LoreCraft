@@ -26,10 +26,11 @@ pub enum NodeKind {
     Dialogue,
     Jump,
     Comment,
+    Material,
 }
 
 impl NodeKind {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::TitlePage,
         Self::Scene,
         Self::Quest,
@@ -43,6 +44,7 @@ impl NodeKind {
         Self::Dialogue,
         Self::Jump,
         Self::Comment,
+        Self::Material,
     ];
 
     pub fn is_spine(self) -> bool {
@@ -52,7 +54,7 @@ impl NodeKind {
         matches!(self, Self::End | Self::Jump)
     }
     pub fn is_attached(self) -> bool {
-        matches!(self, Self::Comment)
+        matches!(self, Self::Comment | Self::Material)
     }
     pub fn english_name(self) -> &'static str {
         match self {
@@ -69,7 +71,26 @@ impl NodeKind {
             NodeKind::Dialogue => "Dialogue",
             NodeKind::Jump => "Jump",
             NodeKind::Comment => "Comment",
+            NodeKind::Material => "Material",
         }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum MaterialKind {
+    Image,
+    Audio,
+    Storyboard,
+    #[default]
+    Other,
+}
+
+pub fn infer_material_kind(path: &str) -> MaterialKind {
+    let ext = path.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("").to_lowercase();
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif" => MaterialKind::Image,
+        "wav" | "mp3" | "ogg" | "flac" | "m4a" => MaterialKind::Audio,
+        _ => MaterialKind::Other,
     }
 }
 
@@ -136,6 +157,10 @@ pub struct GraphNode {
     #[serde(default)]
     pub comment_note: Option<String>,
     #[serde(default)]
+    pub material_path: Option<String>,
+    #[serde(default)]
+    pub material_kind: Option<MaterialKind>,
+    #[serde(default)]
     pub lore_hidden: bool,
     #[serde(default)]
     pub gameplay_hidden: bool,
@@ -177,6 +202,8 @@ impl GraphNode {
             gameplay_note: None,
             reference_note: None,
             comment_note: None,
+            material_path: None,
+            material_kind: None,
             lore_hidden: false,
             gameplay_hidden: false,
             reference_hidden: false,
@@ -516,7 +543,7 @@ impl LoreCraftProject {
         let mut queue: VecDeque<u64> = self
             .nodes
             .iter()
-            .filter(|n| !matches!(n.kind, NodeKind::Quest | NodeKind::Todo | NodeKind::Comment) && !incoming.contains(&n.id))
+            .filter(|n| !matches!(n.kind, NodeKind::Quest | NodeKind::Todo | NodeKind::Comment | NodeKind::Material) && !incoming.contains(&n.id))
             .map(|n| n.id)
             .collect();
         while let Some(id) = queue.pop_front() {
@@ -525,7 +552,8 @@ impl LoreCraftProject {
             }
             if let Some(node) = self.node(id) {
                 for target in node.outputs.iter().filter_map(|p| p.target).chain(node.redirect_target) {
-                    if self.node(target).is_some_and(|n| !matches!(n.kind, NodeKind::Quest | NodeKind::Todo | NodeKind::Comment)) {
+                    if self.node(target).is_some_and(|n| !matches!(n.kind, NodeKind::Quest | NodeKind::Todo | NodeKind::Comment | NodeKind::Material))
+                    {
                         queue.push_back(target);
                     }
                 }
@@ -755,6 +783,41 @@ mod chronicle_tests {
         let project = crate::storage::parse_project(r#"{"version":2,"nodes":[{"id":1,"kind":"Comment","title":"Note"}]}"#).unwrap();
         assert_eq!(project.nodes[0].comment_author, None);
         assert_eq!(project.nodes[0].comment_created_at, None);
+    }
+
+    #[test]
+    fn material_node_round_trips_and_parses_legacy_defaults() {
+        assert!(NodeKind::Material.is_attached());
+        assert!(!NodeKind::Material.is_spine());
+        assert!(!NodeKind::Material.is_terminal());
+        let mut project = LoreCraftProject::new_empty("Example");
+        let material = project.add_node(NodeKind::Material, "Concept Art", [0.0, 0.0]);
+        let node = project.node_mut(material).unwrap();
+        node.material_path = Some("Example_assets/cover.png".into());
+        node.material_kind = Some(MaterialKind::Image);
+        let json = serde_json::to_string(&project).unwrap();
+        let loaded = crate::storage::parse_project(&json).unwrap();
+        let loaded_node = loaded.node(material).unwrap();
+        assert_eq!(loaded_node.kind, NodeKind::Material);
+        assert_eq!(loaded_node.material_path.as_deref(), Some("Example_assets/cover.png"));
+        assert_eq!(loaded_node.material_kind, Some(MaterialKind::Image));
+        assert!(loaded.hidden_in_reading_mode().contains(&material));
+        let legacy = crate::storage::parse_project(r#"{"version":2,"nodes":[{"id":1,"kind":"Material","title":"Ref"}]}"#).unwrap();
+        assert_eq!(legacy.nodes[0].material_path, None);
+        assert_eq!(legacy.nodes[0].material_kind, None);
+    }
+
+    #[test]
+    fn infer_material_kind_uses_extension_case_insensitively() {
+        for path in ["art.png", "photo.JPG", "scan.jpeg", "anim.webp", "sprite.bmp", "loop.gif", "dir/with.dot/img.PNG"] {
+            assert_eq!(infer_material_kind(path), MaterialKind::Image, "{path}");
+        }
+        for path in ["theme.wav", "theme.MP3", "voice.ogg", "master.flac", "cue.m4a"] {
+            assert_eq!(infer_material_kind(path), MaterialKind::Audio, "{path}");
+        }
+        for path in ["notes.txt", "board.storyboard", "no_extension", ""] {
+            assert_eq!(infer_material_kind(path), MaterialKind::Other, "{path}");
+        }
     }
 
     #[test]
