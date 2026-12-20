@@ -21,6 +21,7 @@ mod properties_ui;
 mod storage;
 mod story_bible;
 mod templates;
+mod text_nav;
 mod theme;
 mod timer;
 mod tree;

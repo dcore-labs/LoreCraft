@@ -6,79 +6,10 @@ use crate::theme;
 use eframe::egui;
 use std::time::Duration;
 
-fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-fn byte_index_for_char(text: &str, char_index: usize) -> usize {
-    text.char_indices().nth(char_index).map(|(index, _)| index).unwrap_or(text.len())
-}
-
-/// Deletes the next word starting at `char_cursor` (a character index, not a byte index)
-/// and returns the new character cursor.
-///
-/// Unicode-aware word matching is used so Cyrillic and other non-ASCII words are not
-/// treated as punctuation/symbol runs.
-pub fn delete_next_word_utf8(text: &mut String, char_cursor: usize) -> usize {
-    let chars: Vec<char> = text.chars().collect();
-    let len = chars.len();
-    let start = char_cursor.min(len);
-    if start >= len {
-        return len;
-    }
-    let mut end = start;
-    while end < len && chars[end].is_whitespace() {
-        end += 1;
-    }
-    if end < len {
-        if is_word_char(chars[end]) {
-            while end < len && is_word_char(chars[end]) {
-                end += 1;
-            }
-        } else {
-            while end < len && !chars[end].is_whitespace() && !is_word_char(chars[end]) {
-                end += 1;
-            }
-        }
-    }
-    let byte_start = byte_index_for_char(text, start);
-    let byte_end = byte_index_for_char(text, end);
-    text.replace_range(byte_start..byte_end, "");
-    start
-}
-
-/// Handles `Ctrl+Delete` for a focused `TextEdit` before egui processes input.
-///
-/// Returns `true` when the key press was handled and its event was consumed.
 pub fn handle_delete_next_word(ui: &egui::Ui, id: egui::Id, text: &mut String) -> bool {
-    let ctx = ui.ctx();
-    if !ctx.memory(|memory| memory.has_focus(id)) {
-        return false;
-    }
-    let triggered = ctx.input(|input| input.modifiers.ctrl && !input.modifiers.shift && !input.modifiers.alt && input.key_pressed(egui::Key::Delete));
-    if !triggered {
-        return false;
-    }
-    ctx.input_mut(|input| {
-        input.events.retain(|event| {
-            !matches!(
-                event,
-                egui::Event::Key {
-                    key: egui::Key::Delete,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } if modifiers.ctrl && !modifiers.shift && !modifiers.alt
-            )
-        });
-    });
-    let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
-    let char_cursor = state.cursor.char_range().map(|range| range.primary.index).unwrap_or_else(|| text.chars().count());
-    let new_cursor = delete_next_word_utf8(text, char_cursor);
-    state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(new_cursor))));
-    state.store(ctx, id);
-    true
+    crate::text_nav::handle_text_nav(ui, id, text)
 }
+
 pub fn render_preferences(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if !app.show_preferences {
         return;
@@ -666,57 +597,57 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
 
 #[cfg(test)]
 mod tests {
-    use super::delete_next_word_utf8;
+    use crate::text_nav::delete_word_forward;
 
     #[test]
     fn deletes_next_word_in_english_sentence() {
-        let mut text = String::from("The quick brown fox");
-        let cursor = delete_next_word_utf8(&mut text, 3);
+        let text = String::from("The quick brown fox");
+        let (text, cursor) = delete_word_forward(&text, 3);
         assert_eq!(text, "The brown fox");
         assert_eq!(cursor, 3);
     }
 
     #[test]
     fn deletes_next_word_in_cyrillic_sentence() {
-        let mut text = String::from("Быстрая коричневая лиса прыгает");
-        let cursor = delete_next_word_utf8(&mut text, 7);
+        let text = String::from("Быстрая коричневая лиса прыгает");
+        let (text, cursor) = delete_word_forward(&text, 7);
         assert_eq!(text, "Быстрая лиса прыгает");
         assert_eq!(cursor, 7);
     }
 
     #[test]
     fn deletes_leading_spaces_before_next_word_without_wiping_line() {
-        let mut text = String::from("one   two three");
-        let cursor = delete_next_word_utf8(&mut text, 3);
+        let text = String::from("one   two three");
+        let (text, cursor) = delete_word_forward(&text, 3);
         assert_eq!(text, "one three");
         assert_eq!(cursor, 3);
     }
 
     #[test]
     fn deletes_only_punctuation_run() {
-        let mut text = String::from("Hello, world!");
-        let cursor = delete_next_word_utf8(&mut text, 5);
+        let text = String::from("Hello, world!");
+        let (text, cursor) = delete_word_forward(&text, 5);
         assert_eq!(text, "Hello world!");
         assert_eq!(cursor, 5);
 
-        let mut text = String::from("Wow!!! Nice");
-        let cursor = delete_next_word_utf8(&mut text, 3);
+        let text = String::from("Wow!!! Nice");
+        let (text, cursor) = delete_word_forward(&text, 3);
         assert_eq!(text, "Wow Nice");
         assert_eq!(cursor, 3);
     }
 
     #[test]
     fn deletes_from_mid_word_to_word_boundary() {
-        let mut text = String::from("Быстрая коричневая лиса");
-        let cursor = delete_next_word_utf8(&mut text, 2);
+        let text = String::from("Быстрая коричневая лиса");
+        let (text, cursor) = delete_word_forward(&text, 2);
         assert_eq!(text, "Бы коричневая лиса");
         assert_eq!(cursor, 2);
     }
 
     #[test]
     fn cursor_at_end_is_noop() {
-        let mut text = String::from("Конец");
-        let cursor = delete_next_word_utf8(&mut text, 5);
+        let text = String::from("Конец");
+        let (text, cursor) = delete_word_forward(&text, 5);
         assert_eq!(text, "Конец");
         assert_eq!(cursor, 5);
     }
