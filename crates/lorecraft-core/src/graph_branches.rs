@@ -127,6 +127,12 @@ impl LoreCraftProject {
         self.nodes.iter().find_map(|parent| (parent.id != id && parent.outputs.iter().any(|port| port.target == Some(id))).then_some(parent.id))
     }
 
+    /// World-space anchor for a drawing node: its parent's top-left corner, or its own as fallback.
+    pub fn drawing_anchor_pos(&self, drawing_id: u64) -> Option<[f32; 2]> {
+        let drawing = self.node(drawing_id)?;
+        Some(self.parent_of(drawing_id).and_then(|id| self.node(id)).map(|parent| parent.pos).unwrap_or(drawing.pos))
+    }
+
     fn sibling_swap_indices(&self, id: u64, delta: isize) -> Option<(usize, usize, usize)> {
         let (parent_index, parent) =
             self.nodes.iter().enumerate().find(|(_, parent)| parent.id != id && parent.outputs.iter().any(|port| port.target == Some(id)))?;

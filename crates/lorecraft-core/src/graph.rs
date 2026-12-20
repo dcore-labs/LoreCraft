@@ -136,7 +136,44 @@ pub struct DialogueLine {
 pub struct DrawingStroke {
     pub color: [u8; 4],
     pub width: f32,
+    /// World-space offsets (dx, dy) relative to the parent node's top-left corner (parent.pos).
+    /// World-space offsets mean expanding or widening the parent node never stretches or distorts a stroke.
     pub points: Vec<[f32; 2]>,
+}
+
+impl DrawingStroke {
+    /// Maps the stored parent-relative offsets into world coordinates.
+    /// Width and height of the parent are deliberately ignored so resizing never distorts strokes.
+    pub fn world_points(&self, parent_pos: [f32; 2]) -> Vec<[f32; 2]> {
+        self.points.iter().map(|[dx, dy]| [parent_pos[0] + dx, parent_pos[1] + dy]).collect()
+    }
+
+    pub fn resolved_color(&self, paper: bool) -> [u8; 4] {
+        resolve_drawing_ink(self.color, paper)
+    }
+}
+
+/// Returns true for near-neutral ink colors (dark charcoal or near-white) that should adapt to the theme.
+pub fn is_neutral_ink(color: [u8; 4]) -> bool {
+    let max = color[0].max(color[1]).max(color[2]);
+    let min = color[0].min(color[1]).min(color[2]);
+    let brightness = (u16::from(color[0]) + u16::from(color[1]) + u16::from(color[2])) / 3;
+    u16::from(max - min) <= 24 && !(96..=176).contains(&brightness)
+}
+
+/// Makes neutral ink readable on either theme while leaving accent colors untouched.
+pub fn resolve_drawing_ink(color: [u8; 4], paper: bool) -> [u8; 4] {
+    if !is_neutral_ink(color) {
+        return color;
+    }
+    let brightness = (u16::from(color[0]) + u16::from(color[1]) + u16::from(color[2])) / 3;
+    if paper && brightness > 176 {
+        [30, 32, 36, color[3]]
+    } else if !paper && brightness < 96 {
+        [236, 240, 246, color[3]]
+    } else {
+        color
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -877,5 +914,35 @@ mod chronicle_tests {
             })
             .unwrap_or(0);
         assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn drawing_stroke_world_offsets_do_not_change_when_parent_resizes() {
+        let mut project = LoreCraftProject::new_empty("Example");
+        let parent = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).map(|node| node.id).unwrap();
+        let drawing = project.add_typed_branch(parent, NodeKind::Drawing, 300.0, "Sketch", "Sketch").unwrap();
+        let stroke = DrawingStroke { color: [30, 32, 36, 255], width: 4.0, points: vec![[-20.0, 12.0], [80.0, 140.0]] };
+        project.node_mut(drawing).unwrap().drawing_strokes.push(stroke.clone());
+        project.node_mut(parent).unwrap().pos = [120.0, 45.0];
+        let before: Vec<_> = project.node(drawing).unwrap().drawing_strokes.iter().flat_map(|stroke| stroke.world_points([120.0, 45.0])).collect();
+        project.node_mut(parent).unwrap().width = 720.0;
+        project.node_mut(parent).unwrap().content = "Expanded parent height\nwith several lines\nfor a taller card".into();
+        let after: Vec<_> = project.node(drawing).unwrap().drawing_strokes.iter().flat_map(|stroke| stroke.world_points([120.0, 45.0])).collect();
+        assert_eq!(before, after);
+        assert_eq!(project.node(drawing).unwrap().drawing_strokes[0].points, stroke.points);
+    }
+
+    #[test]
+    fn neutral_ink_adapts_between_dark_and_paper_while_accents_stay_unchanged() {
+        let dark_ink = [30, 32, 36, 255];
+        let light_ink = [245, 245, 245, 255];
+        let resolved_dark_ink = resolve_drawing_ink(dark_ink, false);
+        assert!(resolved_dark_ink[0] > 200 && resolved_dark_ink[1] > 200 && resolved_dark_ink[2] > 200);
+        let resolved_light_ink = resolve_drawing_ink(light_ink, true);
+        assert!(resolved_light_ink[0] < 80 && resolved_light_ink[1] < 80 && resolved_light_ink[2] < 80);
+        for accent in [[214, 62, 62, 255], [58, 120, 214, 255], [52, 168, 110, 255], [224, 164, 58, 255]] {
+            assert_eq!(resolve_drawing_ink(accent, false), accent);
+            assert_eq!(resolve_drawing_ink(accent, true), accent);
+        }
     }
 }

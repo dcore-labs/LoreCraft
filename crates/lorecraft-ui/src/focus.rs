@@ -81,7 +81,7 @@ pub fn show(
             if node.kind == NodeKind::Dialogue {
                 ui.add_enabled_ui(!sprint.is_active(), |ui| dialogue_editor(ui, node, characters, lang));
             } else if node.kind == NodeKind::Drawing {
-                ui.add_enabled_ui(!sprint.is_active(), |ui| drawing_editor(ui, node, lang));
+                ui.label(t(lang, "drawing.use_canvas"));
             } else {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     let content_id = egui::Id::new(("focus_content_edit", node.id));
@@ -204,84 +204,4 @@ fn dialogue_editor(ui: &mut egui::Ui, node: &mut GraphNode, characters: &[Charac
         node.prepare_dialogue_edit();
         node.dialogue_lines = lines;
     }
-}
-
-#[derive(Clone, Copy)]
-struct DrawingTool {
-    color_index: usize,
-    width: f32,
-}
-
-fn drawing_editor(ui: &mut egui::Ui, node: &mut GraphNode, lang: Lang) {
-    let palette = crate::theme::palette(ui.ctx());
-    let tool_id = egui::Id::new(("focus_drawing_tool", node.id));
-    let default_index = if palette.paper { 0 } else { 1 };
-    let mut tool = ui.ctx().data(|data| data.get_temp::<DrawingTool>(tool_id)).unwrap_or(DrawingTool { color_index: default_index, width: 4.0 });
-    tool.color_index = tool.color_index.min(crate::node_ui::DRAWING_COLORS.len() - 1);
-    tool.width = tool.width.clamp(1.0, 24.0);
-
-    ui.horizontal_wrapped(|ui| {
-        for (index, color) in crate::node_ui::DRAWING_COLORS.iter().enumerate() {
-            let fill = egui::Color32::from_rgba_unmultiplied(color[0], color[1], color[2], color[3]);
-            let selected = tool.color_index == index;
-            let stroke = egui::Stroke::new(if selected { 2.5_f32 } else { 1.0_f32 }, if selected { palette.accent } else { palette.border });
-            if ui.add(egui::Button::new("").fill(fill).stroke(stroke).min_size(egui::vec2(26.0, 22.0))).clicked() {
-                tool.color_index = index;
-            }
-        }
-        ui.add(egui::Slider::new(&mut tool.width, 1.0..=24.0).step_by(0.5).text(t(lang, "focus.drawing_width")));
-        if ui.add_enabled(!node.drawing_strokes.is_empty(), egui::Button::new(t(lang, "focus.drawing_undo"))).clicked() {
-            node.drawing_strokes.pop();
-        }
-        if ui.add_enabled(!node.drawing_strokes.is_empty(), egui::Button::new(t(lang, "focus.drawing_clear"))).clicked() {
-            node.drawing_strokes.clear();
-        }
-    });
-    ui.ctx().data_mut(|data| data.insert_temp(tool_id, tool));
-
-    let width = ui.available_width().max(1.0);
-    let canvas_height = (ui.available_height() - 90.0).clamp(240.0, 700.0);
-    let (rect, _response) = ui.allocate_exact_size(egui::vec2(width, canvas_height), egui::Sense::click_and_drag());
-    let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, egui::CornerRadius::same(8), crate::node_ui::drawing_surface_color(&palette));
-    painter.rect_stroke(rect, egui::CornerRadius::same(8), egui::Stroke::new(1.0_f32, palette.border), egui::StrokeKind::Inside);
-
-    let drag_id = egui::Id::new(("focus_drawing_drag", node.id));
-    let mut active = ui.ctx().data(|data| data.get_temp::<bool>(drag_id).unwrap_or(false));
-    let (pressed, down, pointer_pos) =
-        ui.input(|input| (input.pointer.primary_pressed(), input.pointer.primary_down(), input.pointer.interact_pos()));
-    let normalize = |pos: egui::Pos2| -> [f32; 2] {
-        [((pos.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0), ((pos.y - rect.top()) / rect.height().max(1.0)).clamp(0.0, 1.0)]
-    };
-    if pressed && pointer_pos.is_some_and(|pos| rect.contains(pos)) {
-        if let Some(pos) = pointer_pos {
-            node.drawing_strokes.push(crate::graph::DrawingStroke {
-                color: crate::node_ui::DRAWING_COLORS[tool.color_index],
-                width: tool.width,
-                points: vec![normalize(pos)],
-            });
-            active = true;
-            ui.ctx().request_repaint();
-        }
-    }
-    if active {
-        if down {
-            if let Some(pos) = pointer_pos {
-                let next = normalize(pos);
-                if let Some(stroke) = node.drawing_strokes.last_mut() {
-                    let last = stroke.points.last().copied().unwrap_or(next);
-                    let dx = next[0] - last[0];
-                    let dy = next[1] - last[1];
-                    if dx * dx + dy * dy > 0.0000025 {
-                        stroke.points.push(next);
-                        ui.ctx().request_repaint();
-                    }
-                }
-            }
-        } else {
-            active = false;
-        }
-    }
-    ui.ctx().data_mut(|data| data.insert_temp(drag_id, active));
-    crate::node_ui::paint_drawing_strokes(&painter, rect.shrink(4.0), &node.drawing_strokes);
 }

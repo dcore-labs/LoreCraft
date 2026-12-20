@@ -329,14 +329,6 @@ fn show_material_content(
 pub const DRAWING_COLORS: [[u8; 4]; 6] =
     [[30, 32, 36, 255], [245, 245, 245, 255], [214, 62, 62, 255], [58, 120, 214, 255], [52, 168, 110, 255], [224, 164, 58, 255]];
 
-pub fn drawing_surface_color(palette: &crate::theme::Palette) -> egui::Color32 {
-    if palette.paper {
-        egui::Color32::from_rgb(255, 252, 243)
-    } else {
-        egui::Color32::from_rgb(34, 37, 44)
-    }
-}
-
 fn smooth_stroke_points(points: &[egui::Pos2]) -> Vec<egui::Pos2> {
     if points.len() < 3 {
         return points.to_vec();
@@ -369,16 +361,16 @@ fn smooth_stroke_points(points: &[egui::Pos2]) -> Vec<egui::Pos2> {
     out
 }
 
-pub fn paint_drawing_strokes(painter: &egui::Painter, rect: egui::Rect, strokes: &[DrawingStroke]) {
-    let width_scale = (rect.width() / 360.0).clamp(0.35, 4.0);
+/// Paints stored parent-relative stroke offsets at `anchor_pos * RENDER_SCALE + offset * RENDER_SCALE`.
+/// Strokes are never clamped to the parent card bounds, so they can extend freely into the margins.
+pub fn paint_drawing_strokes(painter: &egui::Painter, anchor_pos: [f32; 2], strokes: &[DrawingStroke], paper: bool) {
+    let origin = egui::pos2(anchor_pos[0] * RENDER_SCALE, anchor_pos[1] * RENDER_SCALE);
     for stroke in strokes {
-        let color = egui::Color32::from_rgba_unmultiplied(stroke.color[0], stroke.color[1], stroke.color[2], stroke.color[3]);
-        let stroke_width = (stroke.width.max(0.5) * width_scale).max(0.6);
-        let points: Vec<egui::Pos2> = stroke
-            .points
-            .iter()
-            .map(|point| egui::pos2(rect.left() + point[0].clamp(0.0, 1.0) * rect.width(), rect.top() + point[1].clamp(0.0, 1.0) * rect.height()))
-            .collect();
+        let resolved = stroke.resolved_color(paper);
+        let color = egui::Color32::from_rgba_unmultiplied(resolved[0], resolved[1], resolved[2], resolved[3]);
+        let stroke_width = (stroke.width.max(0.5) * RENDER_SCALE).max(0.6);
+        let points: Vec<egui::Pos2> =
+            stroke.points.iter().map(|point| egui::pos2(origin.x + point[0] * RENDER_SCALE, origin.y + point[1] * RENDER_SCALE)).collect();
         if points.is_empty() {
             continue;
         }
@@ -390,19 +382,22 @@ pub fn paint_drawing_strokes(painter: &egui::Painter, rect: egui::Rect, strokes:
     }
 }
 
-fn show_drawing_content(ui: &mut egui::Ui, node: &GraphNode, palette: &crate::theme::Palette) {
-    let width = ui.available_width().max(1.0);
-    let height = (width * 0.68).max(80.0);
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
-    let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, egui::CornerRadius::same((3.0 * RENDER_SCALE) as u8), drawing_surface_color(palette));
-    painter.rect_stroke(
-        rect,
-        egui::CornerRadius::same((3.0 * RENDER_SCALE) as u8),
-        egui::Stroke::new(RENDER_SCALE, palette.border),
-        egui::StrokeKind::Inside,
-    );
-    paint_drawing_strokes(&painter, rect.shrink(2.0 * RENDER_SCALE), &node.drawing_strokes);
+pub fn drawing_edit_request_id() -> egui::Id {
+    egui::Id::new("drawing_edit_request")
+}
+
+fn show_drawing_content(ui: &mut egui::Ui, node: &mut GraphNode, lang: crate::i18n::Lang) {
+    let count = node.drawing_strokes.len();
+    ui.label(format!("{}: {}", crate::i18n::t(lang, "props.drawing_strokes"), count));
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(crate::i18n::t(lang, "props.drawing_edit")).clicked() {
+            let id = node.id;
+            ui.ctx().data_mut(|data| data.insert_temp(drawing_edit_request_id(), id));
+        }
+        if ui.add_enabled(count > 0, egui::Button::new(crate::i18n::t(lang, "props.drawing_clear"))).clicked() {
+            node.drawing_strokes.clear();
+        }
+    });
 }
 
 pub fn show_node_content(
@@ -503,7 +498,7 @@ pub fn show_node_content(
                     show_material_content(ui, node, lang, project_path, &palette);
                 }
                 if node.kind == NodeKind::Drawing {
-                    show_drawing_content(ui, node, &palette);
+                    show_drawing_content(ui, node, lang);
                 }
                 if node.kind == NodeKind::Chapter {
                     let title = node.title.to_uppercase();

@@ -178,7 +178,15 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
         Screen::Welcome => welcome::show(app, ui),
         Screen::Editor => {
             if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
-                app.focus_mode = !app.focus_mode;
+                if let Some(id) = app.active_id.filter(|id| app.project.node(*id).is_some_and(|node| node.kind == crate::graph::NodeKind::Drawing)) {
+                    if app.editing_drawing_id == Some(id) {
+                        app.stop_drawing_edit();
+                    } else {
+                        app.start_drawing_edit(id);
+                    }
+                } else {
+                    app.focus_mode = !app.focus_mode;
+                }
             }
             if app.focus_mode {
                 let (words, minutes) = app.word_count_and_read_time();
@@ -213,6 +221,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     &mut app.project,
                     &mut app.canvas,
                     &mut app.active_id,
+                    &mut app.editing_drawing_id,
                     app.lang,
                     app.reading_mode,
                     app.show_structure,
@@ -231,6 +240,12 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                         canvas::CanvasAction::Delete(id) => {
                             app.active_id = Some(id);
                             app.delete_active_node();
+                        }
+                        canvas::CanvasAction::EditDrawing(id) => {
+                            app.start_drawing_edit(id);
+                        }
+                        canvas::CanvasAction::DrawingStrokeFinished => {
+                            app.history.record(&app.project, app.active_id);
                         }
                     }
                 }

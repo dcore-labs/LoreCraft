@@ -275,5 +275,11 @@
   "focus.drawing_undo": "Undo Stroke",
   "focus.drawing_clear": "Clear",
   "focus.drawing_width": "Stroke width",
+  "drawing.title": "Pencil",
+  "drawing.ink": "Ink",
+  "drawing.done": "Done",
+  "drawing.editing": "Drawing sketched around the parent node. Drag anywhere on the canvas.",
+  "drawing.use_canvas": "Open this drawing on the canvas with F11 or the Edit Sketch button.",
+  "material.save_first": "Save the project first so the material can be copied into its assets folder and stored as a relative path.",
   "bible.tab_drawings": "Drawings"
 }

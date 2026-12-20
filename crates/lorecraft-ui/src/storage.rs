@@ -136,6 +136,28 @@ pub fn copy_material_into_project(project_path: &Path, source: &Path) -> Result<
     Ok(format!("{directory_name}/{file_name}"))
 }
 
+/// Converts any stored material path into a clean project-relative path for saving.
+/// Absolute paths inside the project folder are rebased; external absolute paths are copied
+/// into `<project_stem>_assets/`. Returns `None` only when the path is empty or cannot be copied.
+pub fn relative_material_path(project_path: &Path, stored_path: &str) -> Option<String> {
+    let trimmed = stored_path.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let path = Path::new(trimmed);
+    if path.is_relative() {
+        return Some(trimmed.replace('\\', "/"));
+    }
+    if let Some(parent) = project_path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        if let Ok(relative) = path.strip_prefix(parent) {
+            if let Some(relative) = relative.to_str() {
+                return Some(relative.replace('\\', "/"));
+            }
+        }
+    }
+    copy_material_into_project(project_path, path).ok()
+}
+
 /// Resolves a stored material path against the project directory when needed.
 pub fn resolve_material_path(project_path: Option<&Path>, stored_path: &str) -> PathBuf {
     let path = Path::new(stored_path);
@@ -196,6 +218,23 @@ mod asset_tests {
         assert_eq!(resolve_material_path(Some(&project_path), &first), assets.join("cover.png"));
         let absolute = root.join("external.png");
         assert_eq!(resolve_material_path(Some(&project_path), &absolute.to_string_lossy()), absolute);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn relative_material_path_never_leaks_absolute_paths() {
+        let root = temp_dir("relative");
+        let project_path = root.join("Story.lorecraft");
+        let source = root.join("art").join("cover.png");
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::write(&source, b"image").unwrap();
+        let relative = relative_material_path(&project_path, &source.to_string_lossy()).unwrap();
+        assert!(!Path::new(&relative).is_absolute());
+        assert_eq!(relative, "art/cover.png");
+        assert_eq!(relative_material_path(&project_path, "Story_assets/cover.png").as_deref(), Some("Story_assets/cover.png"));
+        let assets_file = project_assets_dir(&project_path).unwrap().join("cover.png");
+        let inside = relative_material_path(&project_path, &assets_file.to_string_lossy()).unwrap();
+        assert_eq!(inside, "Story_assets/cover.png");
         fs::remove_dir_all(root).unwrap();
     }
 }

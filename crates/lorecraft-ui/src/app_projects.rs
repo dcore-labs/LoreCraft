@@ -74,6 +74,7 @@ impl LoreCraftApp {
         self.mark_saved_snapshot();
         self.has_open_project = true;
         self.focus_mode = false;
+        self.editing_drawing_id = None;
         self.playtest.open = false;
     }
 
@@ -103,6 +104,7 @@ impl LoreCraftApp {
                 }
                 self.has_open_project = true;
                 self.focus_mode = false;
+                self.editing_drawing_id = None;
                 self.playtest.open = false;
             }
             Err(err) => self.status_msg = err,
@@ -129,6 +131,13 @@ impl LoreCraftApp {
         if is_new {
             self.project.project_name =
                 path.file_stem().and_then(|s| s.to_str()).unwrap_or_else(|| crate::i18n::t(self.lang, "tab.untitled")).to_string();
+        }
+        for node in &mut self.project.nodes {
+            if let Some(stored) = node.material_path.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(str::to_string) {
+                node.material_path = storage::relative_material_path(&path, &stored);
+            } else {
+                node.material_path = None;
+            }
         }
         match storage::save_project(&path, &self.project) {
             Ok(()) => {

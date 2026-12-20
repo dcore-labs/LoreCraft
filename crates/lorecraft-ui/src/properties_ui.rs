@@ -201,6 +201,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     }
     let mut material_pick_id: Option<u64> = None;
     let mut material_open_id: Option<u64> = None;
+    let mut drawing_edit_request: Option<u64> = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let active_id = app.active_id;
         let characters = app.project.characters.clone();
@@ -344,12 +345,13 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         app.focus_mode = true;
                     }
                     if node.kind == NodeKind::Drawing {
-                        ui.label(format!("{}: {}", t(app.lang, "props.drawing_strokes"), node.drawing_strokes.len()));
+                        let stroke_count = node.drawing_strokes.len();
+                        ui.label(format!("{}: {}", t(app.lang, "props.drawing_strokes"), stroke_count));
                         ui.horizontal_wrapped(|ui| {
                             if ui.button(t(app.lang, "props.drawing_edit")).clicked() {
-                                app.focus_mode = true;
+                                drawing_edit_request = Some(id);
                             }
-                            if ui.add_enabled(!node.drawing_strokes.is_empty(), egui::Button::new(t(app.lang, "props.drawing_clear"))).clicked() {
+                            if ui.add_enabled(stroke_count > 0, egui::Button::new(t(app.lang, "props.drawing_clear"))).clicked() {
                                 node.drawing_strokes.clear();
                             }
                         });
@@ -457,6 +459,9 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     }
                 }
             }
+        }
+        if let Some(id) = drawing_edit_request {
+            app.start_drawing_edit(id);
         }
         if let Some(id) = material_pick_id {
             app.pick_material_file(id);

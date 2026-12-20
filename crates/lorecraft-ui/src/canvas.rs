@@ -1,5 +1,5 @@
 use crate::canvas_draw::{attached_input_pos, draw_attached_bus_curve, draw_attached_curve, draw_curve, draw_grid, input_pos};
-use crate::canvas_nav::center_on;
+use crate::canvas_nav::{center_on, center_on_with_margin_target, CameraTransition};
 use crate::graph::{LoreCraftProject, NodeKind};
 use crate::node_ui::{show_node_content, show_wing, RENDER_SCALE, WING_GAP, WING_W};
 use crate::theme;
@@ -11,6 +11,8 @@ pub enum CanvasAction {
     CreateBranch(u64),
     Rename(u64),
     Delete(u64),
+    EditDrawing(u64),
+    DrawingStrokeFinished,
 }
 
 pub struct CanvasState {
@@ -22,6 +24,8 @@ pub struct CanvasState {
     pub pending_add: bool,
     pub pending_center_active: bool,
     pub pending_center_id: Option<u64>,
+    pub pending_center_margin_id: Option<u64>,
+    camera_transition: Option<CameraTransition>,
     layout_signature: Option<u64>,
     pub last_zoom: f32,
     pub last_canvas_size: egui::Vec2,
@@ -38,6 +42,8 @@ impl Default for CanvasState {
             pending_add: false,
             pending_center_active: false,
             pending_center_id: None,
+            pending_center_margin_id: None,
+            camera_transition: None,
             layout_signature: None,
             last_zoom: 1.0,
             last_canvas_size: egui::Vec2::ZERO,
@@ -92,6 +98,7 @@ pub fn show(
     project: &mut LoreCraftProject,
     state: &mut CanvasState,
     active_id: &mut Option<u64>,
+    editing_drawing_id: &mut Option<u64>,
     lang: crate::i18n::Lang,
     reading_mode: bool,
     show_structure: bool,
@@ -128,12 +135,34 @@ pub fn show(
     }
     if state.pending_center_active {
         state.pending_center_active = false;
+        state.camera_transition = None;
         if let Some(id) = *active_id {
             center_on(project, state, rect, id);
         }
     }
+    if let Some(id) = state.pending_center_margin_id.take() {
+        let now = ctx.input(|input| input.time);
+        if let Some((to_center, to_size)) = center_on_with_margin_target(project, state, rect, id) {
+            state.camera_transition = Some(CameraTransition::new(state.scene_rect, to_center, to_size, now));
+            ctx.request_repaint();
+        }
+    }
     if let Some(id) = state.pending_center_id.take() {
+        state.camera_transition = None;
         center_on(project, state, rect, id);
+    }
+    if let Some(transition) = state.camera_transition {
+        let now = ctx.input(|input| input.time);
+        let (center, size) = transition.sample(now);
+        state.scene_rect = egui::Rect::from_center_size(center, size);
+        let zoom = rect.width() / state.scene_rect.width().max(1.0) * RENDER_SCALE;
+        project.zoom = zoom.clamp(0.25, 2.0);
+        if transition.is_finished(now) {
+            state.camera_transition = None;
+        } else {
+            state.camera_transition = Some(transition);
+            ctx.request_repaint();
+        }
     }
 
     use std::hash::{Hash, Hasher};
@@ -152,6 +181,9 @@ pub fn show(
     reading_mode.hash(&mut signature);
     let signature = signature.finish();
     let hidden = if reading_mode { project.hidden_in_reading_mode() } else { Default::default() };
+    if reading_mode || !editing_drawing_id.as_ref().is_some_and(|id| project.node(*id).is_some_and(|node| node.kind == NodeKind::Drawing)) {
+        *editing_drawing_id = None;
+    }
     let changed_story: std::collections::HashSet<_> = project
         .nodes
         .iter()
@@ -426,16 +458,35 @@ pub fn show(
                     port_painter.circle_stroke(center, 6.0 * RENDER_SCALE, egui::Stroke::new(2.0_f32 * RENDER_SCALE, palette.node_color(node.kind)));
                 }
             }
+            if !reading_mode {
+                let drawing_painter = ui.painter().with_clip_rect(scene_rect);
+                for node in &project.nodes {
+                    if node.kind != NodeKind::Drawing || hidden.contains(&node.id) || node.drawing_strokes.is_empty() {
+                        continue;
+                    }
+                    if let Some(anchor) = project.drawing_anchor_pos(node.id) {
+                        crate::node_ui::paint_drawing_strokes(&drawing_painter, anchor, &node.drawing_strokes, palette.paper);
+                    }
+                }
+            }
             (ports, rects, card_heights)
         });
+    let mut action = context_action;
     if let Some(id) = double_clicked {
         *active_id = Some(id);
-        let edit_id = egui::Id::new(("inspector_content_edit", id));
-        ctx.memory_mut(|m| m.request_focus(edit_id));
-        if let (Some(node), Some(mut edit_state)) = (project.node(id), egui::TextEdit::load_state(&ctx, edit_id)) {
-            edit_state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(node.content.chars().count()))));
-            edit_state.store(&ctx, edit_id);
+        if project.node(id).is_some_and(|node| node.kind == NodeKind::Drawing) {
+            action = Some(CanvasAction::EditDrawing(id));
+        } else {
+            let edit_id = egui::Id::new(("inspector_content_edit", id));
+            ctx.memory_mut(|m| m.request_focus(edit_id));
+            if let (Some(node), Some(mut edit_state)) = (project.node(id), egui::TextEdit::load_state(&ctx, edit_id)) {
+                edit_state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(node.content.chars().count()))));
+                edit_state.store(&ctx, edit_id);
+            }
         }
+    }
+    if let Some(id) = ctx.data_mut(|data| data.remove_temp::<u64>(crate::node_ui::drawing_edit_request_id())) {
+        action = Some(CanvasAction::EditDrawing(id));
     }
     let (ports, rects, card_heights) = scene_response.inner;
     state.port_pos = ports;
@@ -459,7 +510,161 @@ pub fn show(
         state.layout_signature = Some(signature);
         ctx.request_repaint();
     }
-    context_action
+
+    if !reading_mode {
+        if let Some(drawing_id) = (*editing_drawing_id).filter(|id| project.node(*id).is_some_and(|node| node.kind == NodeKind::Drawing)) {
+            let anchor = project.drawing_anchor_pos(drawing_id).unwrap_or([0.0, 0.0]);
+            let scene_scale =
+                (rect.width() / state.scene_rect.width().max(1.0)).min(rect.height() / state.scene_rect.height().max(1.0)).clamp(0.125, 1.0);
+            let to_offset = |global: egui::Pos2| -> [f32; 2] {
+                let scene = state.scene_rect.center() + (global - rect.center()) / scene_scale;
+                [scene.x / RENDER_SCALE - anchor[0], scene.y / RENDER_SCALE - anchor[1]]
+            };
+            let tool_id = egui::Id::new("drawing_canvas_tool");
+            let mut tool = ctx.data(|data| data.get_temp::<(usize, f32)>(tool_id)).unwrap_or((0usize, 4.0_f32));
+            tool.0 = tool.0.min(crate::node_ui::DRAWING_COLORS.len() - 1);
+            tool.1 = tool.1.clamp(1.0, 24.0);
+            let drag_id = egui::Id::new(("drawing_canvas_drag", drawing_id));
+            let mut dragging = ctx.data(|data| data.get_temp::<bool>(drag_id).unwrap_or(false));
+
+            let paper = theme::palette(&ctx).paper;
+            let mut done = false;
+            let toolbar_rect = egui::Area::new(egui::Id::new("drawing_toolbar"))
+                .order(egui::Order::Tooltip)
+                .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 12.0))
+                .show(&ctx, |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(crate::i18n::t(lang, "drawing.title"));
+                            for (index, color) in crate::node_ui::DRAWING_COLORS.iter().enumerate() {
+                                let resolved = crate::graph::resolve_drawing_ink(*color, paper);
+                                let fill = egui::Color32::from_rgba_unmultiplied(resolved[0], resolved[1], resolved[2], resolved[3]);
+                                let selected = tool.0 == index;
+                                let stroke = egui::Stroke::new(
+                                    if selected { 2.5_f32 } else { 1.0_f32 },
+                                    if selected { theme::palette(ui.ctx()).accent } else { theme::palette(ui.ctx()).border },
+                                );
+                                let swatch = ui.add(egui::Button::new("").fill(fill).stroke(stroke).min_size(egui::vec2(26.0, 22.0)));
+                                let clicked = swatch.clicked();
+                                if index == 0 {
+                                    let _ = swatch.on_hover_text(crate::i18n::t(lang, "drawing.ink"));
+                                    ui.label(crate::i18n::t(lang, "drawing.ink"));
+                                }
+                                if clicked {
+                                    tool.0 = index;
+                                }
+                            }
+                            ui.add(egui::Slider::new(&mut tool.1, 1.0..=24.0).step_by(0.5).text(crate::i18n::t(lang, "focus.drawing_width")));
+                            let stroke_count = project.node(drawing_id).map(|node| node.drawing_strokes.len()).unwrap_or(0);
+                            if ui.add_enabled(stroke_count > 0, egui::Button::new(crate::i18n::t(lang, "focus.drawing_undo"))).clicked() {
+                                if let Some(node) = project.node_mut(drawing_id) {
+                                    node.drawing_strokes.pop();
+                                }
+                            }
+                            if ui.add_enabled(stroke_count > 0, egui::Button::new(crate::i18n::t(lang, "focus.drawing_clear"))).clicked() {
+                                if let Some(node) = project.node_mut(drawing_id) {
+                                    node.drawing_strokes.clear();
+                                }
+                            }
+                            if ui.button(crate::i18n::t(lang, "drawing.done")).clicked() {
+                                done = true;
+                            }
+                        });
+                    });
+                })
+                .response
+                .rect;
+
+            let press_flag_id = egui::Id::new("drawing_press_in_toolbar");
+            let primary_down = ctx.input(|input| input.pointer.primary_down());
+            let primary_released = ctx.input(|input| input.pointer.primary_released());
+            let mut press_in_toolbar = ctx.data(|data| data.get_temp::<bool>(press_flag_id).unwrap_or(false));
+            if ctx.input(|input| input.pointer.primary_pressed()) {
+                let press_origin = ctx.input(|input| input.pointer.press_origin());
+                let latest_pos = ctx.input(|input| input.pointer.latest_pos());
+                press_in_toolbar = toolbar_contains_pointer(toolbar_rect, press_origin, latest_pos);
+            }
+
+            let input_response = egui::Area::new(egui::Id::new("drawing_input_area"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(rect.min)
+                .show(&ctx, |ui| {
+                    ui.set_min_size(rect.size());
+                    ui.allocate_response(rect.size(), egui::Sense::click_and_drag())
+                })
+                .inner;
+            let mut stroke_finished = false;
+            if input_response.drag_started() && !press_in_toolbar {
+                if let Some(pointer) = input_response.interact_pointer_pos() {
+                    let offset = to_offset(pointer);
+                    if let Some(node) = project.node_mut(drawing_id) {
+                        node.drawing_strokes.push(crate::graph::DrawingStroke {
+                            color: crate::node_ui::DRAWING_COLORS[tool.0],
+                            width: tool.1,
+                            points: vec![offset],
+                        });
+                    }
+                    dragging = true;
+                    ctx.request_repaint();
+                }
+            }
+            if input_response.dragged() && dragging {
+                if let Some(pointer) = input_response.interact_pointer_pos() {
+                    let next = to_offset(pointer);
+                    if let Some(node) = project.node_mut(drawing_id) {
+                        if let Some(stroke) = node.drawing_strokes.last_mut() {
+                            let last = stroke.points.last().copied().unwrap_or(next);
+                            let dx = next[0] - last[0];
+                            let dy = next[1] - last[1];
+                            if dx * dx + dy * dy > 0.25 {
+                                stroke.points.push(next);
+                                ctx.request_repaint();
+                            }
+                        }
+                    }
+                }
+            }
+            if input_response.clicked() && !press_in_toolbar {
+                if let Some(pointer) = input_response.interact_pointer_pos() {
+                    let offset = to_offset(pointer);
+                    if let Some(node) = project.node_mut(drawing_id) {
+                        node.drawing_strokes.push(crate::graph::DrawingStroke {
+                            color: crate::node_ui::DRAWING_COLORS[tool.0],
+                            width: tool.1,
+                            points: vec![offset],
+                        });
+                    }
+                    stroke_finished = true;
+                    ctx.request_repaint();
+                }
+            }
+            let was_dragging = dragging;
+            if !primary_down || input_response.drag_stopped() {
+                dragging = false;
+            }
+            if was_dragging && !dragging {
+                stroke_finished = true;
+            }
+            ctx.data_mut(|data| data.insert_temp(drag_id, dragging));
+            if primary_released || !primary_down {
+                press_in_toolbar = false;
+            }
+            ctx.data_mut(|data| data.insert_temp(press_flag_id, press_in_toolbar));
+
+            ctx.data_mut(|data| data.insert_temp(tool_id, tool));
+            if stroke_finished {
+                action = Some(CanvasAction::DrawingStrokeFinished);
+            }
+            if done {
+                *editing_drawing_id = None;
+            }
+        }
+    }
+    action
+}
+
+fn toolbar_contains_pointer(toolbar_rect: egui::Rect, press_origin: Option<egui::Pos2>, latest_pos: Option<egui::Pos2>) -> bool {
+    press_origin.or(latest_pos).is_some_and(|point| toolbar_rect.contains(point))
 }
 
 fn attached_clusters(project: &LoreCraftProject, hidden: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
@@ -652,6 +857,14 @@ fn draw_structure_clusters(
 mod structure_tests {
     use super::*;
     use crate::graph::NodeKind;
+
+    #[test]
+    fn drawing_toolbar_blocks_pointer_presses_inside_its_rect() {
+        let toolbar = egui::Rect::from_min_size(egui::pos2(100.0, 10.0), egui::vec2(300.0, 50.0));
+        assert!(toolbar_contains_pointer(toolbar, Some(toolbar.center()), None));
+        assert!(!toolbar_contains_pointer(toolbar, Some(egui::pos2(50.0, 50.0)), None));
+        assert!(toolbar_contains_pointer(toolbar, None, Some(toolbar.center())));
+    }
 
     #[test]
     fn material_and_comment_share_parent_attached_cluster() {

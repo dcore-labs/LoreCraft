@@ -11,6 +11,9 @@ impl LoreCraftApp {
             return;
         }
         self.reading_mode = enabled;
+        if enabled {
+            self.editing_drawing_id = None;
+        }
         let hidden = if enabled { self.project.hidden_in_reading_mode() } else { Default::default() };
         let heights = self.canvas.layout_heights(&self.project, self.reading_mode);
         crate::layout::auto_layout_filtered(&mut self.project, &heights, &hidden, self.reading_mode, crate::node_ui::layout_metrics());
@@ -78,6 +81,7 @@ impl LoreCraftApp {
     pub fn back_to_welcome(&mut self) {
         self.sprint.stop();
         self.focus_mode = false;
+        self.editing_drawing_id = None;
         self.playtest.open = false;
         self.recent_files = storage::load_recent();
         self.screen = Screen::Welcome;
@@ -97,10 +101,34 @@ impl LoreCraftApp {
         self.screen = Screen::Welcome;
         self.has_open_project = false;
         self.focus_mode = false;
+        self.editing_drawing_id = None;
         self.playtest.open = false;
     }
 
+    pub fn start_drawing_edit(&mut self, drawing_id: u64) {
+        if !self.project.node(drawing_id).is_some_and(|node| node.kind == NodeKind::Drawing) {
+            return;
+        }
+        if self.reading_mode {
+            self.set_reading_mode(false);
+        }
+        self.focus_mode = false;
+        self.active_id = Some(drawing_id);
+        self.editing_drawing_id = Some(drawing_id);
+        let anchor = self.project.parent_of(drawing_id).unwrap_or(drawing_id);
+        self.canvas.pending_center_margin_id = Some(anchor);
+        self.status_msg = crate::i18n::t(self.lang, "drawing.editing").to_string();
+    }
+
+    pub fn stop_drawing_edit(&mut self) {
+        self.editing_drawing_id = None;
+    }
+
     pub fn pick_material_file(&mut self, node_id: u64) {
+        if self.project_path.is_none() {
+            self.status_msg = crate::i18n::t(self.lang, "material.save_first").to_string();
+            return;
+        }
         let Some(source) = rfd::FileDialog::new()
             .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
             .add_filter("Audio", &["wav", "mp3", "ogg", "flac", "m4a"])
@@ -117,7 +145,7 @@ impl LoreCraftApp {
                     return;
                 }
             },
-            None => source.to_string_lossy().to_string(),
+            None => return,
         };
         let inferred_kind = infer_material_kind(&stored_path);
         if let Some(node) = self.project.node_mut(node_id) {

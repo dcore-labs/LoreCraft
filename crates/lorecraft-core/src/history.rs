@@ -192,6 +192,28 @@ mod tests {
     }
 
     #[test]
+    fn record_snapshots_each_finished_stroke() {
+        use crate::graph::{DrawingStroke, NodeKind};
+        let mut project = LoreCraftProject::new_empty("test");
+        let drawing = project.add_node(NodeKind::Drawing, "Sketch", [0.0, 0.0]);
+        let mut history = HistoryState::new(&project, Some(drawing));
+        let stroke = |x: f32| DrawingStroke { color: [30, 32, 36, 255], width: 4.0, points: vec![[0.0, 0.0], [x, x]] };
+
+        project.node_mut(drawing).unwrap().drawing_strokes.push(stroke(10.0));
+        history.record(&project, Some(drawing));
+        project.node_mut(drawing).unwrap().drawing_strokes.push(stroke(20.0));
+        history.record(&project, Some(drawing));
+
+        let after_one = history.undo().unwrap().0;
+        assert_eq!(after_one.node(drawing).unwrap().drawing_strokes.len(), 1);
+        assert_eq!(after_one.node(drawing).unwrap().drawing_strokes[0].points[1], [10.0, 10.0]);
+        let after_zero = history.undo().unwrap().0;
+        assert!(after_zero.node(drawing).unwrap().drawing_strokes.is_empty());
+        let after_redo = history.redo().unwrap().0;
+        assert_eq!(after_redo.node(drawing).unwrap().drawing_strokes.len(), 1);
+    }
+
+    #[test]
     fn text_edits_commit_after_debounce_and_redo() {
         let project = LoreCraftProject::new_empty("test");
         let mut history = HistoryState::new(&project, Some(1));

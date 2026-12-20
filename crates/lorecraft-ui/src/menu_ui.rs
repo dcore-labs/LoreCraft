@@ -100,7 +100,13 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     ui.close_menu();
                 }
                 if ui.button(crate::i18n::t(app.lang, "menu.focus")).clicked() {
-                    app.focus_mode = !app.focus_mode;
+                    if let Some(id) =
+                        app.active_id.filter(|id| app.project.node(*id).is_some_and(|node| node.kind == crate::graph::NodeKind::Drawing))
+                    {
+                        app.start_drawing_edit(id);
+                    } else {
+                        app.focus_mode = !app.focus_mode;
+                    }
                     ui.close_menu();
                 }
             });

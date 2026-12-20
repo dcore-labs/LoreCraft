@@ -66,6 +66,7 @@ pub struct LoreCraftApp {
     pub allow_close: bool,
     pub has_open_project: bool,
     pub focus_mode: bool,
+    pub editing_drawing_id: Option<u64>,
     pub reading_mode: bool,
     pub show_structure: bool,
     pub playtest: crate::playtest::PlaytestState,
@@ -111,6 +112,7 @@ impl Default for LoreCraftApp {
             allow_close: false,
             has_open_project: false,
             focus_mode: false,
+            editing_drawing_id: None,
             reading_mode: false,
             show_structure: false,
             playtest: Default::default(),
@@ -152,6 +154,9 @@ impl LoreCraftApp {
         self.history.record(&self.project, self.active_id);
         if !self.project.delete_node(id) {
             return;
+        }
+        if self.editing_drawing_id == Some(id) {
+            self.editing_drawing_id = None;
         }
         crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
         self.active_id = self.project.nodes.first().map(|n| n.id);
