@@ -64,6 +64,7 @@ impl LoreCraftApp {
         crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
         self.project_path = None;
         self.canvas = CanvasState::default();
+        self.canvas.prime_story_content(&self.project);
         self.activate_first_node();
         self.reset_history();
         if !self.show_recovery_prompt {
@@ -95,6 +96,7 @@ impl LoreCraftApp {
                 crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
                 self.project_path = Some(path);
                 self.canvas = CanvasState::default();
+                self.canvas.prime_story_content(&self.project);
                 self.activate_first_node();
                 self.screen = Screen::Editor;
                 self.status_msg = crate::i18n::t(self.lang, "status.opened").to_string();
@@ -168,11 +170,7 @@ impl LoreCraftApp {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.has_open_project
-            && !self
-                .saved_project
-                .as_ref()
-                .is_some_and(|saved| self.project.same_content(saved) && self.project.pan == saved.pan && self.project.zoom == saved.zoom)
+        self.has_open_project && !self.saved_project.as_ref().is_some_and(|saved| self.project.same_content(saved))
     }
 }
 
@@ -201,6 +199,82 @@ mod dirty_tests {
     use super::*;
     use crate::characters::{Character, StateChange, StateOp};
     use crate::graph::OptionMode;
+    #[test]
+    fn reopened_freshly_saved_project_is_not_dirty() {
+        use crate::graph::{DrawingStroke, MaterialKind};
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|v| v.as_nanos()).unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("lorecraft_reopen_{}_{}", std::process::id(), stamp));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("story.lorecraft");
+
+        let mut project = LoreCraftProject::new_empty("test");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let choice = project.add_typed_branch(scene, NodeKind::Choice, 300.0, "Branch", "Choice").unwrap();
+        let option = project.node(choice).unwrap().outputs[0].target.unwrap();
+        project.node_mut(choice).unwrap().primary_option_id = Some(option);
+        let material = project.add_typed_branch(scene, NodeKind::Material, 300.0, "Branch", "Material").unwrap();
+        project.node_mut(material).unwrap().material_path = Some("test_assets/cover.png".into());
+        project.node_mut(material).unwrap().material_kind = Some(MaterialKind::Image);
+        let drawing = project.add_typed_branch(scene, NodeKind::Drawing, 300.0, "Branch", "Drawing").unwrap();
+        project.node_mut(drawing).unwrap().drawing_strokes.push(DrawingStroke {
+            color: [30, 32, 36, 255],
+            width: 4.0,
+            points: vec![[0.0, 0.0], [40.0, 60.0]],
+        });
+
+        let mut app = LoreCraftApp { project, project_path: Some(path.clone()), has_open_project: true, ..Default::default() };
+        assert!(app.save_current_project());
+        assert!(!app.is_dirty());
+
+        app.project.nodes[0].title = "Unsaved edit".into();
+        assert!(app.is_dirty());
+
+        app.open_project_from_path(path.clone());
+        assert!(!app.is_dirty());
+        assert_eq!(app.project.node(choice).unwrap().primary_option_id, Some(option));
+        assert_eq!(app.project.node(material).unwrap().material_kind, Some(MaterialKind::Image));
+        assert_eq!(app.project.node(drawing).unwrap().drawing_strokes.len(), 1);
+
+        app.project.nodes[0].title = "User edit after open".into();
+        assert!(app.is_dirty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn first_frame_after_open_does_not_mark_project_dirty() {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|v| v.as_nanos()).unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("lorecraft_frame_{}_{}", std::process::id(), stamp));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("story.lorecraft");
+
+        let mut project = LoreCraftProject::new_empty("test");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        project.node_mut(scene).unwrap().content = "A saved scene with enough words to trigger auto branch creation.".into();
+        let mut app =
+            LoreCraftApp { project, project_path: Some(path.clone()), has_open_project: true, screen: Screen::Editor, ..Default::default() };
+        assert!(app.save_current_project());
+        app.open_project_from_path(path.clone());
+        assert!(!app.is_dirty());
+
+        let ctx = eframe::egui::Context::default();
+        let input = eframe::egui::RawInput {
+            screen_rect: Some(eframe::egui::Rect::from_min_size(eframe::egui::pos2(0.0, 0.0), eframe::egui::vec2(1280.0, 720.0))),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| crate::ui::render(&mut app, ctx));
+        assert!(!app.is_dirty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn camera_changes_do_not_make_project_dirty() {
+        let mut app = LoreCraftApp { project: LoreCraftProject::new_empty("test"), has_open_project: true, ..Default::default() };
+        app.mark_saved_snapshot();
+        app.project.zoom = 0.63;
+        app.project.pan = [12.0, -34.0];
+        assert!(!app.is_dirty());
+    }
+
     #[test]
     fn position_change_does_not_make_project_dirty() {
         let mut app = LoreCraftApp { project: LoreCraftProject::new_empty("test"), has_open_project: true, ..Default::default() };

@@ -63,6 +63,12 @@ impl CanvasState {
         self.layout_signature = None;
     }
 
+    /// Records the loaded project's story fields so the first frame after opening
+    /// does not treat existing content as a new edit and auto-create a branch.
+    pub fn prime_story_content(&mut self, project: &LoreCraftProject) {
+        self.story_content = project.nodes.iter().map(|node| (node.id, (node.content.clone(), node.state_changes.clone()))).collect();
+    }
+
     /// Effective layout height per node: the measured card height with the
     /// deterministic wing height for the requested reading mode.
     pub fn layout_heights(&self, project: &LoreCraftProject, reading_mode: bool) -> HashMap<u64, f32> {

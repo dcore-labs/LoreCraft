@@ -99,6 +99,7 @@ impl LoreCraftApp {
             storage::remove_autosave();
         }
         self.canvas = CanvasState::default();
+        self.canvas.prime_story_content(&self.project);
         self.activate_first_node();
         self.reset_history();
         self.status_msg = crate::i18n::t(self.lang, "status.closed").to_string();
@@ -365,6 +366,7 @@ impl LoreCraftApp {
         crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
         self.project_path = None;
         self.canvas = CanvasState::default();
+        self.canvas.prime_story_content(&self.project);
         self.activate_first_node();
         self.screen = Screen::Editor;
         self.status_msg = crate::i18n::t(self.lang, "status.new_unsaved").to_string();

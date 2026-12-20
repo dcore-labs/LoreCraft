@@ -93,6 +93,7 @@ impl LoreCraftApp {
                 crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
                 self.project_path = storage::load_autosave_source_path();
                 self.canvas = CanvasState::default();
+                self.canvas.prime_story_content(&self.project);
                 self.activate_first_node();
                 self.screen = Screen::Editor;
                 self.has_open_project = true;
