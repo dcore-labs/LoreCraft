@@ -69,10 +69,21 @@ fn initializes_lists_and_calls_all_tools() {
     assert_eq!(responses.len(), requests.len() - 1);
     assert_eq!(responses[0]["result"]["protocolVersion"], "2025-06-18");
     let tools = responses[1]["result"]["tools"].as_array().expect("tools");
-    assert_eq!(tools.len(), 3);
-    for (tool, name) in tools.iter().zip(["lorecraft_validate", "lorecraft_stats", "lorecraft_export"]) {
+    assert_eq!(tools.len(), 8);
+    let expected = [
+        "lorecraft_validate",
+        "lorecraft_stats",
+        "lorecraft_export",
+        "lorecraft_list_nodes",
+        "lorecraft_get_node",
+        "lorecraft_create_node",
+        "lorecraft_update_node",
+        "lorecraft_delete_node",
+    ];
+    for (index, (tool, name)) in tools.iter().zip(expected).enumerate() {
         assert_eq!(tool["name"], name);
-        assert_eq!(tool["annotations"]["readOnlyHint"], true);
+        // Read tools are read-only; create/update/delete are read/write
+        assert_eq!(tool["annotations"]["readOnlyHint"], index < 5);
     }
     assert_eq!(content(&responses[2])["valid"], true);
     assert!(content(&responses[2])["diagnostics"].is_array());
@@ -97,4 +108,72 @@ fn reports_errors_without_stopping_the_stream() {
     assert_eq!(responses[2]["result"]["isError"], true);
     assert_eq!(responses[3]["result"]["isError"], true);
     assert!(responses[4]["result"]["tools"].is_array());
+}
+
+#[test]
+fn creates_lists_gets_updates_and_deletes_a_node() {
+    let fixture = Fixture::new();
+    let path = fixture.0.to_str().expect("UTF-8 path");
+    // Create a new scene as child of the initial scene (id 2)
+    let create_resp = exchange(&[request(
+        1,
+        "tools/call",
+        json!({
+            "name": "lorecraft_create_node",
+            "arguments": {"path": path, "kind": "Scene", "title": "New Scene", "body": "Hello world", "parent_id": 2}
+        }),
+    )])[0]
+        .clone();
+    assert_eq!(create_resp["result"]["isError"], false, "{create_resp}");
+    let node_id = content(&create_resp)["node_id"].as_u64().expect("node_id is u64");
+
+    let responses = exchange(&[
+        request(2, "tools/call", json!({"name": "lorecraft_list_nodes", "arguments": {"path": path}})),
+        request(3, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": node_id}})),
+        request(
+            4,
+            "tools/call",
+            json!({
+                "name": "lorecraft_update_node",
+                "arguments": {"path": path, "node_id": node_id, "title": "Renamed Scene", "body": "Updated body"}
+            }),
+        ),
+        request(5, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": node_id}})),
+        request(6, "tools/call", json!({"name": "lorecraft_delete_node", "arguments": {"path": path, "node_id": node_id}})),
+        request(7, "tools/call", json!({"name": "lorecraft_list_nodes", "arguments": {"path": path}})),
+    ]);
+    for response in &responses {
+        assert_eq!(response["result"]["isError"], false, "{response}");
+    }
+    let listed = content(&responses[0])["nodes"].as_array().expect("nodes").clone();
+    assert!(listed.iter().any(|node| node["id"] == node_id && node["title"] == "New Scene"));
+    let created = content(&responses[1]);
+    assert_eq!(created["title"], "New Scene");
+    assert_eq!(created["content"], "Hello world");
+    assert_eq!(content(&responses[2])["success"], true);
+    let updated = content(&responses[3]);
+    assert_eq!(updated["title"], "Renamed Scene");
+    assert_eq!(updated["content"], "Updated body");
+    assert_eq!(content(&responses[4])["success"], true);
+    let after_delete = content(&responses[5])["nodes"].as_array().expect("nodes").clone();
+    assert!(!after_delete.iter().any(|node| node["id"] == node_id));
+}
+
+#[test]
+fn reports_clean_tool_errors_for_invalid_requests() {
+    let fixture = Fixture::new();
+    let path = fixture.0.to_str().expect("UTF-8 path");
+    let responses = exchange(&[
+        request(1, "tools/call", json!({"name": "lorecraft_list_nodes", "arguments": {"path": "missing-file.lorecraft"}})),
+        request(2, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": 999}})),
+        request(3, "tools/call", json!({"name": "lorecraft_create_node", "arguments": {"path": path, "kind": "Bogus", "title": "Bad"}})),
+        request(4, "tools/call", json!({"name": "lorecraft_delete_node", "arguments": {"path": path, "node_id": 999}})),
+    ]);
+    for response in &responses {
+        assert_eq!(response["result"]["isError"], true, "{response}");
+        assert!(!response["result"]["content"][0]["text"].as_str().expect("error text").is_empty());
+    }
+    assert!(responses[0]["result"]["content"][0]["text"].as_str().expect("error").contains("Project read failed"));
+    assert!(responses[1]["result"]["content"][0]["text"].as_str().expect("error").contains("999"));
+    assert!(responses[2]["result"]["content"][0]["text"].as_str().expect("error").contains("Invalid node kind"));
 }

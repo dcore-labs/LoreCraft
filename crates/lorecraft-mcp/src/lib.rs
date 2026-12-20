@@ -27,6 +27,54 @@ fn tools() -> Value {
             "description": "Export a LoreCraft project as text in the response.",
             "inputSchema": schema(json!({"path": path, "format": {"type": "string", "enum": FORMATS}}), json!(["path", "format"])),
             "annotations": {"readOnlyHint": true}
+        },
+        {
+            "name": "lorecraft_list_nodes",
+            "description": "Return compact JSON list of nodes in a LoreCraft project.",
+            "inputSchema": schema(json!({"path": path}), json!(["path"])),
+            "annotations": {"readOnlyHint": true}
+        },
+        {
+            "name": "lorecraft_get_node",
+            "description": "Return full details for a single node by node_id.",
+            "inputSchema": schema(json!({"path": path, "node_id": {"type": "integer"}}), json!(["path", "node_id"])),
+            "annotations": {"readOnlyHint": true}
+        },
+        {
+            "name": "lorecraft_create_node",
+            "description": "Create a new node, validate, and save atomically.",
+            "inputSchema": schema(
+                json!({
+                    "path": path,
+                    "kind": {"type": "string"},
+                    "title": {"type": "string"},
+                    "body": {"type": "string"},
+                    "parent_id": {"type": "integer"}
+                }),
+                json!(["path", "kind", "title"])
+            ),
+            "annotations": {"readOnlyHint": false}
+        },
+        {
+            "name": "lorecraft_update_node",
+            "description": "Update title, body, or primary_option_id on an existing node, validate, and save atomically.",
+            "inputSchema": schema(
+                json!({
+                    "path": path,
+                    "node_id": {"type": "integer"},
+                    "title": {"type": "string"},
+                    "body": {"type": "string"},
+                    "primary_option_id": {"type": "integer"}
+                }),
+                json!(["path", "node_id"])
+            ),
+            "annotations": {"readOnlyHint": false}
+        },
+        {
+            "name": "lorecraft_delete_node",
+            "description": "Remove a node by node_id, validate, and save atomically.",
+            "inputSchema": schema(json!({"path": path, "node_id": {"type": "integer"}}), json!(["path", "node_id"])),
+            "annotations": {"readOnlyHint": false}
         }
     ])
 }
@@ -45,6 +93,33 @@ struct ExportArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NodeIdArgs {
+    path: String,
+    node_id: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateNodeArgs {
+    path: String,
+    kind: String,
+    title: String,
+    body: Option<String>,
+    parent_id: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateNodeArgs {
+    path: String,
+    node_id: u64,
+    title: Option<String>,
+    body: Option<String>,
+    primary_option_id: Option<u64>,
+}
+
+#[derive(Deserialize)]
 struct CallParams {
     name: String,
     #[serde(default = "empty_object")]
@@ -57,15 +132,16 @@ fn empty_object() -> Value {
 
 fn call_tool(params: CallParams) -> Result<Value, String> {
     match params.name.as_str() {
-        "lorecraft_validate" | "lorecraft_stats" => {
+        "lorecraft_validate" => {
             let args: PathArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
             let project = storage::read_project(Path::new(&args.path))?;
-            if params.name == "lorecraft_validate" {
-                let diagnostics = project.validate();
-                Ok(json!({"valid": diagnostics.is_empty(), "diagnostics": diagnostics}))
-            } else {
-                serde_json::to_value(reports::ProjectStats::from_project(&project)).map_err(|e| format!("Stats serialization failed: {e}"))
-            }
+            let diagnostics = project.validate();
+            Ok(json!({"valid": diagnostics.is_empty(), "diagnostics": diagnostics}))
+        }
+        "lorecraft_stats" => {
+            let args: PathArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
+            let project = storage::read_project(Path::new(&args.path))?;
+            serde_json::to_value(reports::ProjectStats::from_project(&project)).map_err(|e| format!("Stats serialization failed: {e}"))
         }
         "lorecraft_export" => {
             let args: ExportArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
@@ -76,6 +152,122 @@ fn call_tool(params: CallParams) -> Result<Value, String> {
             let extension = if args.format == "markdown" { "md" } else { &args.format };
             let output = generate_export_text(&project, extension).ok_or("Export generation failed")?;
             Ok(json!({"text": output}))
+        }
+        "lorecraft_list_nodes" => {
+            let args: PathArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
+            let project = storage::read_project(Path::new(&args.path))?;
+            let list: Vec<Value> = project
+                .nodes
+                .iter()
+                .map(|node| {
+                    let parent_id = project.parent_of(node.id);
+                    json!({
+                        "id": node.id,
+                        "kind": node.kind.english_name(),
+                        "title": node.title,
+                        "parent_id": parent_id,
+                        "primary_option_id": node.primary_option_id,
+                        "outputs": node.outputs.iter().filter_map(|p| p.target).collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            Ok(json!({"nodes": list}))
+        }
+        "lorecraft_get_node" => {
+            let args: NodeIdArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
+            let project = storage::read_project(Path::new(&args.path))?;
+            let node = project.node(args.node_id).ok_or_else(|| format!("Node not found: {}", args.node_id))?;
+            serde_json::to_value(node).map_err(|e| format!("Node serialization failed: {e}"))
+        }
+        "lorecraft_create_node" => {
+            let args: CreateNodeArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
+            let kind = match args.kind.as_str() {
+                "Title Page" | "TitlePage" => lorecraft_core::graph::NodeKind::TitlePage,
+                "Scene" => lorecraft_core::graph::NodeKind::Scene,
+                "Quest" => lorecraft_core::graph::NodeKind::Quest,
+                "Choice" => lorecraft_core::graph::NodeKind::Choice,
+                "Option" => lorecraft_core::graph::NodeKind::Option,
+                "TODO" | "Todo" => lorecraft_core::graph::NodeKind::Todo,
+                "Lore" => lorecraft_core::graph::NodeKind::Lore,
+                "End" => lorecraft_core::graph::NodeKind::End,
+                "State" => lorecraft_core::graph::NodeKind::State,
+                "Chapter" => lorecraft_core::graph::NodeKind::Chapter,
+                "Dialogue" => lorecraft_core::graph::NodeKind::Dialogue,
+                "Jump" => lorecraft_core::graph::NodeKind::Jump,
+                "Comment" => lorecraft_core::graph::NodeKind::Comment,
+                "Material" => lorecraft_core::graph::NodeKind::Material,
+                "Drawing" => lorecraft_core::graph::NodeKind::Drawing,
+                other => return Err(format!("Invalid node kind: {other}")),
+            };
+            let mut project = storage::read_project(Path::new(&args.path))?;
+            let pos = if let Some(parent_id) = args.parent_id {
+                let parent = project.node(parent_id).ok_or_else(|| format!("Parent node not found: {parent_id}"))?;
+                [parent.pos[0], parent.pos[1] + 300.0]
+            } else {
+                [0.0, 0.0]
+            };
+            let node_id = project.add_node(kind, &args.title, pos);
+            if let Some(body) = args.body {
+                if let Some(node) = project.node_mut(node_id) {
+                    node.content = body;
+                }
+            }
+            if let Some(parent_id) = args.parent_id {
+                let port_id = project.alloc_id();
+                if let Some(parent) = project.node_mut(parent_id) {
+                    parent.outputs.push(lorecraft_core::graph::OutputPort { id: port_id, label: String::new(), target: Some(node_id) });
+                }
+            }
+            project.repair();
+            let diagnostics = project.validate();
+            if !diagnostics.is_empty() {
+                return Err(format!("Validation failed after creation: {diagnostics:?}"));
+            }
+            storage::save_project(Path::new(&args.path), &project)?;
+            Ok(json!({"node_id": node_id}))
+        }
+        "lorecraft_update_node" => {
+            let args: UpdateNodeArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
+            let mut project = storage::read_project(Path::new(&args.path))?;
+            let node = project.node_mut(args.node_id).ok_or_else(|| format!("Node not found: {}", args.node_id))?;
+            if let Some(title) = args.title {
+                node.title = title;
+            }
+            if let Some(body) = args.body {
+                if node.kind == lorecraft_core::graph::NodeKind::Dialogue {
+                    node.prepare_dialogue_edit();
+                    node.dialogue_lines.push(lorecraft_core::graph::DialogueLine { speaker_id: None, text: body });
+                } else {
+                    node.content = body;
+                }
+            }
+            if let Some(primary_option_id) = args.primary_option_id {
+                node.primary_option_id = Some(primary_option_id);
+            }
+            project.repair();
+            let diagnostics = project.validate();
+            if !diagnostics.is_empty() {
+                return Err(format!("Validation failed after update: {diagnostics:?}"));
+            }
+            storage::save_project(Path::new(&args.path), &project)?;
+            Ok(json!({"success": true}))
+        }
+        "lorecraft_delete_node" => {
+            let args: NodeIdArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
+            let mut project = storage::read_project(Path::new(&args.path))?;
+            if project.node(args.node_id).is_none() {
+                return Err(format!("Node not found: {}", args.node_id));
+            }
+            if !project.delete_node(args.node_id) {
+                return Err(format!("Cannot delete node: {}", args.node_id));
+            }
+            project.repair();
+            let diagnostics = project.validate();
+            if !diagnostics.is_empty() {
+                return Err(format!("Validation failed after deletion: {diagnostics:?}"));
+            }
+            storage::save_project(Path::new(&args.path), &project)?;
+            Ok(json!({"success": true}))
         }
         _ => Err(format!("Unknown tool: {}", params.name)),
     }
@@ -124,7 +316,17 @@ pub fn handle_message(request: Value) -> Option<Value> {
                 Ok(params) => params,
                 Err(_) => return Some(error(id, -32602, "Invalid tool call parameters")),
             };
-            if !matches!(params.name.as_str(), "lorecraft_validate" | "lorecraft_stats" | "lorecraft_export") {
+            if !matches!(
+                params.name.as_str(),
+                "lorecraft_validate"
+                    | "lorecraft_stats"
+                    | "lorecraft_export"
+                    | "lorecraft_list_nodes"
+                    | "lorecraft_get_node"
+                    | "lorecraft_create_node"
+                    | "lorecraft_update_node"
+                    | "lorecraft_delete_node"
+            ) {
                 return Some(error(id, -32602, "Unknown tool"));
             }
             match call_tool(params) {
