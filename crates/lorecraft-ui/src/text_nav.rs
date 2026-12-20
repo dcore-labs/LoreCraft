@@ -153,6 +153,15 @@ pub fn handle_text_nav(ui: &egui::Ui, id: egui::Id, text: &mut String) -> bool {
     let mut new_cursor = char_cursor;
     let mut modified = false;
 
+    if input_state.0 || input_state.1 {
+        // Add an undo point before mutating text, so Ctrl+Z can restore the deleted word
+        let mut undoer = state.undoer();
+        let current_ccursor = state.cursor.char_range().unwrap_or_else(|| egui::text::CCursorRange::one(egui::text::CCursor::new(char_cursor)));
+        undoer.add_undo(&(current_ccursor, text.clone()));
+        undoer.feed_state(ctx.input(|i| i.time), &(current_ccursor, text.clone()));
+        state.set_undoer(undoer);
+    }
+
     if input_state.0 {
         // Ctrl+Delete
         let (new_text, c) = delete_word_forward(text, char_cursor);

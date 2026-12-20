@@ -61,9 +61,9 @@ impl FocusCtx<'_> {
         let palette = theme::palette(ui.ctx());
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new(crate::i18n::node_label(kind, lang)).small().color(palette.muted));
-            if kind != NodeKind::TitlePage {
-                ui.label(egui::RichText::new(active_title).strong().color(palette.text));
-            }
+            // Always show title label for consistent vertical layout across node kinds
+            let display_title = if active_title.trim().is_empty() { t(lang, "node_kind.title_page") } else { active_title };
+            ui.label(egui::RichText::new(display_title).strong().color(palette.text));
             ui.separator();
             ui.selectable_value(self.view_mode, FocusMode::Single, t(lang, "focus.mode.single"));
             ui.selectable_value(self.view_mode, FocusMode::Flow, t(lang, "focus.mode.flow"));
