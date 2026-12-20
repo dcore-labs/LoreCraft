@@ -1,6 +1,61 @@
 use crate::graph::{GraphNode, LoreCraftProject, NodeKind, OutputPort};
+use std::collections::HashSet;
 
 impl LoreCraftProject {
+    pub fn flow_sequence(&self, node_id: u64) -> Vec<u64> {
+        if self.node(node_id).is_none() {
+            return Vec::new();
+        }
+        // Walk upward to the nearest Chapter ancestor. If none exists, use the
+        // highest spine ancestor (or the node itself) as the flow root.
+        let mut ancestor_chapter: Option<u64> = None;
+        let mut highest_spine: Option<u64> = None;
+        let mut visited = HashSet::new();
+        let mut current = node_id;
+        loop {
+            if !visited.insert(current) {
+                break;
+            }
+            let Some(node) = self.node(current) else {
+                break;
+            };
+            if node.kind == NodeKind::Chapter {
+                ancestor_chapter = Some(current);
+                break;
+            }
+            if node.kind.is_spine() {
+                highest_spine = Some(current);
+            }
+            match self.parent_of(current) {
+                Some(parent) => current = parent,
+                None => break,
+            }
+        }
+        let start_node = ancestor_chapter.or(highest_spine).unwrap_or(node_id);
+
+        let mut result = Vec::new();
+        let mut visited = HashSet::new();
+        let mut current = start_node;
+        loop {
+            if !visited.insert(current) {
+                break;
+            }
+            let Some(node) = self.node(current) else {
+                break;
+            };
+            let children: Vec<u64> = node.outputs.iter().filter_map(|port| port.target).collect();
+            let next = self.spine_child(node, &children);
+            if !node.kind.is_attached() {
+                result.push(current);
+            }
+            match next {
+                Some(id) => current = id,
+                None => break,
+            }
+        }
+        result
+    }
+
     pub fn spine_child(&self, node: &GraphNode, children: &[u64]) -> Option<u64> {
         let find = |predicate: &dyn Fn(&GraphNode) -> bool| children.iter().copied().find(|id| self.node(*id).is_some_and(predicate));
         if node.kind == NodeKind::Choice {
@@ -508,5 +563,87 @@ mod tests {
         let second_target = project.node(inserted).unwrap().outputs[0].target;
         assert_eq!(first_target, Some(inserted));
         assert_eq!(second_target, Some(end));
+    }
+
+    #[test]
+    fn flow_sequence_from_scene_inside_chapter() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let title = project.nodes[0].id;
+        let chapter = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Chapter").unwrap();
+        let scene = project.add_typed_branch(chapter, NodeKind::Scene, 300.0, "Branch", "Scene 1").unwrap();
+        let next = project.add_typed_branch(scene, NodeKind::Scene, 300.0, "Branch", "Scene 2").unwrap();
+        let result = project.flow_sequence(scene);
+        assert_eq!(result, vec![chapter, scene, next]);
+    }
+
+    #[test]
+    fn flow_sequence_respects_primary_option_id() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let title = project.nodes[0].id;
+        let chapter = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Chapter").unwrap();
+        let choice = project.add_typed_branch(chapter, NodeKind::Choice, 300.0, "Branch", "Choice").unwrap();
+        let options: Vec<u64> = project.node(choice).unwrap().outputs.iter().filter_map(|port| port.target).collect();
+        assert_eq!(options.len(), 2);
+        let primary = options[1];
+        let secondary = options[0];
+        project.node_mut(choice).unwrap().primary_option_id = Some(primary);
+        let primary_scene = project.add_typed_branch(primary, NodeKind::Scene, 300.0, "Branch", "PrimaryScene").unwrap();
+        let secondary_scene = project.add_typed_branch(secondary, NodeKind::Scene, 300.0, "Branch", "SecondaryScene").unwrap();
+        let result = project.flow_sequence(choice);
+        assert!(result.contains(&primary_scene));
+        assert!(!result.contains(&secondary_scene));
+    }
+
+    #[test]
+    fn flow_sequence_excludes_attached_nodes() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let title = project.nodes[0].id;
+        let chapter = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Chapter").unwrap();
+        let scene = project.add_typed_branch(chapter, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+        let comment = project.add_node(NodeKind::Comment, "Comment", [0.0, 0.0]);
+        let _port_id = project.alloc_id();
+        project.node_mut(comment).unwrap().outputs.push(OutputPort { id: _port_id, label: String::new(), target: Some(scene) });
+        let material = project.add_node(NodeKind::Material, "Material", [0.0, 0.0]);
+        let _port_id = project.alloc_id();
+        project.node_mut(material).unwrap().outputs.push(OutputPort { id: _port_id, label: String::new(), target: Some(scene) });
+        let drawing = project.add_node(NodeKind::Drawing, "Drawing", [0.0, 0.0]);
+        let _port_id = project.alloc_id();
+        project.node_mut(drawing).unwrap().outputs.push(OutputPort { id: _port_id, label: String::new(), target: Some(scene) });
+        let result = project.flow_sequence(scene);
+        assert!(result.contains(&chapter));
+        assert!(result.contains(&scene));
+        assert!(!result.contains(&comment));
+        assert!(!result.contains(&material));
+        assert!(!result.contains(&drawing));
+    }
+
+    #[test]
+    fn flow_sequence_terminates_on_cycle() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let title = project.nodes[0].id;
+        let chapter = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Chapter").unwrap();
+        let scene1 = project.add_typed_branch(chapter, NodeKind::Scene, 300.0, "Branch", "Scene1").unwrap();
+        let scene2 = project.add_typed_branch(scene1, NodeKind::Scene, 300.0, "Branch", "Scene2").unwrap();
+        let _port_id = project.alloc_id();
+        project.node_mut(scene2).unwrap().outputs.push(OutputPort { id: _port_id, label: String::new(), target: Some(scene1) });
+        let result = project.flow_sequence(scene1);
+        assert_eq!(result, vec![chapter, scene1, scene2]);
+    }
+
+    #[test]
+    fn flow_sequence_from_nonexistent_node() {
+        let project = LoreCraftProject::new_empty("test");
+        let result = project.flow_sequence(999);
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn flow_sequence_from_chapter_itself() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let title = project.nodes[0].id;
+        let chapter = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Chapter").unwrap();
+        let result = project.flow_sequence(chapter);
+        assert!(!result.is_empty());
+        assert_eq!(result[0], chapter);
     }
 }

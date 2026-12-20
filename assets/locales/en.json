@@ -139,6 +139,8 @@
   "create.end": "A story ending that closes the plot.",
   "tree.delete": "Delete",
   "tree.already_above": "already above",
+  "focus.mode.single": "Single",
+  "focus.mode.flow": "Flow",
   "focus.exit": "Exit [F11]",
   "focus.sprint": "Sprint 5 min",
   "focus.stop": "Stop",

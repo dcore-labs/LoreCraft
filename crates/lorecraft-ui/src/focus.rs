@@ -1,5 +1,7 @@
+use crate::app::FocusMode;
 use crate::characters::Character;
-use crate::graph::{DialogueLine, GraphNode, NodeKind};
+use crate::graph::{DialogueLine, GraphNode, LoreCraftProject, NodeKind};
+use crate::history::HistoryState;
 use crate::i18n::{t, Lang};
 use crate::theme;
 use crate::timer::SprintTimer;
@@ -12,22 +14,33 @@ pub struct FocusOutput {
     pub insert_skeleton: bool,
 }
 
-pub fn show(
-    ui: &mut egui::Ui,
-    node: &mut GraphNode,
-    characters: &[Character],
-    lang: Lang,
-    sprint: &mut SprintTimer,
-    words: usize,
-    minutes: usize,
-) -> FocusOutput {
-    let mut out = FocusOutput::default();
+pub struct FocusState<'a> {
+    pub sprint: &'a mut SprintTimer,
+    pub view_mode: &'a mut FocusMode,
+    pub history: &'a mut HistoryState,
+    pub words: usize,
+    pub minutes: usize,
+}
 
-    // Центрированная колонка
+pub fn show(ui: &mut egui::Ui, project: &mut LoreCraftProject, active_id: &mut Option<u64>, lang: Lang, state: FocusState) -> FocusOutput {
+    let mut out = FocusOutput::default();
+    let FocusState { sprint, view_mode, history, words, minutes } = state;
+
+    let Some(active) = *active_id else {
+        out.exit = true;
+        return out;
+    };
+    let Some(kind) = project.node(active).map(|node| node.kind) else {
+        out.exit = true;
+        return out;
+    };
+    let active_title = project.node(active).map(|node| node.title.clone()).unwrap_or_default();
+
+    // Centered reading column.
     let available_height = ui.available_height();
-    let total_margin = 32.0; // 16.0 * 2
-    let max_width = (ui.available_width() - total_margin).min(740.0);
-    let width = if matches!(node.kind, NodeKind::Dialogue | NodeKind::Drawing) {
+    let total_margin = 32.0;
+    let max_width = (ui.available_width() - total_margin).min(760.0);
+    let width = if matches!(kind, NodeKind::Dialogue | NodeKind::Drawing) || *view_mode == FocusMode::Flow {
         (ui.available_width() - total_margin).max(0.0)
     } else {
         max_width.max(600.0)
@@ -36,12 +49,15 @@ pub fn show(
     ui.add_space(total_margin);
     ui.vertical_centered(|ui| {
         ui.allocate_ui(egui::vec2(width, available_height), |ui| {
-            // Шапка
+            // Header.
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(crate::i18n::node_label(node.kind, lang)).color(crate::theme::palette(ui.ctx()).node_color(node.kind)));
-                ui.label(egui::RichText::new(&node.title).strong());
+                ui.label(egui::RichText::new(crate::i18n::node_label(kind, lang)).color(crate::theme::palette(ui.ctx()).node_color(kind)));
+                ui.label(egui::RichText::new(&active_title).strong());
+                ui.separator();
+                ui.selectable_value(view_mode, FocusMode::Single, t(lang, "focus.mode.single"));
+                ui.selectable_value(view_mode, FocusMode::Flow, t(lang, "focus.mode.flow"));
                 ui.add_enabled_ui(!sprint.is_active(), |ui| {
-                    if !matches!(node.kind, NodeKind::Dialogue | NodeKind::Drawing) && ui.button(t(lang, "props.skeleton")).clicked() {
+                    if !matches!(kind, NodeKind::Dialogue | NodeKind::Drawing) && ui.button(t(lang, "props.skeleton")).clicked() {
                         out.insert_skeleton = true;
                     }
                 });
@@ -60,7 +76,7 @@ pub fn show(
                 });
             });
 
-            // Статистика
+            // Statistics.
             ui.add_space(4.0);
             let sprint_status = if sprint.is_active() {
                 egui::RichText::new(t(lang, "props.sprint_lock")).color(theme::palette(ui.ctx()).accent)
@@ -76,30 +92,126 @@ pub fn show(
             };
             ui.label(sprint_status);
 
-            // Редактор
             ui.add_space(4.0);
-            if node.kind == NodeKind::Dialogue {
-                ui.add_enabled_ui(!sprint.is_active(), |ui| dialogue_editor(ui, node, characters, lang));
-            } else if node.kind == NodeKind::Drawing {
+            if *view_mode == FocusMode::Flow {
+                let mut flow_ids = project.flow_sequence(active);
+                if flow_ids.is_empty() || kind == NodeKind::Drawing {
+                    if let Some(parent) = project.parent_of(active) {
+                        let from_parent = project.flow_sequence(parent);
+                        if !from_parent.is_empty() {
+                            flow_ids = from_parent;
+                        }
+                    }
+                }
+                if flow_ids.is_empty() {
+                    if kind == NodeKind::Drawing {
+                        ui.label(t(lang, "drawing.use_canvas"));
+                    } else if let Some(node) = project.node_mut(active) {
+                        single_editor(ui, node, lang);
+                    }
+                } else {
+                    if kind == NodeKind::Drawing {
+                        ui.label(t(lang, "drawing.use_canvas"));
+                        ui.separator();
+                    }
+                    let mut commit = false;
+                    let mut selected = None;
+                    egui::ScrollArea::vertical().id_salt("focus_flow_scroll").show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        for id in flow_ids {
+                            let Some(node_kind) = project.node(id).map(|node| node.kind) else {
+                                continue;
+                            };
+                            ui.push_id(("focus_flow_node", id), |ui| {
+                                let palette = theme::palette(ui.ctx());
+                                ui.horizontal(|ui| {
+                                    let label =
+                                        egui::RichText::new(crate::i18n::node_label(node_kind, lang)).color(palette.node_color(node_kind)).strong();
+                                    if ui.add(egui::Button::new(label).frame(false)).clicked() {
+                                        selected = Some(id);
+                                    }
+                                    if id == active {
+                                        ui.label(egui::RichText::new("•").color(palette.accent));
+                                    }
+                                });
+                                if let Some(node) = project.node_mut(id) {
+                                    let title_id = egui::Id::new(("focus_flow_title", id));
+                                    let title_response = ui.add(
+                                        egui::TextEdit::singleline(&mut node.title)
+                                            .id(title_id)
+                                            .desired_width(f32::INFINITY)
+                                            .hint_text(t(lang, "props.title")),
+                                    );
+                                    commit |= field_committed(ui, title_id, &title_response);
+                                    ui.add_space(2.0);
+                                    let content_id = egui::Id::new(("focus_flow_content", id));
+                                    let deleted = crate::properties_ui::handle_delete_next_word(ui, content_id, &mut node.content);
+                                    let content_response = ui.add(
+                                        egui::TextEdit::multiline(&mut node.content)
+                                            .id(content_id)
+                                            .desired_width(f32::INFINITY)
+                                            .desired_rows(8)
+                                            .frame(false),
+                                    );
+                                    if deleted {
+                                        ui.ctx().data_mut(|data| data.insert_temp(content_id, true));
+                                    }
+                                    let changed = field_committed(ui, content_id, &content_response) || (deleted && !content_response.has_focus());
+                                    commit |= changed;
+                                }
+                                ui.separator();
+                            });
+                        }
+                    });
+                    if let Some(id) = selected {
+                        *active_id = Some(id);
+                    }
+                    if commit {
+                        history.record(project, *active_id);
+                    }
+                }
+            } else if kind == NodeKind::Dialogue {
+                let characters = project.characters.clone();
+                if let Some(node) = project.node_mut(active) {
+                    ui.add_enabled_ui(!sprint.is_active(), |ui| dialogue_editor(ui, node, &characters, lang));
+                }
+            } else if kind == NodeKind::Drawing {
                 ui.label(t(lang, "drawing.use_canvas"));
-            } else {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    let content_id = egui::Id::new(("focus_content_edit", node.id));
-                    crate::properties_ui::handle_delete_next_word(ui, content_id, &mut node.content);
-                    ui.add(
-                        egui::TextEdit::multiline(&mut node.content)
-                            .id(content_id)
-                            .desired_width(f32::INFINITY)
-                            .desired_rows(24)
-                            .frame(false)
-                            .hint_text_font(egui::FontId::monospace(14.0)),
-                    );
-                });
+            } else if let Some(node) = project.node_mut(active) {
+                single_editor(ui, node, lang);
             }
         });
     });
     ui.add_space(total_margin);
     out
+}
+
+fn field_committed(ui: &egui::Ui, field_id: egui::Id, response: &egui::Response) -> bool {
+    let mut dirty = ui.ctx().data(|data| data.get_temp::<bool>(field_id)).unwrap_or(false);
+    if response.changed() {
+        dirty = true;
+        ui.ctx().data_mut(|data| data.insert_temp(field_id, true));
+    }
+    if response.lost_focus() && dirty {
+        ui.ctx().data_mut(|data| data.remove_temp::<bool>(field_id));
+        return true;
+    }
+    false
+}
+
+fn single_editor(ui: &mut egui::Ui, node: &mut GraphNode, _lang: Lang) {
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        let content_id = egui::Id::new(("focus_content_edit", node.id));
+        crate::properties_ui::handle_delete_next_word(ui, content_id, &mut node.content);
+        ui.add(
+            egui::TextEdit::multiline(&mut node.content)
+                .id(content_id)
+                .desired_width(f32::INFINITY)
+                .desired_rows(24)
+                .frame(false)
+                .hint_text_font(egui::FontId::monospace(14.0)),
+        );
+    });
 }
 
 fn dialogue_editor(ui: &mut egui::Ui, node: &mut GraphNode, characters: &[Character], lang: Lang) {

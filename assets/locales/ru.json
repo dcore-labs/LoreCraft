@@ -139,6 +139,8 @@
   "create.end": "Финал, завершающий сюжет.",
   "tree.delete": "Удалить",
   "tree.already_above": "уже выше",
+  "focus.mode.single": "Один",
+  "focus.mode.flow": "Поток",
   "focus.exit": "Выйти [F11]",
   "focus.sprint": "Спринт 5 мин",
   "focus.stop": "Стоп",

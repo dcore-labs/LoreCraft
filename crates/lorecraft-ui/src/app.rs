@@ -24,6 +24,13 @@ pub enum LeftTab {
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum FocusMode {
+    #[default]
+    Single,
+    Flow,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum IconTool {
     #[default]
     Brush,
@@ -66,6 +73,7 @@ pub struct LoreCraftApp {
     pub allow_close: bool,
     pub has_open_project: bool,
     pub focus_mode: bool,
+    pub focus_view_mode: FocusMode,
     pub editing_drawing_id: Option<u64>,
     pub reading_mode: bool,
     pub show_structure: bool,
@@ -113,6 +121,7 @@ impl Default for LoreCraftApp {
             allow_close: false,
             has_open_project: false,
             focus_mode: false,
+            focus_view_mode: FocusMode::default(),
             editing_drawing_id: None,
             reading_mode: false,
             show_structure: false,

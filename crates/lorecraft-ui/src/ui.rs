@@ -242,9 +242,15 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 if app.focus_mode {
                     let (words, minutes) = app.word_count_and_read_time();
                     let lang = app.lang;
-                    let characters = &app.project.characters;
-                    if let Some(node) = app.active_id.and_then(|id| app.project.nodes.iter_mut().find(|node| node.id == id)) {
-                        let output = crate::focus::show(ui, node, characters, lang, &mut app.sprint, words, minutes);
+                    if app.active_id.is_some_and(|id| app.project.node(id).is_some()) {
+                        let focus_state = crate::focus::FocusState {
+                            sprint: &mut app.sprint,
+                            view_mode: &mut app.focus_view_mode,
+                            history: &mut app.history,
+                            words,
+                            minutes,
+                        };
+                        let output = crate::focus::show(ui, &mut app.project, &mut app.active_id, lang, focus_state);
                         let crate::focus::FocusOutput { exit, toggle_sprint, insert_skeleton } = output;
                         if exit {
                             app.focus_mode = false;
