@@ -179,7 +179,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     });
 
     // Effects footer: active mode chips and persistent canonical primary-option chips.
-    let primary_option_chips: Vec<(u64, u64, String)> = app
+    let primary_option_chips: Vec<(u64, u64, String, String)> = app
         .project
         .nodes
         .iter()
@@ -202,8 +202,9 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     }
                 })
                 .unwrap_or_else(|| format!("#{}", primary_id));
-            let label = format!("{}: {} → {}", t(app.lang, "effects.canonical_option"), choice_title, option_title);
-            Some((choice.id, primary_id, label))
+            let label = option_title.clone();
+            let hover_text = format!("{}: {} → {}", t(app.lang, "effects.canonical_option"), choice_title, option_title);
+            Some((choice.id, primary_id, label, hover_text))
         })
         .collect();
     let drawing_edit_label = app.editing_drawing_id.map(|id| {
@@ -368,9 +369,8 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                             if (has_mode_chip || has_audio_chip) && !primary_option_chips.is_empty() {
                                 ui.separator();
                             }
-                            for (choice_id, primary_id, label) in &primary_option_chips {
-                                let chip =
-                                    ui.selectable_label(false, egui::RichText::new(label)).on_hover_text(t(app.lang, "effects.primary_option"));
+                            for (choice_id, primary_id, label, hover_text) in &primary_option_chips {
+                                let chip = ui.selectable_label(false, egui::RichText::new(label)).on_hover_text(hover_text);
                                 if chip.clicked() {
                                     let target = if app.project.node(*primary_id).is_some_and(|node| node.kind == crate::graph::NodeKind::Option) {
                                         *primary_id
