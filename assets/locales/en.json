@@ -17,6 +17,12 @@
   "view.reset_camera": "Reset Camera 100%",
   "view.toggle_font": "Switch Font",
   "view.reading_mode": "Reading Mode [F10]",
+  "effects.primary_option": "Primary Option",
+  "effects.primary_option_auto": "Auto",
+  "effects.reading_mode": "Reading Mode",
+  "effects.show_structure": "Show Structure",
+  "effects.drawing_edit": "Drawing Edit",
+  "effects.canonical_option": "Canonical option",
   "font.jetbrains_mono": "JetBrains Mono",
   "font.pt_mono": "PT Mono",
   "font.courier_prime": "Courier Prime",
@@ -281,5 +287,12 @@
   "drawing.editing": "Drawing sketched around the parent node. Drag anywhere on the canvas.",
   "drawing.use_canvas": "Open this drawing on the canvas with F11 or the Edit Sketch button.",
   "material.save_first": "Save the project first so the material can be copied into its assets folder and stored as a relative path.",
-  "bible.tab_drawings": "Drawings"
+  "bible.tab_drawings": "Drawings",
+  "audio.play": "▶ Play",
+  "audio.stop": "■ Stop",
+  "audio.playing_chip": "Playing Audio",
+  "audio.error_missing_file": "Audio file not found",
+  "audio.error_unsupported_format": "Unsupported audio format",
+  "audio.error_no_output_device": "No audio output device available",
+  "audio.error_playback_failed": "Could not play audio"
 }

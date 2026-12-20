@@ -70,6 +70,7 @@ pub struct LoreCraftApp {
     pub reading_mode: bool,
     pub show_structure: bool,
     pub playtest: crate::playtest::PlaytestState,
+    pub audio: crate::audio::AudioPlayer,
     pub history: HistoryState,
     pub last_autosave: Instant,
     pub show_recovery_prompt: bool,
@@ -116,6 +117,7 @@ impl Default for LoreCraftApp {
             reading_mode: false,
             show_structure: false,
             playtest: Default::default(),
+            audio: crate::audio::AudioPlayer::default(),
             history,
             last_autosave: Instant::now(),
             show_recovery_prompt: storage::autosave_exists(),
@@ -155,8 +157,12 @@ impl LoreCraftApp {
         if !self.project.delete_node(id) {
             return;
         }
+        if self.audio.is_playing().is_some_and(|(playing_id, _)| playing_id == id) {
+            self.audio.stop();
+        }
         if self.editing_drawing_id == Some(id) {
             self.editing_drawing_id = None;
+            self.history.end_scope();
         }
         crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
         self.active_id = self.project.nodes.first().map(|n| n.id);

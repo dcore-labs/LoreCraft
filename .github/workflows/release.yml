@@ -38,6 +38,7 @@ jobs:
             libxrandr-dev \
             libxi-dev \
             libgl1-mesa-dev \
+            libasound2-dev \
             libdbus-1-dev \
             pkg-config
 

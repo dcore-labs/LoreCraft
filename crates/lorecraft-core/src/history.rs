@@ -12,6 +12,7 @@ pub struct HistoryState {
     pending: Option<Snapshot>,
     pending_since: Option<Instant>,
     pointer_gesture: bool,
+    scope_floor: Option<usize>,
 }
 
 impl HistoryState {
@@ -28,10 +29,22 @@ impl HistoryState {
         self.pending = None;
         self.pending_since = None;
         self.pointer_gesture = false;
+        self.scope_floor = None;
+    }
+
+    /// Starts a scoped editing session (for example, drawing strokes) at the current snapshot.
+    pub fn begin_scope(&mut self, project: &LoreCraftProject, active_id: Option<u64>) {
+        self.record(project, active_id);
+        self.scope_floor = Some(self.cursor);
+    }
+
+    pub fn end_scope(&mut self) {
+        self.scope_floor = None;
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.pointer_gesture && (self.cursor > 0 || self.pending.is_some())
+        let above_floor = self.cursor > self.scope_floor.unwrap_or(0) || self.pending.is_some();
+        !self.pointer_gesture && above_floor
     }
 
     pub fn can_redo(&self) -> bool {
@@ -115,6 +128,9 @@ impl HistoryState {
         self.snapshots.push(snapshot);
         if self.snapshots.len() > HISTORY_LIMIT {
             self.snapshots.remove(0);
+            if let Some(floor) = self.scope_floor.as_mut() {
+                *floor = floor.saturating_sub(1);
+            }
         } else {
             self.cursor += 1;
         }

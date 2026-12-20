@@ -4,6 +4,7 @@ mod app;
 mod app_actions;
 mod app_history;
 mod app_projects;
+mod audio;
 mod canvas;
 mod canvas_draw;
 mod canvas_nav;

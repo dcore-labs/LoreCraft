@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     let active_before = app.active_id;
     let wants_keyboard_input = ctx.wants_keyboard_input();
-    let (close_requested, save, undo, redo, f10, f5, f6, f2) = ctx.input(|i| {
+    let (close_requested, save, undo, redo, f10, f5, f6, f2, escape) = ctx.input(|i| {
         let ctrl = i.modifiers.ctrl;
         (
             i.viewport().close_requested(),
@@ -21,8 +21,12 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             i.key_pressed(egui::Key::F5),
             i.key_pressed(egui::Key::F6),
             i.key_pressed(egui::Key::F2),
+            i.key_pressed(egui::Key::Escape),
         )
     });
+    if app.screen == Screen::Editor && escape && app.editing_drawing_id.is_some() {
+        app.stop_drawing_edit();
+    }
     if app.screen == Screen::Editor && !wants_keyboard_input {
         if f10 {
             app.toggle_reading_mode();
@@ -174,84 +178,210 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
         });
     });
 
-    egui::CentralPanel::default().show(ctx, |ui| match app.screen {
-        Screen::Welcome => welcome::show(app, ui),
-        Screen::Editor => {
-            if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
-                if let Some(id) = app.active_id.filter(|id| app.project.node(*id).is_some_and(|node| node.kind == crate::graph::NodeKind::Drawing)) {
-                    if app.editing_drawing_id == Some(id) {
-                        app.stop_drawing_edit();
-                    } else {
-                        app.start_drawing_edit(id);
-                    }
-                } else {
-                    app.focus_mode = !app.focus_mode;
-                }
-            }
-            if app.focus_mode {
-                let (words, minutes) = app.word_count_and_read_time();
-                let lang = app.lang;
-                let characters = &app.project.characters;
-                if let Some(node) = app.active_id.and_then(|id| app.project.nodes.iter_mut().find(|node| node.id == id)) {
-                    let output = crate::focus::show(ui, node, characters, lang, &mut app.sprint, words, minutes);
-                    let crate::focus::FocusOutput { exit, toggle_sprint, insert_skeleton } = output;
-                    if exit {
-                        app.focus_mode = false;
-                    }
-                    if toggle_sprint {
-                        if app.sprint.is_active() {
-                            app.sprint.stop();
-                        } else {
-                            app.sprint.start();
-                        }
-                    }
-                    if insert_skeleton {
-                        if let Some(node) = app.active_node_mut() {
-                            let kind = node.kind;
-                            templates::insert_skeleton_for(kind, &mut node.content, lang);
-                        }
-                    }
-                } else {
-                    app.focus_mode = false;
-                }
+    // Effects footer: active mode chips and persistent canonical primary-option chips.
+    let primary_option_chips: Vec<(u64, u64, String)> = app
+        .project
+        .nodes
+        .iter()
+        .filter(|node| node.kind == crate::graph::NodeKind::Choice)
+        .filter_map(|choice| {
+            let primary_id = choice.primary_option_id?;
+            let choice_title = if choice.title.trim().is_empty() {
+                format!("{} #{}", crate::i18n::node_label(crate::graph::NodeKind::Choice, app.lang), choice.id)
             } else {
-                let _ = crate::properties_ui::block_sprint_keys(app, ctx);
-                if let Some(action) = canvas::show(
-                    ui,
-                    &mut app.project,
-                    &mut app.canvas,
-                    &mut app.active_id,
-                    &mut app.editing_drawing_id,
-                    app.lang,
-                    app.reading_mode,
-                    app.show_structure,
-                    app.project_path.as_deref(),
-                ) {
-                    match action {
-                        canvas::CanvasAction::CreateBranch(id) => {
-                            app.active_id = Some(id);
-                            app.create_node_open = true;
-                        }
-                        canvas::CanvasAction::Rename(id) => {
-                            app.active_id = Some(id);
-                            ctx.data_mut(|d| d.insert_temp(egui::Id::new("inspector_title_focus"), true));
-                            ctx.request_repaint();
-                        }
-                        canvas::CanvasAction::Delete(id) => {
-                            app.active_id = Some(id);
-                            app.delete_active_node();
-                        }
-                        canvas::CanvasAction::EditDrawing(id) => {
+                choice.title.clone()
+            };
+            let option_title = app
+                .project
+                .node(primary_id)
+                .map(|option| {
+                    if option.title.trim().is_empty() {
+                        format!("{} #{}", crate::i18n::node_label(crate::graph::NodeKind::Option, app.lang), option.id)
+                    } else {
+                        option.title.clone()
+                    }
+                })
+                .unwrap_or_else(|| format!("#{}", primary_id));
+            let label = format!("{}: {} → {}", t(app.lang, "effects.canonical_option"), choice_title, option_title);
+            Some((choice.id, primary_id, label))
+        })
+        .collect();
+    let drawing_edit_label = app.editing_drawing_id.map(|id| {
+        let name = app
+            .project
+            .node(id)
+            .map(|node| if node.title.trim().is_empty() { format!("#{}", id) } else { format!("{} (#{})", node.title, id) })
+            .unwrap_or_else(|| format!("#{}", id));
+        format!("{}: {}", t(app.lang, "effects.drawing_edit"), name)
+    });
+    let playing_audio = app.audio.is_playing();
+    if playing_audio.is_some() {
+        ctx.request_repaint_after(Duration::from_millis(200));
+    }
+    let has_mode_chip = app.reading_mode || app.show_structure || drawing_edit_label.is_some();
+    let has_audio_chip = playing_audio.is_some();
+    let mut central_rect = egui::Rect::NOTHING;
+    egui::CentralPanel::default().show(ctx, |ui| {
+        central_rect = ui.max_rect();
+        match app.screen {
+            Screen::Welcome => welcome::show(app, ui),
+            Screen::Editor => {
+                if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+                    if let Some(id) =
+                        app.active_id.filter(|id| app.project.node(*id).is_some_and(|node| node.kind == crate::graph::NodeKind::Drawing))
+                    {
+                        if app.editing_drawing_id == Some(id) {
+                            app.stop_drawing_edit();
+                        } else {
                             app.start_drawing_edit(id);
                         }
-                        canvas::CanvasAction::DrawingStrokeFinished => {
-                            app.history.record(&app.project, app.active_id);
+                    } else {
+                        app.focus_mode = !app.focus_mode;
+                    }
+                }
+                if app.focus_mode {
+                    let (words, minutes) = app.word_count_and_read_time();
+                    let lang = app.lang;
+                    let characters = &app.project.characters;
+                    if let Some(node) = app.active_id.and_then(|id| app.project.nodes.iter_mut().find(|node| node.id == id)) {
+                        let output = crate::focus::show(ui, node, characters, lang, &mut app.sprint, words, minutes);
+                        let crate::focus::FocusOutput { exit, toggle_sprint, insert_skeleton } = output;
+                        if exit {
+                            app.focus_mode = false;
                         }
+                        if toggle_sprint {
+                            if app.sprint.is_active() {
+                                app.sprint.stop();
+                            } else {
+                                app.sprint.start();
+                            }
+                        }
+                        if insert_skeleton {
+                            if let Some(node) = app.active_node_mut() {
+                                let kind = node.kind;
+                                templates::insert_skeleton_for(kind, &mut node.content, lang);
+                            }
+                        }
+                    } else {
+                        app.focus_mode = false;
+                    }
+                } else {
+                    let _ = crate::properties_ui::block_sprint_keys(app, ctx);
+                    if let Some(action) = canvas::show(
+                        ui,
+                        &mut app.project,
+                        &mut app.canvas,
+                        &mut app.active_id,
+                        &mut app.editing_drawing_id,
+                        app.lang,
+                        app.reading_mode,
+                        app.show_structure,
+                        app.project_path.as_deref(),
+                        playing_audio.as_ref().map(|(id, _)| *id),
+                    ) {
+                        match action {
+                            canvas::CanvasAction::CreateBranch(id) => {
+                                app.active_id = Some(id);
+                                app.create_node_open = true;
+                            }
+                            canvas::CanvasAction::Rename(id) => {
+                                app.active_id = Some(id);
+                                ctx.data_mut(|d| d.insert_temp(egui::Id::new("inspector_title_focus"), true));
+                                ctx.request_repaint();
+                            }
+                            canvas::CanvasAction::Delete(id) => {
+                                app.active_id = Some(id);
+                                app.delete_active_node();
+                            }
+                            canvas::CanvasAction::EditDrawing(id) => {
+                                app.start_drawing_edit(id);
+                            }
+                            canvas::CanvasAction::DrawingStrokeFinished => {
+                                app.history.record(&app.project, app.active_id);
+                            }
+                        }
+                    }
+                    if let Some(node_id) = ui.ctx().data_mut(|data| data.remove_temp::<u64>(crate::node_ui::audio_toggle_request_id())) {
+                        app.toggle_material_audio(node_id);
                     }
                 }
             }
         }
     });
+
+    // Effects footer: a slim overlay anchored inside the canvas so chips never shift the viewport.
+    if app.screen == Screen::Editor && central_rect.is_positive() && (has_mode_chip || has_audio_chip || !primary_option_chips.is_empty()) {
+        let palette = crate::theme::palette(ctx);
+        let max_width = (central_rect.width() - 16.0).max(120.0);
+        egui::Area::new(egui::Id::new("effects_footer_overlay"))
+            .order(egui::Order::Foreground)
+            .pivot(egui::Align2::LEFT_BOTTOM)
+            .fixed_pos(central_rect.left_bottom() + egui::vec2(8.0, -8.0))
+            .show(ctx, |ui| {
+                ui.set_max_width(max_width);
+                egui::Frame::new()
+                    .fill(palette.panel)
+                    .stroke(egui::Stroke::new(1.0_f32, palette.border))
+                    .corner_radius(egui::CornerRadius::same(6))
+                    .inner_margin(egui::Margin::symmetric(8, 4))
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            if app.reading_mode {
+                                let chip = ui
+                                    .selectable_label(true, egui::RichText::new(t(app.lang, "effects.reading_mode")).strong())
+                                    .on_hover_text(t(app.lang, "view.reading_mode"));
+                                if chip.clicked() {
+                                    app.toggle_reading_mode();
+                                }
+                            }
+                            if app.show_structure {
+                                let chip = ui
+                                    .selectable_label(true, egui::RichText::new(t(app.lang, "effects.show_structure")).strong())
+                                    .on_hover_text(t(app.lang, "menu.show_structure"));
+                                if chip.clicked() {
+                                    app.show_structure = false;
+                                }
+                            }
+                            if let Some(label) = &drawing_edit_label {
+                                let chip = ui.selectable_label(true, egui::RichText::new(label).strong()).on_hover_text(t(app.lang, "drawing.done"));
+                                if chip.clicked() {
+                                    app.stop_drawing_edit();
+                                }
+                            }
+                            if has_mode_chip && has_audio_chip {
+                                ui.separator();
+                            }
+                            if let Some((_, label)) = &playing_audio {
+                                let chip_text = format!("{}: {}", t(app.lang, "audio.playing_chip"), label);
+                                let chip =
+                                    ui.selectable_label(true, egui::RichText::new(chip_text).strong()).on_hover_text(t(app.lang, "audio.stop"));
+                                if chip.clicked() {
+                                    app.stop_audio();
+                                }
+                            }
+                            if (has_mode_chip || has_audio_chip) && !primary_option_chips.is_empty() {
+                                ui.separator();
+                            }
+                            for (choice_id, primary_id, label) in &primary_option_chips {
+                                let chip =
+                                    ui.selectable_label(false, egui::RichText::new(label)).on_hover_text(t(app.lang, "effects.primary_option"));
+                                if chip.clicked() {
+                                    let target = if app.project.node(*primary_id).is_some_and(|node| node.kind == crate::graph::NodeKind::Option) {
+                                        *primary_id
+                                    } else {
+                                        *choice_id
+                                    };
+                                    app.select_and_center(target);
+                                }
+                            }
+                        });
+                    });
+            });
+    }
+
+    if app.editing_drawing_id.is_none() {
+        app.history.end_scope();
+    }
 
     if app.screen == Screen::Editor && app.playtest.open {
         if let Some(jump_id) = crate::playtest::show(ctx, &app.project, &mut app.playtest, app.lang) {

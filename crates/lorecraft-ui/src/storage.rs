@@ -1,4 +1,4 @@
-use lorecraft_core::graph::LoreCraftProject;
+use lorecraft_core::graph::{LoreCraftProject, MaterialKind};
 pub use lorecraft_core::storage::*;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,23 @@ pub fn pick_new_project_path(suggested_name: &str) -> Option<PathBuf> {
 
 pub fn pick_open_project_path() -> Option<PathBuf> {
     rfd::FileDialog::new().add_filter("LoreCraft Project", &["lorecraft"]).pick_file()
+}
+
+pub struct MaterialFileFilter {
+    pub label: &'static str,
+    pub extensions: &'static [&'static str],
+}
+
+/// Returns file-dialog filters ordered so the selected material kind is first.
+pub fn material_file_filters(kind: MaterialKind) -> Vec<MaterialFileFilter> {
+    const IMAGES: MaterialFileFilter = MaterialFileFilter { label: "Images", extensions: &["png", "jpg", "jpeg", "webp", "bmp", "gif"] };
+    const AUDIO: MaterialFileFilter = MaterialFileFilter { label: "Audio", extensions: &["wav", "mp3", "ogg", "flac", "m4a"] };
+    const ALL: MaterialFileFilter = MaterialFileFilter { label: "All files", extensions: &["*"] };
+    match kind {
+        MaterialKind::Audio => vec![AUDIO, IMAGES, ALL],
+        MaterialKind::Image | MaterialKind::Storyboard => vec![IMAGES, AUDIO, ALL],
+        MaterialKind::Other => vec![ALL, IMAGES, AUDIO],
+    }
 }
 
 const RECENT_FILE: &str = "lorecraft_recent.json";
@@ -196,6 +213,15 @@ mod asset_tests {
         let directory = std::env::temp_dir().join(format!("lorecraft_{name}_{}_{}", std::process::id(), stamp));
         fs::create_dir_all(&directory).unwrap();
         directory
+    }
+
+    #[test]
+    fn material_file_filters_put_selected_kind_first() {
+        let labels = |kind| material_file_filters(kind).into_iter().map(|filter| filter.label).collect::<Vec<_>>();
+        assert_eq!(labels(MaterialKind::Audio), vec!["Audio", "Images", "All files"]);
+        assert_eq!(labels(MaterialKind::Image), vec!["Images", "Audio", "All files"]);
+        assert_eq!(labels(MaterialKind::Storyboard), vec!["Images", "Audio", "All files"]);
+        assert_eq!(labels(MaterialKind::Other), vec!["All files", "Images", "Audio"]);
     }
 
     #[test]

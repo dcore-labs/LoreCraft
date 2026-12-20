@@ -4,7 +4,9 @@ impl LoreCraftProject {
     pub fn spine_child(&self, node: &GraphNode, children: &[u64]) -> Option<u64> {
         let find = |predicate: &dyn Fn(&GraphNode) -> bool| children.iter().copied().find(|id| self.node(*id).is_some_and(predicate));
         if node.kind == NodeKind::Choice {
-            find(&|child| child.kind == NodeKind::Option && child.option_mode == crate::graph::OptionMode::Merge)
+            node.primary_option_id
+                .filter(|id| children.contains(id) && self.node(*id).is_some_and(|child| child.kind == NodeKind::Option))
+                .or_else(|| find(&|child| child.kind == NodeKind::Option && child.option_mode == crate::graph::OptionMode::Merge))
                 .or_else(|| find(&|child| child.kind == NodeKind::Option))
                 .or_else(|| find(&|child| child.kind.is_spine()))
         } else {
@@ -92,6 +94,9 @@ impl LoreCraftProject {
                 .filter(|target| parent.kind == NodeKind::TitlePage || !title_children.contains(target))
                 .filter(|target| !existing_targets.contains(target))
                 .collect();
+            if parent.kind == NodeKind::Choice && parent.primary_option_id.is_some_and(|target| removed.contains(&target)) {
+                parent.primary_option_id = None;
+            }
             if parent.redirect_target.is_some_and(|target| removed.contains(&target)) {
                 parent.redirect_target = replacements.first().copied();
             }

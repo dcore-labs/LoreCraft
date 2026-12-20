@@ -103,6 +103,7 @@ pub fn show(
     reading_mode: bool,
     show_structure: bool,
     project_path: Option<&std::path::Path>,
+    playing_audio_id: Option<u64>,
 ) -> Option<CanvasAction> {
     let rect = ui.max_rect();
     let ctx = ui.ctx().clone();
@@ -247,6 +248,8 @@ pub fn show(
                     continue;
                 }
                 let is_active = *active_id == Some(node_id);
+                let is_primary_option =
+                    project.nodes.iter().any(|parent| parent.kind == NodeKind::Choice && parent.primary_option_id == Some(node_id));
                 let can_delete = project.can_delete_node(node_id);
                 let source = &project.nodes[idx];
                 let jump_title = if source.kind == crate::graph::NodeKind::Jump {
@@ -278,11 +281,13 @@ pub fn show(
                         crate::node_ui::NodeContentContext {
                             characters,
                             is_active,
+                            is_primary_option,
                             spine_ports: &spine_ports,
                             attached_ports: &attached_ports,
                             lang,
                             jump_title: jump_title.as_deref(),
                             project_path,
+                            playing_audio_id,
                         },
                         active_id,
                         &mut ports,

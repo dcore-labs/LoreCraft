@@ -226,6 +226,8 @@ pub struct GraphNode {
     pub state_changes: Vec<StateChange>,
     #[serde(default)]
     pub option_mode: OptionMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_option_id: Option<u64>,
     #[serde(default)]
     pub redirect_target: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -263,6 +265,7 @@ impl GraphNode {
             comment_created_at: None,
             state_changes: Vec::new(),
             option_mode: OptionMode::default(),
+            primary_option_id: None,
             redirect_target: None,
             speaker_id: None,
             dialogue_lines: Vec::new(),
@@ -575,9 +578,20 @@ impl LoreCraftProject {
     pub fn repair(&mut self) {
         self.next_id = self.next_id.max(self.max_graph_id().saturating_add(1));
         self.next_character_id = self.next_character_id.max(self.max_character_id().saturating_add(1)).max(first_character_id());
+        let option_ids: HashSet<u64> = self.nodes.iter().filter(|node| node.kind == NodeKind::Option).map(|node| node.id).collect();
         for node in &mut self.nodes {
             if !node.width.is_finite() || node.width <= 0.0 {
                 node.width = default_node_width();
+            }
+            if node.kind == NodeKind::Choice {
+                if let Some(option_id) = node.primary_option_id {
+                    let valid = node.outputs.iter().filter_map(|port| port.target).any(|target| target == option_id && option_ids.contains(&target));
+                    if !valid {
+                        node.primary_option_id = None;
+                    }
+                }
+            } else {
+                node.primary_option_id = None;
             }
         }
     }
@@ -896,6 +910,32 @@ mod chronicle_tests {
         let legacy = crate::storage::parse_project(r#"{"version":2,"nodes":[{"id":1,"kind":"Drawing","title":"Sketch"}]}"#).unwrap();
         assert_eq!(legacy.nodes[0].kind, NodeKind::Drawing);
         assert!(legacy.nodes[0].drawing_strokes.is_empty());
+    }
+
+    #[test]
+    fn primary_option_id_legacy_defaults_and_clears_deleted_target_on_repair() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let parent = project.nodes[1].id;
+        let choice = project.add_typed_branch(parent, NodeKind::Choice, 300.0, "Branch", "Choice").unwrap();
+        let options: Vec<u64> = project.node(choice).unwrap().outputs.iter().filter_map(|port| port.target).collect();
+        let legacy: GraphNode = serde_json::from_str(r#"{"id":9,"kind":"Choice","title":"Choice"}"#).unwrap();
+        assert_eq!(legacy.primary_option_id, None);
+        assert!(!serde_json::to_string(&legacy).unwrap().contains("primary_option_id"));
+
+        project.node_mut(choice).unwrap().primary_option_id = Some(options[0]);
+        let json = serde_json::to_string(&project).unwrap();
+        assert!(json.contains("primary_option_id"));
+        let mut loaded = crate::storage::parse_project(&json).unwrap();
+        assert_eq!(loaded.node(choice).unwrap().primary_option_id, Some(options[0]));
+
+        loaded.nodes.retain(|node| node.id != options[0]);
+        loaded.repair();
+        assert_eq!(loaded.node(choice).unwrap().primary_option_id, None);
+
+        project.node_mut(choice).unwrap().primary_option_id = Some(options[0]);
+        assert!(project.delete_node(options[0]));
+        project.repair();
+        assert_eq!(project.node(choice).unwrap().primary_option_id, None);
     }
 
     #[test]

@@ -8,34 +8,66 @@ impl LoreCraftApp {
         self.history.reset(&self.project, self.active_id);
     }
 
-    pub fn undo(&mut self) {
-        if let Some((project, active_id)) = self.history.undo() {
-            let (pan, zoom) = (self.project.pan, self.project.zoom);
-            let next_character_id = self.project.next_character_id.max(project.next_character_id);
-            self.project = project;
-            self.project.next_character_id = next_character_id;
-            self.project.pan = pan;
-            self.project.zoom = zoom;
-            self.active_id = active_id;
-            crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
-            self.canvas.node_rects.clear();
-            self.canvas.pending_center_id = active_id;
+    fn active_drawing_edit(&self) -> Option<u64> {
+        self.editing_drawing_id.filter(|id| self.project.node(*id).is_some_and(|node| node.kind == crate::graph::NodeKind::Drawing))
+    }
+
+    fn apply_history_snapshot(&mut self, snapshot: Option<(crate::graph::LoreCraftProject, Option<u64>)>, center_active: bool) {
+        let Some((project, active_id)) = snapshot else {
+            return;
+        };
+        let (pan, zoom) = (self.project.pan, self.project.zoom);
+        let next_character_id = self.project.next_character_id.max(project.next_character_id);
+        self.project = project;
+        self.project.next_character_id = next_character_id;
+        self.project.pan = pan;
+        self.project.zoom = zoom;
+        self.active_id = active_id;
+        crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
+        self.canvas.node_rects.clear();
+        let editing_drawing =
+            self.editing_drawing_id.is_some_and(|id| self.project.node(id).is_some_and(|node| node.kind == crate::graph::NodeKind::Drawing));
+        if !editing_drawing {
+            self.editing_drawing_id = None;
+            self.history.end_scope();
+            if center_active {
+                self.canvas.pending_center_id = active_id;
+            }
         }
     }
 
-    pub fn redo(&mut self) {
-        if let Some((project, active_id)) = self.history.redo() {
-            let (pan, zoom) = (self.project.pan, self.project.zoom);
-            let next_character_id = self.project.next_character_id.max(project.next_character_id);
-            self.project = project;
-            self.project.next_character_id = next_character_id;
-            self.project.pan = pan;
-            self.project.zoom = zoom;
-            self.active_id = active_id;
-            crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
-            self.canvas.node_rects.clear();
-            self.canvas.pending_center_id = active_id;
+    fn apply_drawing_strokes_snapshot(&mut self, drawing_id: u64, snapshot: Option<(crate::graph::LoreCraftProject, Option<u64>)>) {
+        let Some((project, _)) = snapshot else {
+            return;
+        };
+        let Some(strokes) = project.node(drawing_id).map(|node| node.drawing_strokes.clone()) else {
+            return;
+        };
+        if let Some(node) = self.project.node_mut(drawing_id) {
+            node.drawing_strokes = strokes;
         }
+    }
+
+    pub fn undo(&mut self) {
+        if let Some(drawing_id) = self.active_drawing_edit() {
+            let snapshot = self.history.undo();
+            self.apply_drawing_strokes_snapshot(drawing_id, snapshot);
+            return;
+        }
+        self.history.end_scope();
+        let snapshot = self.history.undo();
+        self.apply_history_snapshot(snapshot, true);
+    }
+
+    pub fn redo(&mut self) {
+        if let Some(drawing_id) = self.active_drawing_edit() {
+            let snapshot = self.history.redo();
+            self.apply_drawing_strokes_snapshot(drawing_id, snapshot);
+            return;
+        }
+        self.history.end_scope();
+        let snapshot = self.history.redo();
+        self.apply_history_snapshot(snapshot, true);
     }
 
     pub fn autosave_if_due(&mut self, now: Instant) {
@@ -56,6 +88,7 @@ impl LoreCraftApp {
     pub fn recover_autosave(&mut self) {
         match storage::load_autosave() {
             Ok(project) => {
+                self.audio.stop();
                 self.project = project;
                 crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
                 self.project_path = storage::load_autosave_source_path();
@@ -80,5 +113,97 @@ impl LoreCraftApp {
         storage::remove_autosave();
         self.show_recovery_prompt = false;
         self.recovery_info = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app_with_drawing() -> (LoreCraftApp, u64, u64) {
+        let mut app = LoreCraftApp { has_open_project: true, ..Default::default() };
+        let scene_id = app.project.nodes.iter().find(|node| node.kind == crate::graph::NodeKind::Scene).unwrap().id;
+        let drawing_id = app.project.add_typed_branch(scene_id, crate::graph::NodeKind::Drawing, 300.0, "Branch", "Drawing").unwrap();
+        app.active_id = Some(scene_id);
+        app.reset_history();
+        (app, scene_id, drawing_id)
+    }
+
+    fn add_stroke(app: &mut LoreCraftApp, drawing_id: u64, x: f32) {
+        if let Some(node) = app.project.node_mut(drawing_id) {
+            node.drawing_strokes.push(crate::graph::DrawingStroke { color: [0, 0, 0, 255], width: 2.0, points: vec![[0.0, 0.0], [x, x]] });
+        }
+        app.history.record(&app.project, app.active_id);
+    }
+
+    #[test]
+    fn undo_redo_during_drawing_edit_retains_camera_and_editing_state() {
+        let (mut app, _scene_id, drawing_id) = app_with_drawing();
+        app.start_drawing_edit(drawing_id);
+        assert_eq!(app.editing_drawing_id, Some(drawing_id));
+
+        add_stroke(&mut app, drawing_id, 10.0);
+        let camera_before = app.canvas.scene_rect;
+
+        app.undo();
+        assert_eq!(app.editing_drawing_id, Some(drawing_id));
+        assert!(app.canvas.pending_center_id.is_none());
+        assert_eq!(app.canvas.scene_rect, camera_before);
+        assert_eq!(app.active_id, Some(drawing_id));
+        assert!(app.project.node(drawing_id).is_some_and(|node| node.drawing_strokes.is_empty()));
+
+        app.redo();
+        assert_eq!(app.editing_drawing_id, Some(drawing_id));
+        assert!(app.canvas.pending_center_id.is_none());
+        assert_eq!(app.canvas.scene_rect, camera_before);
+        assert!(app.project.node(drawing_id).is_some_and(|node| node.drawing_strokes.len() == 1));
+    }
+
+    #[test]
+    fn drawing_edit_undo_never_crosses_the_edit_start_snapshot() {
+        let (mut app, scene_id, drawing_id) = app_with_drawing();
+        if let Some(scene) = app.project.node_mut(scene_id) {
+            scene.title = "Graph edit before drawing".into();
+        }
+        app.history.record(&app.project, app.active_id);
+        let graph_title = app.project.node(scene_id).unwrap().title.clone();
+        let camera_before = app.canvas.scene_rect;
+
+        app.start_drawing_edit(drawing_id);
+        add_stroke(&mut app, drawing_id, 10.0);
+
+        app.undo();
+        assert!(app.project.node(drawing_id).is_some_and(|node| node.drawing_strokes.is_empty()));
+        app.undo();
+        assert!(app.project.node(drawing_id).is_some_and(|node| node.drawing_strokes.is_empty()));
+        assert_eq!(app.project.node(scene_id).unwrap().title, graph_title);
+        assert_eq!(app.active_id, Some(drawing_id));
+        assert_eq!(app.canvas.scene_rect, camera_before);
+
+        app.redo();
+        assert!(app.project.node(drawing_id).is_some_and(|node| node.drawing_strokes.len() == 1));
+        assert_eq!(app.project.node(scene_id).unwrap().title, graph_title);
+        assert_eq!(app.canvas.scene_rect, camera_before);
+    }
+
+    #[test]
+    fn drawing_edit_undo_preserves_graph_edits_made_during_the_session() {
+        let (mut app, scene_id, drawing_id) = app_with_drawing();
+        app.start_drawing_edit(drawing_id);
+        add_stroke(&mut app, drawing_id, 10.0);
+        if let Some(scene) = app.project.node_mut(scene_id) {
+            scene.title = "Graph edit during drawing".into();
+        }
+        app.history.record(&app.project, app.active_id);
+
+        app.undo();
+        assert_eq!(app.project.node(scene_id).unwrap().title, "Graph edit during drawing");
+        assert_eq!(app.project.node(drawing_id).unwrap().drawing_strokes.len(), 1);
+        app.undo();
+        assert_eq!(app.project.node(scene_id).unwrap().title, "Graph edit during drawing");
+        assert!(app.project.node(drawing_id).unwrap().drawing_strokes.is_empty());
+        app.redo();
+        assert_eq!(app.project.node(scene_id).unwrap().title, "Graph edit during drawing");
+        assert_eq!(app.project.node(drawing_id).unwrap().drawing_strokes.len(), 1);
     }
 }

@@ -13,6 +13,7 @@ impl LoreCraftApp {
         self.reading_mode = enabled;
         if enabled {
             self.editing_drawing_id = None;
+            self.history.end_scope();
         }
         let hidden = if enabled { self.project.hidden_in_reading_mode() } else { Default::default() };
         let heights = self.canvas.layout_heights(&self.project, self.reading_mode);
@@ -79,15 +80,18 @@ impl LoreCraftApp {
     }
 
     pub fn back_to_welcome(&mut self) {
+        self.audio.stop();
         self.sprint.stop();
         self.focus_mode = false;
         self.editing_drawing_id = None;
+        self.history.end_scope();
         self.playtest.open = false;
         self.recent_files = storage::load_recent();
         self.screen = Screen::Welcome;
     }
 
     pub fn close_project(&mut self) {
+        self.audio.stop();
         self.pending_action = None;
         self.project_path = None;
         self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "node.scene"));
@@ -102,6 +106,7 @@ impl LoreCraftApp {
         self.has_open_project = false;
         self.focus_mode = false;
         self.editing_drawing_id = None;
+        self.history.end_scope();
         self.playtest.open = false;
     }
 
@@ -114,6 +119,7 @@ impl LoreCraftApp {
         }
         self.focus_mode = false;
         self.active_id = Some(drawing_id);
+        self.history.begin_scope(&self.project, self.active_id);
         self.editing_drawing_id = Some(drawing_id);
         let anchor = self.project.parent_of(drawing_id).unwrap_or(drawing_id);
         self.canvas.pending_center_margin_id = Some(anchor);
@@ -122,6 +128,7 @@ impl LoreCraftApp {
 
     pub fn stop_drawing_edit(&mut self) {
         self.editing_drawing_id = None;
+        self.history.end_scope();
     }
 
     pub fn pick_material_file(&mut self, node_id: u64) {
@@ -129,12 +136,16 @@ impl LoreCraftApp {
             self.status_msg = crate::i18n::t(self.lang, "material.save_first").to_string();
             return;
         }
-        let Some(source) = rfd::FileDialog::new()
-            .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
-            .add_filter("Audio", &["wav", "mp3", "ogg", "flac", "m4a"])
-            .add_filter("All files", &["*"])
-            .pick_file()
-        else {
+        let material_kind = self
+            .project
+            .node(node_id)
+            .map(|node| node.material_kind.or_else(|| node.material_path.as_deref().map(infer_material_kind)).unwrap_or_default())
+            .unwrap_or_default();
+        let mut dialog = rfd::FileDialog::new();
+        for filter in storage::material_file_filters(material_kind) {
+            dialog = dialog.add_filter(filter.label, filter.extensions);
+        }
+        let Some(source) = dialog.pick_file() else {
             return;
         };
         let stored_path = match &self.project_path {
@@ -151,6 +162,49 @@ impl LoreCraftApp {
         if let Some(node) = self.project.node_mut(node_id) {
             node.material_path = Some(stored_path);
             node.material_kind = Some(inferred_kind);
+        }
+        if self.audio.is_playing().is_some_and(|(playing_id, _)| playing_id == node_id) {
+            self.audio.stop();
+        }
+    }
+
+    fn audio_error_message(&self, error: &str) -> String {
+        let key = match error {
+            crate::audio::ERROR_MISSING_FILE => crate::audio::ERROR_MISSING_FILE,
+            crate::audio::ERROR_UNSUPPORTED_FORMAT => crate::audio::ERROR_UNSUPPORTED_FORMAT,
+            crate::audio::ERROR_NO_OUTPUT_DEVICE => crate::audio::ERROR_NO_OUTPUT_DEVICE,
+            _ => crate::audio::ERROR_PLAYBACK_FAILED,
+        };
+        crate::i18n::t(self.lang, key).to_string()
+    }
+
+    pub fn play_material_audio(&mut self, node_id: u64) {
+        let Some(node) = self.project.node(node_id) else {
+            return;
+        };
+        let stored_path = node.material_path.clone().filter(|path| !path.trim().is_empty());
+        let Some(stored_path) = stored_path else {
+            self.status_msg = crate::i18n::t(self.lang, crate::audio::ERROR_MISSING_FILE).to_string();
+            return;
+        };
+        let title = node.title.clone();
+        let fallback = crate::i18n::node_label(NodeKind::Material, self.lang).to_string();
+        let resolved = storage::resolve_material_path(self.project_path.as_deref(), &stored_path);
+        let label = crate::audio::material_audio_label(&title, &stored_path, &fallback);
+        if let Err(error) = self.audio.play(node_id, label, &resolved) {
+            self.status_msg = self.audio_error_message(&error);
+        }
+    }
+
+    pub fn stop_audio(&mut self) {
+        self.audio.stop();
+    }
+
+    pub fn toggle_material_audio(&mut self, node_id: u64) {
+        if self.audio.is_playing().is_some_and(|(playing_id, _)| playing_id == node_id) {
+            self.audio.stop();
+        } else {
+            self.play_material_audio(node_id);
         }
     }
 
@@ -169,6 +223,7 @@ impl LoreCraftApp {
     }
 
     pub fn create_preset_project(&mut self, preset: Preset) {
+        self.audio.stop();
         let mut project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "tab.untitled"));
         if preset == Preset::Chronicle {
             if let Some(title_page) = project.nodes.iter_mut().find(|node| node.kind == NodeKind::TitlePage) {

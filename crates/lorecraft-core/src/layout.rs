@@ -58,7 +58,10 @@ fn layout_nodes(
             let find = |predicate: &dyn Fn(&GraphNode) -> bool| kids.iter().copied().find(|i| predicate(&project.nodes[*i]));
             let parallel_acts = node.kind == NodeKind::TitlePage && kids.len() >= 2;
             let spine = if node.kind == NodeKind::Choice {
-                find(&|n| n.kind == NodeKind::Option && n.option_mode == OptionMode::Merge)
+                node.primary_option_id
+                    .filter(|id| kids.iter().any(|index| project.nodes[*index].id == *id && project.nodes[*index].kind == NodeKind::Option))
+                    .and_then(|id| project.nodes.iter().position(|candidate| candidate.id == id))
+                    .or_else(|| find(&|n| n.kind == NodeKind::Option && n.option_mode == OptionMode::Merge))
                     .or_else(|| find(&|n| n.kind == NodeKind::Option))
                     .or_else(|| find(&|n| n.kind.is_spine()))
             } else {
@@ -226,11 +229,13 @@ fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], width
                 positions[i] = Some([x, y]);
                 let parent_bottom = y + nodes[i].height;
                 let attached_bottom = edges[i].attached.iter().map(|&child| y + nodes[child].height).fold(parent_bottom, f32::max);
+                // Keep spine children below tall attached cards too, so they never overlap.
+                let subtree_bottom = parent_bottom.max(attached_bottom);
                 tasks.push(PlaceTask::Sides(PlaceFrame {
                     node: i,
                     x,
                     side_x: x + nodes[i].width + nodes[i].right + H_GAP,
-                    bottom: parent_bottom,
+                    bottom: subtree_bottom,
                     child_y: attached_bottom + 40.0,
                     next_side: 0,
                 }));
@@ -649,6 +654,41 @@ mod tests {
         assert_eq!(p2[0], 0.0);
         assert_eq!(p3[0], 0.0);
         assert!(p3[1] >= child_pos[1] + DEFAULT_CARD_H + V_GAP);
+    }
+
+    #[test]
+    fn spine_child_starts_below_tall_attached_material() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let material = project.add_typed_branch(scene, NodeKind::Material, 300.0, "Branch", "Material").unwrap();
+        let chapter = project.add_typed_branch(scene, NodeKind::Chapter, 300.0, "Branch", "Chapter").unwrap();
+        let child_scene = project.add_typed_branch(chapter, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+
+        let mut heights = HashMap::new();
+        heights.insert(material, 500.0);
+        auto_layout_with_heights(&mut project, &heights, false, METRICS);
+
+        let scene_node = project.node(scene).unwrap();
+        let material_node = project.node(material).unwrap();
+        let chapter_node = project.node(chapter).unwrap();
+        let attached_bottom = (scene_node.pos[1] + DEFAULT_CARD_H).max(material_node.pos[1] + 500.0);
+        assert!(material_node.pos[1] + 500.0 > scene_node.pos[1] + DEFAULT_CARD_H);
+        assert_eq!(chapter_node.pos[1], attached_bottom + V_GAP);
+        assert!(project.node(child_scene).unwrap().pos[1] > chapter_node.pos[1]);
+    }
+
+    #[test]
+    fn spine_child_stays_compact_when_attached_cards_are_short() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let comment = project.add_typed_branch(scene, NodeKind::Comment, 300.0, "Branch", "Comment").unwrap();
+        let next = project.add_typed_branch(scene, NodeKind::Scene, 300.0, "Branch", "Next").unwrap();
+        let mut heights = HashMap::new();
+        heights.insert(comment, 40.0);
+        auto_layout_with_heights(&mut project, &heights, false, METRICS);
+        let scene_node = project.node(scene).unwrap();
+        let next_node = project.node(next).unwrap();
+        assert_eq!(next_node.pos[1], scene_node.pos[1] + DEFAULT_CARD_H + V_GAP);
     }
 
     #[test]

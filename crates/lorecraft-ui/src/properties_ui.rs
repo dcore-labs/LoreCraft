@@ -202,12 +202,16 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     let mut material_pick_id: Option<u64> = None;
     let mut material_open_id: Option<u64> = None;
     let mut drawing_edit_request: Option<u64> = None;
+    let mut audio_toggle_id: Option<u64> = None;
+    let mut audio_stop_id: Option<u64> = None;
+    let playing_audio_id = app.audio.is_playing().map(|(id, _)| id);
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let active_id = app.active_id;
         let characters = app.project.characters.clone();
         let redirect_nodes: Vec<_> = app.project.nodes.iter().filter(|node| node.kind.is_spine()).map(|node| (node.id, node.title.clone())).collect();
         let jump_nodes: Vec<_> = app.project.nodes.iter().map(|node| (node.id, node.title.clone())).collect();
         if let Some(id) = active_id {
+            render_primary_option_picker(app, ui, id);
             if let Some(node) = app.project.node_mut(id) {
                 if node.kind == NodeKind::TitlePage {
                     let meta = node.title_page.get_or_insert_with(Default::default);
@@ -338,8 +342,17 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                             if ui.add_enabled(node.material_path.is_some(), egui::Button::new(t(app.lang, "props.material_clear"))).clicked() {
                                 node.material_path = None;
                                 node.material_kind = None;
+                                if playing_audio_id == Some(id) {
+                                    audio_stop_id = Some(id);
+                                }
                             }
                         });
+                        if kind == crate::graph::MaterialKind::Audio {
+                            let label = if playing_audio_id == Some(id) { t(app.lang, "audio.stop") } else { t(app.lang, "audio.play") };
+                            if ui.add_enabled(node.material_path.is_some(), egui::Button::new(label)).clicked() {
+                                audio_toggle_id = Some(id);
+                            }
+                        }
                     }
                     if node.kind == NodeKind::Dialogue && ui.button(t(app.lang, "dialogue.open_editor")).clicked() {
                         app.focus_mode = true;
@@ -469,6 +482,12 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         if let Some(id) = material_open_id {
             app.open_material_externally(id);
         }
+        if let Some(id) = audio_toggle_id {
+            app.toggle_material_audio(id);
+        }
+        if audio_stop_id.is_some() {
+            app.stop_audio();
+        }
         let (words, minutes) = app.word_count_and_read_time();
         ui.label(format!("{}: {}  |  {}: ~{} {}", t(app.lang, "props.words"), words, t(app.lang, "props.read"), minutes, t(app.lang, "props.min")));
         if ui.add_sized([ui.available_width(), 26.0], egui::Button::new(t(app.lang, "props.skeleton"))).clicked() {
@@ -492,6 +511,59 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
             app.sprint.start();
         }
     });
+}
+
+fn render_primary_option_picker(app: &mut LoreCraftApp, ui: &mut egui::Ui, selected_id: u64) {
+    let Some(choice_id) = app.project.node(selected_id).and_then(|node| match node.kind {
+        NodeKind::Choice => Some(selected_id),
+        NodeKind::Option => {
+            app.project.parent_of(selected_id).filter(|parent_id| app.project.node(*parent_id).is_some_and(|parent| parent.kind == NodeKind::Choice))
+        }
+        _ => None,
+    }) else {
+        return;
+    };
+    let Some(choice) = app.project.node(choice_id) else {
+        return;
+    };
+    let options: Vec<(u64, String)> = choice
+        .outputs
+        .iter()
+        .filter_map(|port| port.target)
+        .filter_map(|option_id| app.project.node(option_id).map(|option| (option_id, option.title.clone())))
+        .collect();
+    if options.is_empty() {
+        return;
+    }
+    let current_primary = choice.primary_option_id;
+    let lang = app.lang;
+    let palette = theme::palette(ui.ctx());
+    ui.separator();
+    ui.label(egui::RichText::new(t(lang, "effects.primary_option")).small().color(palette.muted));
+    let selected_text = current_primary
+        .and_then(|id| options.iter().find(|(option_id, _)| *option_id == id).map(|(_, title)| title.clone()))
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or_else(|| t(lang, "effects.primary_option_auto").to_string());
+    let mut next_primary = current_primary;
+    egui::ComboBox::from_id_salt(("inspector_primary_option", choice_id)).width(180.0).selected_text(selected_text).show_ui(ui, |ui| {
+        if ui.selectable_label(next_primary.is_none(), t(lang, "effects.primary_option_auto")).clicked() {
+            next_primary = None;
+        }
+        for (index, (option_id, title)) in options.iter().enumerate() {
+            let label =
+                if title.trim().is_empty() { format!("{} {}", crate::i18n::node_label(NodeKind::Option, lang), index + 1) } else { title.clone() };
+            if ui.selectable_label(next_primary == Some(*option_id), label).clicked() {
+                next_primary = Some(*option_id);
+            }
+        }
+    });
+    if next_primary != current_primary {
+        if let Some(choice) = app.project.node_mut(choice_id) {
+            choice.primary_option_id = next_primary;
+        }
+        app.canvas.invalidate_layout();
+    }
+    ui.add_space(4.0);
 }
 
 fn material_kind_label(kind: crate::graph::MaterialKind, lang: crate::i18n::Lang) -> &'static str {

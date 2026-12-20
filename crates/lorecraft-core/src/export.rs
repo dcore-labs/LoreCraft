@@ -27,7 +27,9 @@ fn ordered_nodes(project: &LoreCraftProject) -> Vec<&GraphNode> {
                     priority.extend(children.iter().copied().filter(|id| project.node(*id).is_some_and(|n| n.kind == NodeKind::Chapter)))
                 }
                 NodeKind::Choice => {
-                    priority.extend(children.iter().copied().filter(|id| project.node(*id).is_some_and(|n| n.kind == NodeKind::Option)))
+                    let options = || children.iter().copied().filter(|id| project.node(*id).is_some_and(|n| n.kind == NodeKind::Option));
+                    priority.extend(node.primary_option_id.filter(|id| options().any(|target| target == *id)));
+                    priority.extend(options());
                 }
                 _ => priority.extend(project.spine_child(node, &children)),
             }

@@ -215,11 +215,13 @@ pub fn show_dialogue_speaker_header(ui: &mut egui::Ui, name: &str, age: &str, ti
 pub struct NodeContentContext<'a> {
     pub characters: &'a [crate::characters::Character],
     pub is_active: bool,
+    pub is_primary_option: bool,
     pub spine_ports: &'a HashSet<u64>,
     pub attached_ports: &'a HashSet<u64>,
     pub lang: crate::i18n::Lang,
     pub jump_title: Option<&'a str>,
     pub project_path: Option<&'a std::path::Path>,
+    pub playing_audio_id: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -248,6 +250,7 @@ fn show_material_content(
     lang: crate::i18n::Lang,
     project_path: Option<&std::path::Path>,
     palette: &crate::theme::Palette,
+    is_playing: bool,
 ) {
     let path = node.material_path.as_deref().filter(|value| !value.trim().is_empty());
     let Some(path) = path else {
@@ -323,6 +326,15 @@ fn show_material_content(
                     });
                 ui.add(egui::Label::new(egui::RichText::new(material_filename(path)).size(10.5 * RENDER_SCALE).color(palette.text)).wrap());
             });
+            if kind == crate::graph::MaterialKind::Audio {
+                ui.add_space(2.0 * RENDER_SCALE);
+                let label = if is_playing { t(lang, "audio.stop") } else { t(lang, "audio.play") };
+                let button = egui::Button::new(egui::RichText::new(label).size(10.0 * RENDER_SCALE));
+                if ui.add(button).clicked() {
+                    let id = node.id;
+                    ui.ctx().data_mut(|data| data.insert_temp(audio_toggle_request_id(), id));
+                }
+            }
         });
 }
 
@@ -386,6 +398,10 @@ pub fn drawing_edit_request_id() -> egui::Id {
     egui::Id::new("drawing_edit_request")
 }
 
+pub fn audio_toggle_request_id() -> egui::Id {
+    egui::Id::new("audio_toggle_request")
+}
+
 fn show_drawing_content(ui: &mut egui::Ui, node: &mut GraphNode, lang: crate::i18n::Lang) {
     let count = node.drawing_strokes.len();
     ui.label(format!("{}: {}", crate::i18n::t(lang, "props.drawing_strokes"), count));
@@ -407,7 +423,17 @@ pub fn show_node_content(
     active_id: &mut Option<u64>,
     port_pos: &mut HashMap<(u64, u64), egui::Pos2>,
 ) {
-    let NodeContentContext { characters, is_active, spine_ports, attached_ports, lang, jump_title, project_path } = context;
+    let NodeContentContext {
+        characters,
+        is_active,
+        is_primary_option,
+        spine_ports,
+        attached_ports,
+        lang,
+        jump_title,
+        project_path,
+        playing_audio_id,
+    } = context;
     let node_id = node.id;
     let palette = crate::theme::palette(ui.ctx());
     let width = node_width(node).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 }) * RENDER_SCALE;
@@ -495,7 +521,7 @@ pub fn show_node_content(
             }
             egui::Frame::NONE.inner_margin(egui::Margin::symmetric((8.0 * RENDER_SCALE) as i8, (5.0 * RENDER_SCALE) as i8)).show(ui, |ui| {
                 if node.kind == NodeKind::Material {
-                    show_material_content(ui, node, lang, project_path, &palette);
+                    show_material_content(ui, node, lang, project_path, &palette, playing_audio_id == Some(node.id));
                 }
                 if node.kind == NodeKind::Drawing {
                     show_drawing_content(ui, node, lang);
@@ -653,7 +679,19 @@ pub fn show_node_content(
                 ui.allocate_space(egui::vec2(width, 10.0));
             }
         });
-    ui.painter().rect_stroke(response.response.rect, egui::CornerRadius::same((4.0 * RENDER_SCALE) as u8), stroke, egui::StrokeKind::Inside);
+    let card_rect = response.response.rect;
+    ui.painter().rect_stroke(card_rect, egui::CornerRadius::same((4.0 * RENDER_SCALE) as u8), stroke, egui::StrokeKind::Inside);
+    if node.kind == NodeKind::Option && is_primary_option {
+        let marker = egui::pos2(card_rect.right() - 7.0 * RENDER_SCALE, card_rect.top() + 8.0 * RENDER_SCALE);
+        ui.painter().circle_filled(marker, 2.5 * RENDER_SCALE, header_text_color);
+        ui.painter().line_segment(
+            [
+                egui::pos2(card_rect.left() + 2.0 * RENDER_SCALE, card_rect.top() + 4.0 * RENDER_SCALE),
+                egui::pos2(card_rect.left() + 2.0 * RENDER_SCALE, card_rect.bottom() - 4.0 * RENDER_SCALE),
+            ],
+            egui::Stroke::new(2.0 * RENDER_SCALE, palette.accent),
+        );
+    }
     if node.kind == NodeKind::Comment {
         let rect = response.response.rect;
         let fold = 16.0 * RENDER_SCALE;

@@ -17,6 +17,12 @@
   "view.reset_camera": "Сбросить камеру 100%",
   "view.toggle_font": "Переключить шрифт",
   "view.reading_mode": "Режим чтения [F10]",
+  "effects.primary_option": "Основной вариант",
+  "effects.primary_option_auto": "Авто",
+  "effects.reading_mode": "Режим чтения",
+  "effects.show_structure": "Показать структуру",
+  "effects.drawing_edit": "Редактирование рисунка",
+  "effects.canonical_option": "Канонический вариант",
   "font.jetbrains_mono": "JetBrains Mono",
   "font.pt_mono": "PT Mono",
   "font.courier_prime": "Courier Prime",
@@ -281,5 +287,12 @@
   "drawing.editing": "Скетч рисуется вокруг родительского узла. Проведите мышью в любом месте холста.",
   "drawing.use_canvas": "Откройте рисунок на холсте клавишей F11 или кнопкой редактирования.",
   "material.save_first": "Сначала сохраните проект, чтобы материал был скопирован в папку ресурсов и сохранён как относительный путь.",
-  "bible.tab_drawings": "Рисунки"
+  "bible.tab_drawings": "Рисунки",
+  "audio.play": "▶ Воспроизвести",
+  "audio.stop": "■ Остановить",
+  "audio.playing_chip": "Воспроизводится аудио",
+  "audio.error_missing_file": "Аудиофайл не найден",
+  "audio.error_unsupported_format": "Неподдерживаемый формат аудио",
+  "audio.error_no_output_device": "Нет доступного устройства вывода звука",
+  "audio.error_playback_failed": "Не удалось воспроизвести аудио"
 }

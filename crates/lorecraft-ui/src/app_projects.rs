@@ -56,6 +56,7 @@ impl LoreCraftApp {
     }
 
     pub fn create_new_project(&mut self) {
+        self.audio.stop();
         self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "tab.untitled"));
         if let Some(scene) = self.project.nodes.iter_mut().find(|node| node.kind == NodeKind::Scene) {
             scene.title = format!("{} 1", crate::i18n::t(self.lang, "node.scene"));
@@ -87,6 +88,7 @@ impl LoreCraftApp {
     pub fn open_project_from_path(&mut self, path: PathBuf) {
         match storage::load_project(&path) {
             Ok(project) => {
+                self.audio.stop();
                 storage::add_recent(&path);
                 self.recent_files = storage::load_recent();
                 self.project = project;
