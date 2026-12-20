@@ -49,7 +49,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build release binaries
-        run: cargo build --release -p lorecraft-ui -p lorecraft-cli
+        run: cargo build --release -p lorecraft-ui -p lorecraft-cli -p lorecraft-mcp
 
       - name: Package Windows archive
         if: runner.os == 'Windows'
@@ -58,7 +58,7 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $dir = "dist/lorecraft-$tag-${{ matrix.target }}"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Copy-Item target/release/lorecraft.exe, target/release/lorecraft-cli.exe, README.md, LICENSE-MIT, LICENSE-APACHE $dir
+          Copy-Item target/release/lorecraft.exe, target/release/lorecraft-cli.exe, target/release/lorecraft-mcp.exe, README.md, LICENSE-MIT, LICENSE-APACHE $dir
           Compress-Archive -Path "$dir/*" -DestinationPath "dist/lorecraft-$tag-${{ matrix.target }}.zip"
 
       - name: Package Linux archive
@@ -67,7 +67,7 @@ jobs:
           TAG="${{ github.ref_name }}"
           DIR="dist/lorecraft-${TAG}-${{ matrix.target }}"
           mkdir -p "$DIR"
-          cp target/release/lorecraft target/release/lorecraft-cli README.md LICENSE-MIT LICENSE-APACHE "$DIR/"
+          cp target/release/lorecraft target/release/lorecraft-cli target/release/lorecraft-mcp README.md LICENSE-MIT LICENSE-APACHE "$DIR/"
           tar -czf "dist/lorecraft-${TAG}-${{ matrix.target }}.tar.gz" -C dist "lorecraft-${TAG}-${{ matrix.target }}"
 
       - name: Upload release asset

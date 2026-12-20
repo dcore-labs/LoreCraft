@@ -3,18 +3,22 @@
 ## Language policy
 
 - All code, comments, docstrings, error messages, internal logs, technical documentation, `AGENTS.md`, `README.md`, and commit messages MUST be written in English.
-- User-facing strings MUST go through `assets/locales/*.json`, with English as the canonical key and fallback. `en.json` is the primary locale; `ru.json` MAY be provided as an optional translation pack.
+- User-facing strings MUST go through `assets/locales/*.json`, with English as the canonical key and fallback. `en.json` is the primary locale.
+- Russian text is permitted only in `assets/locales/ru.json` as the optional translation pack.
 - Existing Russian comments and strings are not required to be rewritten as part of unrelated changes.
 
 ## Architecture & layers
 
-- LoreCraft is a single Rust crate using `eframe = "0.31"`.
-- Current `src/` responsibilities include `graph` and `graph_branches` for graph data and branching; `layout` for arrangement; `export` for export; `history` for undo and redo; `storage` for persistence; `i18n` for localization; `timer` for timing; `templates` for templates; `theme` and `fonts` for presentation resources; `canvas`, `canvas_nav`, and `canvas_draw` for canvas interaction and drawing; `node_ui` for node presentation; `tree` for tree views; `properties_ui` for properties; `menu_ui` for menus; `focus` for Focus Mode; `playtest` for playtesting; `welcome` for the welcome view; `ui` for shared UI; and `app`, `app_projects`, `app_history`, and `app_actions` for application orchestration.
-- New domain logic SHOULD avoid depending on `egui`, `eframe`, or `rfd`, so MVP 5.0 can cleanly extract `lorecraft-core` and add CLI, MCP, and WASM targets.
+- LoreCraft is a Cargo workspace with four crates:
+  - `crates/lorecraft-core` — pure Rust domain logic, layout, validation, reports, storage, and export. It MUST NOT depend on `egui`, `eframe`, or `rfd`.
+  - `crates/lorecraft-ui` — native `eframe`/`egui` desktop app (default binary `lorecraft`), depending on `lorecraft-core`.
+  - `crates/lorecraft-cli` — command-line `validate`, `stats`, and `export`.
+  - `crates/lorecraft-mcp` — read-only stdio MCP server exposing `lorecraft_validate`, `lorecraft_stats`, and `lorecraft_export`.
+- New domain logic SHOULD live in `lorecraft-core` so it stays independent of UI frameworks and reusable by the CLI, MCP server, and future WASM targets.
 
 ## Code quality & lints
 
-- Rust unsafe code is forbidden by the crate lint configuration (`unsafe_code = "forbid"`).
+- Rust unsafe code is forbidden by the workspace lint configuration (`unsafe_code = "forbid"`).
 - The product MUST remain pure Rust. JavaScript, TypeScript, Electron, and Tauri MUST NOT be introduced.
 - Non-test code MUST NOT use `unwrap()`, `expect()`, or `panic!()`.
 - Contributors SHOULD fix lints instead of silencing them with `#[allow]`.
@@ -31,14 +35,13 @@
 - Bug fixes MUST include regression tests.
 - Existing tests MUST NOT be deleted, weakened, or marked `#[ignore]`.
 
-## Future MCP/CLI (MVP 5.0)
+## Future automation entry points
 
-- Agent entry points (`lorecraft-cli mcp`) MUST refuse to start without both `--automation-read-root` and `--automation-write-root`.
-- Agent entry points MUST refuse file access outside those roots.
+- Any automation entry point that accepts filesystem roots MUST refuse to operate outside its configured read/write roots.
 
 ## Verification
 
-- Before completing a change, run `cargo fmt --all --check`, `cargo clippy --all-targets`, `cargo test`, and `cargo check`.
+- Before completing a change, run `cargo fmt --all --check`, `cargo check --workspace`, `cargo clippy --workspace --all-targets`, and `cargo test --workspace`.
 - Report `git diff --stat` and the touched files/functions without dumping full files or logs.
 
 ## Do not commit
