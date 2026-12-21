@@ -159,8 +159,10 @@ mod tests {
     use super::*;
 
     fn test_directory() -> Result<PathBuf, String> {
+        static SEQUENCE: AtomicU64 = AtomicU64::new(0);
         let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
-        let directory = std::env::temp_dir().join(format!("lorecraft-save-test-{}-{unique}", std::process::id()));
+        let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let directory = std::env::temp_dir().join(format!("lorecraft-save-test-{}-{unique}-{sequence}", std::process::id()));
         fs::create_dir(&directory).map_err(|e| e.to_string())?;
         Ok(directory)
     }
