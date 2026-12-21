@@ -62,16 +62,32 @@ lorecraft-cli export <file.lorecraft> --format <fountain|json|engine-json|markdo
 - `stats` reports word count, character count, chapter count, and nodes by kind.
 - `export` writes or prints the project in the selected format.
 
-## Read-only MCP server (`lorecraft-mcp`)
+## Model Context Protocol (MCP) server (`lorecraft-mcp`)
 
-`lorecraft-mcp` is a read-only stdio MCP server. Launch it from an MCP client:
+`lorecraft-mcp` is a stdio MCP server for interacting with LoreCraft projects. Launch it from an MCP client:
 
 ```text
-cargo run -q -p lorecraft-mcp
+cargo run -q -p lorecraft-mcp -- [--mode read-only|comment-only|full] [--root <dir>]
 ```
 
-It exposes three read-only tools:
+### Access Modes (`--mode`)
 
-- `lorecraft_validate` — validates a project and returns diagnostics.
-- `lorecraft_stats` — returns project statistics.
-- `lorecraft_export` — exports a project as text in one of `fountain`, `json`, `engine-json`, `markdown`, or `txt`.
+- `full` (default): Exposes all 9 tools (reading, commenting, and node creation/updates/deletion).
+- `comment-only`: Exposes 6 tools (reading tools plus `lorecraft_add_comment`), restricting structural mutations.
+- `read-only`: Exposes 5 read-only inspection and export tools.
+
+### Root Directory Restrictions (`--root`)
+
+When launching with `--root <dir>`, all file paths provided to tools are validated against the specified root directory. Relative paths are resolved within the root, and attempts to access files outside the root directory (via traversal like `..` or absolute paths) are rejected with a clean JSON-RPC error.
+
+### Exposed Tools
+
+- `lorecraft_validate` — Validate a LoreCraft project and return diagnostics.
+- `lorecraft_stats` — Return statistics for a LoreCraft project.
+- `lorecraft_export` — Export a LoreCraft project as text in one of `fountain`, `json`, `engine-json`, `markdown`, or `txt`.
+- `lorecraft_list_nodes` — Return a compact JSON list of nodes in a LoreCraft project.
+- `lorecraft_get_node` — Return full details for a single node by node ID.
+- `lorecraft_add_comment` — Attach a comment node to a parent node, validate, and save atomically.
+- `lorecraft_create_node` — Create a new node, validate, and save atomically.
+- `lorecraft_update_node` — Update an existing node, validate, and save atomically.
+- `lorecraft_delete_node` — Remove a node by node ID, validate, and save atomically.

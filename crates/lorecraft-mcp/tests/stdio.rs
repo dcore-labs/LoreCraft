@@ -288,3 +288,53 @@ fn rejects_invalid_mode_flag() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("Invalid mode"), "{stderr}");
 }
+
+#[test]
+fn root_flag_allows_inside_and_rejects_outside_paths() {
+    let temp_dir = std::env::temp_dir().join(format!("lorecraft-root-test-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&temp_dir);
+    let inside_path = temp_dir.join("inside.lorecraft");
+    storage::save_project(&inside_path, &LoreCraftProject::new_empty("Inside")).unwrap();
+
+    let outside_dir = std::env::temp_dir().join(format!("lorecraft-outside-test-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&outside_dir);
+    let outside_path = outside_dir.join("outside.lorecraft");
+    storage::save_project(&outside_path, &LoreCraftProject::new_empty("Outside")).unwrap();
+
+    let root_arg = temp_dir.to_str().unwrap();
+
+    // 1. Reading and commenting on inside file works
+    let responses = exchange_with_mode(
+        &[
+            request(1, "tools/call", json!({"name": "lorecraft_validate", "arguments": {"path": "inside.lorecraft"}})),
+            request(
+                2,
+                "tools/call",
+                json!({"name": "lorecraft_add_comment", "arguments": {"file": "inside.lorecraft", "parent_id": 2, "body": "Note"}}),
+            ),
+        ],
+        &["--root", root_arg],
+    );
+    assert_eq!(responses[0]["result"]["isError"], false, "{}", responses[0]);
+    assert_eq!(responses[1]["result"]["isError"], false, "{}", responses[1]);
+
+    // 2. Accessing outside file via relative parent traversal or absolute path outside root is rejected
+    let outside_abs = outside_path.to_str().unwrap();
+    let responses = exchange_with_mode(
+        &[
+            request(1, "tools/call", json!({"name": "lorecraft_validate", "arguments": {"path": "../outside-test/outside.lorecraft"}})),
+            request(2, "tools/call", json!({"name": "lorecraft_validate", "arguments": {"path": outside_abs}})),
+        ],
+        &["--root", root_arg],
+    );
+    for response in &responses {
+        assert_eq!(response["result"]["isError"], true, "{response}");
+        let text = response["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("escapes allowed root directory") || text.contains("Parent directory"), "{text}");
+    }
+
+    let _ = std::fs::remove_file(&inside_path);
+    let _ = std::fs::remove_file(&outside_path);
+    let _ = std::fs::remove_dir(&temp_dir);
+    let _ = std::fs::remove_dir(&outside_dir);
+}
