@@ -11,6 +11,24 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     app.request_new_project();
                     ui.close_menu();
                 }
+                ui.separator();
+                ui.menu_button(t(app.lang, "workspace.profile"), |ui| {
+                    let game_selected = app.project.profile == crate::graph::WorkspaceProfile::Game;
+                    if ui.selectable_label(game_selected, t(app.lang, "create_new_project.game")).clicked() {
+                        app.project.profile = crate::graph::WorkspaceProfile::Game;
+                        ui.close_menu();
+                    }
+                    let screenplay_selected = app.project.profile == crate::graph::WorkspaceProfile::Screenplay;
+                    if ui.selectable_label(screenplay_selected, t(app.lang, "create_new_project.screenplay")).clicked() {
+                        app.project.profile = crate::graph::WorkspaceProfile::Screenplay;
+                        ui.close_menu();
+                    }
+                    let novel_selected = app.project.profile == crate::graph::WorkspaceProfile::Novel;
+                    if ui.selectable_label(novel_selected, t(app.lang, "create_new_project.novel")).clicked() {
+                        app.project.profile = crate::graph::WorkspaceProfile::Novel;
+                        ui.close_menu();
+                    }
+                });
                 if ui.button(t(app.lang, "file.open")).clicked() {
                     app.request_open_dialog();
                     ui.close_menu();

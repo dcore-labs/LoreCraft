@@ -299,5 +299,13 @@
   "audio.error_missing_file": "Аудиофайл не найден",
   "audio.error_unsupported_format": "Неподдерживаемый формат аудио",
   "audio.error_no_output_device": "Нет доступного устройства вывода звука",
-  "audio.error_playback_failed": "Не удалось воспроизвести аудио"
+  "audio.error_playback_failed": "Не удалось воспроизвести аудио",
+  "workspace.profile": "Профиль рабочего пространства",
+  "create_new_project.title": "Профиль нового проекта",
+  "create_new_project.game": "Игровой сюжет",
+  "create_new_project.screenplay": "Сценарий",
+  "create_new_project.novel": "Роман / Лор",
+  "create_new_project.title_label": "Название проекта",
+  "create_new_project.author": "Автор",
+  "create_new_project.create": "Создать проект"
 }

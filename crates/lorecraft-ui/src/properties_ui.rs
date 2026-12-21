@@ -1,5 +1,5 @@
 use crate::app::{LoreCraftApp, Screen};
-use crate::graph::NodeKind;
+use crate::graph::{NodeKind, WorkspaceProfile};
 use crate::i18n::t;
 use crate::templates;
 use crate::theme;
@@ -143,6 +143,19 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         let jump_nodes: Vec<_> = app.project.nodes.iter().map(|node| (node.id, node.title.clone())).collect();
         if let Some(id) = active_id {
             render_primary_option_picker(app, ui, id);
+            if app.project.node(id).is_some_and(|node| node.kind == NodeKind::TitlePage) {
+                ui.horizontal(|ui| {
+                    ui.label(t(app.lang, "workspace.profile"));
+                    egui::ComboBox::from_id_salt("workspace_profile_combo").selected_text(profile_label(app.project.profile, app.lang)).show_ui(
+                        ui,
+                        |ui| {
+                            for profile in [WorkspaceProfile::Game, WorkspaceProfile::Screenplay, WorkspaceProfile::Novel] {
+                                ui.selectable_value(&mut app.project.profile, profile, profile_label(profile, app.lang));
+                            }
+                        },
+                    );
+                });
+            }
             if let Some(node) = app.project.node_mut(id) {
                 if node.kind == NodeKind::TitlePage {
                     let meta = node.title_page.get_or_insert_with(Default::default);
@@ -505,6 +518,83 @@ fn material_kind_label(kind: crate::graph::MaterialKind, lang: crate::i18n::Lang
         crate::graph::MaterialKind::Other => "material.kind_other",
     };
     t(lang, key)
+}
+
+fn profile_label(profile: WorkspaceProfile, lang: crate::i18n::Lang) -> &'static str {
+    match profile {
+        WorkspaceProfile::Game => t(lang, "create_new_project.game"),
+        WorkspaceProfile::Screenplay => t(lang, "create_new_project.screenplay"),
+        WorkspaceProfile::Novel => t(lang, "create_new_project.novel"),
+    }
+}
+
+pub fn render_new_project_dialog(app: &mut LoreCraftApp, ctx: &egui::Context) {
+    if !app.show_new_project_dialog {
+        return;
+    }
+    let mut open = app.show_new_project_dialog;
+    let mut profile = app.new_project_profile;
+    let mut title = app.new_project_title.clone();
+    let mut author = app.new_project_author.clone();
+    let lang = app.lang;
+    let mut create_requested = false;
+    let mut cancel_requested = false;
+    egui::Window::new(t(lang, "create_new_project.title"))
+        .id(egui::Id::new("create_new_project_window"))
+        .order(egui::Order::Foreground)
+        .collapsible(false)
+        .resizable(false)
+        .min_width(360.0)
+        .max_width(360.0)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .open(&mut open)
+        .show(ctx, |ui| {
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new(t(lang, "workspace.profile")).strong());
+                ui.horizontal(|ui| {
+                    let game_selected = profile == WorkspaceProfile::Game;
+                    if ui.selectable_label(game_selected, t(lang, "create_new_project.game")).clicked() {
+                        profile = WorkspaceProfile::Game;
+                    }
+                    let screenplay_selected = profile == WorkspaceProfile::Screenplay;
+                    if ui.selectable_label(screenplay_selected, t(lang, "create_new_project.screenplay")).clicked() {
+                        profile = WorkspaceProfile::Screenplay;
+                    }
+                    let novel_selected = profile == WorkspaceProfile::Novel;
+                    if ui.selectable_label(novel_selected, t(lang, "create_new_project.novel")).clicked() {
+                        profile = WorkspaceProfile::Novel;
+                    }
+                });
+                ui.add_space(8.0);
+                ui.label(t(lang, "create_new_project.title_label"));
+                ui.add(egui::TextEdit::singleline(&mut title).id(egui::Id::new("new_project_title")));
+                ui.label(t(lang, "create_new_project.author"));
+                ui.add(egui::TextEdit::singleline(&mut author).id(egui::Id::new("new_project_author")));
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    if ui.button(t(lang, "modal.cancel")).clicked() {
+                        cancel_requested = true;
+                    }
+                    ui.add_space(8.0);
+                    if ui.button(t(lang, "create_new_project.create")).clicked() {
+                        create_requested = true;
+                    }
+                });
+            });
+        });
+    if cancel_requested {
+        open = false;
+    }
+    let title_arg = title.trim().to_string();
+    let author_arg = author.trim().to_string();
+    app.show_new_project_dialog = open;
+    app.new_project_profile = profile;
+    app.new_project_title = title;
+    app.new_project_author = author;
+    if create_requested {
+        app.create_new_project_with_profile(profile, &title_arg, &author_arg);
+        app.show_new_project_dialog = false;
+    }
 }
 
 pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {

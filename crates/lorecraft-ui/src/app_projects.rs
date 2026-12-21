@@ -1,6 +1,6 @@
 use crate::app::{LoreCraftApp, Screen};
 use crate::canvas::CanvasState;
-use crate::graph::{LoreCraftProject, NodeKind};
+use crate::graph::NodeKind;
 use crate::storage;
 use std::path::PathBuf;
 
@@ -53,31 +53,6 @@ impl LoreCraftApp {
             crate::layout::auto_layout_with_heights(&mut self.project, &heights, self.reading_mode, crate::node_ui::layout_metrics());
         }
         created
-    }
-
-    pub fn create_new_project(&mut self) {
-        self.audio.stop();
-        self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "tab.untitled"));
-        if let Some(scene) = self.project.nodes.iter_mut().find(|node| node.kind == NodeKind::Scene) {
-            scene.title = format!("{} 1", crate::i18n::t(self.lang, "node.scene"));
-        }
-        crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
-        self.project_path = None;
-        self.canvas = CanvasState::default();
-        self.canvas.prime_story_content(&self.project);
-        self.activate_first_node();
-        self.reset_history();
-        if !self.show_recovery_prompt {
-            storage::remove_autosave();
-        }
-        self.last_autosave = std::time::Instant::now();
-        self.screen = Screen::Editor;
-        self.status_msg = crate::i18n::t(self.lang, "status.new_unsaved").to_string();
-        self.mark_saved_snapshot();
-        self.has_open_project = true;
-        self.focus_mode = false;
-        self.editing_drawing_id = None;
-        self.playtest.open = false;
     }
 
     pub fn open_project_dialog(&mut self) {
@@ -198,7 +173,7 @@ fn format_date_from_days(days: i64) -> String {
 mod dirty_tests {
     use super::*;
     use crate::characters::{Character, StateChange, StateOp};
-    use crate::graph::OptionMode;
+    use crate::graph::{LoreCraftProject, OptionMode};
     #[test]
     fn reopened_freshly_saved_project_is_not_dirty() {
         use crate::graph::{DrawingStroke, MaterialKind};

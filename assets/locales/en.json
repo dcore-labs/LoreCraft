@@ -299,5 +299,13 @@
   "audio.error_missing_file": "Audio file not found",
   "audio.error_unsupported_format": "Unsupported audio format",
   "audio.error_no_output_device": "No audio output device available",
-  "audio.error_playback_failed": "Could not play audio"
+  "audio.error_playback_failed": "Could not play audio",
+  "workspace.profile": "Workspace Profile",
+  "create_new_project.title": "New Project Workspace Profile",
+  "create_new_project.game": "Game Narrative",
+  "create_new_project.screenplay": "Screenplay",
+  "create_new_project.novel": "Novel / Worldbuilding",
+  "create_new_project.title_label": "Project Title",
+  "create_new_project.author": "Author",
+  "create_new_project.create": "Create Project"
 }
