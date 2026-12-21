@@ -1,6 +1,6 @@
-use crate::app::{LoreCraftApp, PendingAction, Preset, Screen};
+use crate::app::{FocusMode, LoreCraftApp, PendingAction, Preset, Screen};
 use crate::canvas::CanvasState;
-use crate::graph::{infer_material_kind, LoreCraftProject, NodeKind};
+use crate::graph::{infer_material_kind, LoreCraftProject, NodeKind, WorkspaceProfile};
 use crate::storage;
 use eframe::egui;
 use std::path::PathBuf;
@@ -37,8 +37,15 @@ impl LoreCraftApp {
         if self.is_dirty() {
             self.pending_action = Some(PendingAction::NewProject);
         } else {
-            self.create_new_project();
+            self.open_new_project_dialog();
         }
+    }
+
+    pub fn open_new_project_dialog(&mut self) {
+        self.new_project_profile = WorkspaceProfile::default();
+        self.new_project_title.clear();
+        self.new_project_author.clear();
+        self.show_new_project_dialog = true;
     }
 
     pub fn request_open_dialog(&mut self) {
@@ -72,7 +79,7 @@ impl LoreCraftApp {
                 self.allow_close = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
-            PendingAction::NewProject => self.create_new_project(),
+            PendingAction::NewProject => self.open_new_project_dialog(),
             PendingAction::OpenProjectDialog => self.open_project_dialog(),
             PendingAction::OpenRecent(path) => self.open_project_from_path(path),
             PendingAction::NewPreset(preset) => self.create_preset_project(preset),
@@ -220,6 +227,53 @@ impl LoreCraftApp {
         }
         if let Err(error) = storage::open_path_externally(&resolved) {
             self.status_msg = error;
+        }
+    }
+
+    pub fn create_new_project_with_profile(&mut self, profile: WorkspaceProfile, title: &str, author: &str) {
+        self.audio.stop();
+        let title = title.trim();
+        let author = author.trim();
+        let project_name = if title.is_empty() { crate::i18n::t(self.lang, "tab.untitled") } else { title };
+        let mut project = LoreCraftProject::new_empty(project_name);
+        project.profile = profile;
+        if let Some(title_page) = project.nodes.iter_mut().find(|node| node.kind == NodeKind::TitlePage) {
+            if let Some(meta) = title_page.title_page.as_mut() {
+                if !title.is_empty() {
+                    meta.title = title.to_string();
+                }
+                if !author.is_empty() {
+                    meta.author = author.to_string();
+                }
+            }
+            title_page.sync_title_page_title(crate::i18n::t(self.lang, "node.title_page"));
+        }
+        if let Some(scene) = project.nodes.iter_mut().find(|node| node.kind == NodeKind::Scene) {
+            scene.title = format!("{} 1", crate::i18n::t(self.lang, "node.scene"));
+        }
+        self.project = project;
+        crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
+        self.project_path = None;
+        self.canvas = CanvasState::default();
+        self.canvas.prime_story_content(&self.project);
+        self.activate_first_node();
+        self.screen = Screen::Editor;
+        self.status_msg = crate::i18n::t(self.lang, "status.new_unsaved").to_string();
+        self.reset_history();
+        self.mark_saved_snapshot();
+        self.has_open_project = true;
+        self.last_autosave = std::time::Instant::now();
+        if !self.show_recovery_prompt {
+            storage::remove_autosave();
+        }
+        self.editing_drawing_id = None;
+        self.playtest.open = false;
+        if profile.capabilities().starts_in_flow {
+            self.focus_mode = true;
+            self.focus_view_mode = FocusMode::Flow;
+        } else {
+            self.focus_mode = false;
+            self.focus_view_mode = FocusMode::Single;
         }
     }
 

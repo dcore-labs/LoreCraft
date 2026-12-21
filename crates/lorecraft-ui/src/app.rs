@@ -92,6 +92,10 @@ pub struct LoreCraftApp {
     pub bible_query: String,
     pub bible_comment_author: String,
     pub bible_comment_date: String,
+    pub show_new_project_dialog: bool,
+    pub new_project_profile: crate::graph::WorkspaceProfile,
+    pub new_project_title: String,
+    pub new_project_author: String,
 }
 
 impl Default for LoreCraftApp {
@@ -143,6 +147,10 @@ impl Default for LoreCraftApp {
             bible_query: String::new(),
             bible_comment_author: String::new(),
             bible_comment_date: String::new(),
+            show_new_project_dialog: false,
+            new_project_profile: crate::graph::WorkspaceProfile::default(),
+            new_project_title: String::new(),
+            new_project_author: String::new(),
         }
     }
 }

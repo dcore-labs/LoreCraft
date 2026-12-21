@@ -124,6 +124,7 @@ fn migrate_old_cards(text: &str) -> Option<LoreCraftProject> {
         zoom: 1.0,
         characters: Vec::new(),
         next_character_id: 1,
+        profile: Default::default(),
         extra: Default::default(),
     };
     let mut prev_port: Option<(u64, u64)> = None;

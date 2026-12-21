@@ -104,6 +104,42 @@ pub enum OptionMode {
     Branch,
 }
 
+/// Workspace profile that tailors defaults for a project without hiding any existing data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum WorkspaceProfile {
+    #[default]
+    Game,
+    Screenplay,
+    Novel,
+}
+
+/// Capabilities derived from the active workspace profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfileCapabilities {
+    pub default_export_format: &'static str,
+    pub preferred_node_kinds: &'static [NodeKind],
+    pub starts_in_flow: bool,
+}
+
+const SCREENPLAY_NOVEL_KINDS: [NodeKind; 6] =
+    [NodeKind::Chapter, NodeKind::Scene, NodeKind::Dialogue, NodeKind::Comment, NodeKind::Material, NodeKind::Drawing];
+
+impl WorkspaceProfile {
+    pub fn capabilities(self) -> ProfileCapabilities {
+        match self {
+            WorkspaceProfile::Game => {
+                ProfileCapabilities { default_export_format: "engine-json", preferred_node_kinds: &NodeKind::ALL, starts_in_flow: false }
+            }
+            WorkspaceProfile::Screenplay => {
+                ProfileCapabilities { default_export_format: "fountain", preferred_node_kinds: &SCREENPLAY_NOVEL_KINDS, starts_in_flow: true }
+            }
+            WorkspaceProfile::Novel => {
+                ProfileCapabilities { default_export_format: "markdown", preferred_node_kinds: &SCREENPLAY_NOVEL_KINDS, starts_in_flow: true }
+            }
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default, Hash)]
 #[serde(default)]
 pub struct TitlePageMeta {
@@ -363,6 +399,8 @@ pub struct LoreCraftProject {
     pub characters: Vec<Character>,
     #[serde(default = "first_character_id")]
     pub next_character_id: u64,
+    #[serde(default)]
+    pub profile: WorkspaceProfile,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, serde_json::Value>,
 }
@@ -403,6 +441,7 @@ impl LoreCraftProject {
     pub fn same_edit_content(&self, other: &Self) -> bool {
         self.version == other.version
             && self.project_name == other.project_name
+            && self.profile == other.profile
             && self.next_id == other.next_id
             && self.characters == other.characters
             && self.extra == other.extra
@@ -430,6 +469,7 @@ impl LoreCraftProject {
             zoom: 1.0,
             characters: Vec::new(),
             next_character_id: first_character_id(),
+            profile: WorkspaceProfile::default(),
             extra: BTreeMap::new(),
         }
         .with_initial_scene()
@@ -517,6 +557,9 @@ impl LoreCraftProject {
             .unwrap_or(0)
     }
 
+    /// Validates structural integrity. Linear chapters/scenes without branching
+    /// `Choice`/`Option` nodes are valid for every profile, including `Screenplay`
+    /// and `Novel`, which never emit branching warnings.
     pub fn validate(&self) -> Vec<Diagnostic> {
         let mut diagnostics = Vec::new();
         let mut report = |kind, node_id, related_id| diagnostics.push(Diagnostic { kind, node_id, related_id });
@@ -983,6 +1026,62 @@ mod chronicle_tests {
         for accent in [[214, 62, 62, 255], [58, 120, 214, 255], [52, 168, 110, 255], [224, 164, 58, 255]] {
             assert_eq!(resolve_drawing_ink(accent, false), accent);
             assert_eq!(resolve_drawing_ink(accent, true), accent);
+        }
+    }
+
+    #[test]
+    fn workspace_profile_defaults_to_game_for_legacy_files() {
+        let legacy = crate::storage::parse_project(r#"{"version":2,"nodes":[{"id":1,"kind":"TitlePage"}]}"#).unwrap();
+        assert_eq!(legacy.profile, WorkspaceProfile::Game);
+        assert_eq!(LoreCraftProject::new_empty("Story").profile, WorkspaceProfile::Game);
+    }
+
+    #[test]
+    fn workspace_profile_round_trips_through_serde() {
+        for profile in [WorkspaceProfile::Game, WorkspaceProfile::Screenplay, WorkspaceProfile::Novel] {
+            let mut project = LoreCraftProject::new_empty("Story");
+            project.profile = profile;
+            let json = serde_json::to_string(&project).unwrap();
+            let loaded = crate::storage::parse_project(&json).unwrap();
+            assert_eq!(loaded.profile, profile);
+        }
+    }
+
+    #[test]
+    fn profile_capabilities_match_design() {
+        let game = WorkspaceProfile::Game.capabilities();
+        assert_eq!(game.default_export_format, "engine-json");
+        assert!(!game.starts_in_flow);
+        assert_eq!(game.preferred_node_kinds, &NodeKind::ALL);
+
+        let screenplay = WorkspaceProfile::Screenplay.capabilities();
+        assert_eq!(screenplay.default_export_format, "fountain");
+        assert!(screenplay.starts_in_flow);
+        assert_eq!(
+            screenplay.preferred_node_kinds,
+            &[NodeKind::Chapter, NodeKind::Scene, NodeKind::Dialogue, NodeKind::Comment, NodeKind::Material, NodeKind::Drawing]
+        );
+
+        let novel = WorkspaceProfile::Novel.capabilities();
+        assert_eq!(novel.default_export_format, "markdown");
+        assert!(novel.starts_in_flow);
+        assert_eq!(
+            novel.preferred_node_kinds,
+            &[NodeKind::Chapter, NodeKind::Scene, NodeKind::Dialogue, NodeKind::Comment, NodeKind::Material, NodeKind::Drawing]
+        );
+    }
+
+    #[test]
+    fn linear_chapters_and_scenes_validate_cleanly_for_all_profiles() {
+        for profile in [WorkspaceProfile::Game, WorkspaceProfile::Screenplay, WorkspaceProfile::Novel] {
+            let mut project = LoreCraftProject::new_empty("Linear");
+            project.profile = profile;
+            let title = project.nodes[0].id;
+            let chapter = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Chapter").unwrap();
+            let scene_one = project.add_typed_branch(chapter, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+            let scene_two = project.add_typed_branch(scene_one, NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+            assert!(project.node(scene_two).is_some());
+            assert!(project.validate().is_empty(), "linear project must validate for {profile:?}");
         }
     }
 }
