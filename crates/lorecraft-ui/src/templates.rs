@@ -62,11 +62,17 @@ pub fn insert_skeleton_for(kind: NodeKind, content: &mut String, lang: Lang) {
         (NodeKind::Scene, Lang::Ru) => {
             "[ЛОКАЦИЯ И АТМОСФЕРА]\nГде происходит сцена и что чувствует игрок?\n\n[СОБЫТИЕ]\nЧто здесь случается?\n\n[ЗАЦЕПКИ]\nКуда ведёт сцена дальше?\n"
         }
+        (NodeKind::Scene, Lang::Es) => {
+            "[UBICACIÓN Y ATMÓSFERA]\n¿Dónde ocurre la escena y qué siente el jugador?\n\n[EVENTO]\n¿Qué sucede aquí?\n\n[GANCHOS]\n¿Hacia dónde lleva los siguientes pasos?\n"
+        }
         (NodeKind::Quest, Lang::En) => {
             "[HOOK]\nWho gives the quest and what is the problem?\n\n[OBJECTIVE]\nWhat must the player do?\n\n[CHOICES]\nWhat paths or twists are possible?\n\n[REWARD / OUTCOME]\nHow does it end?\n"
         }
         (NodeKind::Quest, Lang::Ru) => {
             "[ЗАВЯЗКА]\nКто даёт квест и в чём проблема?\n\n[ЦЕЛЬ ИГРОКА]\nЧто нужно сделать?\n\n[ВЫБОР И РАЗВИЛКИ]\nКакие есть пути решения?\n\n[НАГРАДА / ИСХОД]\nЧем всё заканчивается?\n"
+        }
+        (NodeKind::Quest, Lang::Es) => {
+            "[GANCHO]\n¿Quién da la misión y cuál es el problema?\n\n[OBJETIVO]\n¿Qué debe hacer el jugador?\n\n[ELECCIONES]\n¿Qué caminos o giros son posibles?\n\n[RECOMPENSA / RESULTADO]\n¿Cómo termina?\n"
         }
         (NodeKind::Choice, Lang::En) => {
             "[NPC STATE]\nMood, goal, and hidden motive.\n\n[LINES]\n- NPC: ...\n- Player: ...\n\n[PLAYER OPTIONS]\n1) ...\n2) ...\n"
@@ -74,14 +80,21 @@ pub fn insert_skeleton_for(kind: NodeKind, content: &mut String, lang: Lang) {
         (NodeKind::Choice, Lang::Ru) => {
             "[СОСТОЯНИЕ NPC]\nНастроение, цель и скрытый мотив.\n\n[РЕПЛИКИ]\n— Персонаж: ...\n— Игрок: ...\n\n[ВАРИАНТЫ ОТВЕТА]\n1) ...\n2) ...\n"
         }
+        (NodeKind::Choice, Lang::Es) => {
+            "[ESTADO DEL NPC]\nEstado de ánimo, objetivo y motivo oculto.\n\n[LÍNEAS]\n— NPC: ...\n— Jugador: ...\n\n[OPCIONES DEL JUGADOR]\n1) ...\n2) ...\n"
+        }
         (NodeKind::Lore, Lang::En) => {
             "[SOURCE]\nNote, legend, carving, or rumor.\n\n[CORE MYTH]\nWhat does the player learn about the world?\n\n[CONNECTION]\nHow does it tie into the main story?\n"
         }
         (NodeKind::Lore, Lang::Ru) => {
             "[ИСТОЧНИК]\nЗаписка, легенда, надпись на камне или слух.\n\n[СУТЬ]\nЧто узнаёт игрок о мире?\n\n[СВЯЗЬ С СЮЖЕТОМ]\nНа что это намекает?\n"
         }
+        (NodeKind::Lore, Lang::Es) => {
+            "[FUENTE]\nNota, leyenda, inscripción en piedra o rumor.\n\n[NÚCLEO DEL MITO]\n¿Qué aprende el jugador sobre el mundo?\n\n[CONEXIÓN]\n¿Cómo se conecta con la historia principal?\n"
+        }
         (NodeKind::End, Lang::En) => "[ENDING]\nHow does the story conclude?\n",
         (NodeKind::End, Lang::Ru) => "[ФИНАЛ]\nЧем заканчивается история?\n",
+        (NodeKind::End, Lang::Es) => "[FINAL]\n¿Cómo concluye la historia?\n",
     };
 
     if !content.is_empty() && !content.ends_with('\n') {

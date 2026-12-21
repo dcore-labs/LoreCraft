@@ -10,18 +10,22 @@ pub enum Lang {
     #[default]
     En,
     Ru,
+    Es,
 }
 
 // Загрузчики JSON-локалей
 static EN_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
 static RU_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
+static ES_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
 
 // Инициализация карт локалей
 pub fn _init_maps() {
     let en_map = serde_json::from_str(include_str!("../../../assets/locales/en.json")).unwrap_or_default();
     let ru_map = serde_json::from_str(include_str!("../../../assets/locales/ru.json")).unwrap_or_default();
+    let es_map = serde_json::from_str(include_str!("../../../assets/locales/es.json")).unwrap_or_default();
     EN_MAP.set(en_map).ok();
     RU_MAP.set(ru_map).ok();
+    ES_MAP.set(es_map).ok();
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +46,7 @@ pub fn t(lang: Lang, key: &'static str) -> &'static str {
     let map = match lang {
         Lang::En => EN_MAP.get(),
         Lang::Ru => RU_MAP.get(),
+        Lang::Es => ES_MAP.get(),
     };
 
     let value = map.and_then(|m| m.get(key).map(|s| s.as_str()));
@@ -110,7 +115,10 @@ mod tests {
         let en: serde_json::Value = serde_json::from_str(include_str!("../../../assets/locales/en.json")).expect("en.json must be valid JSON");
         let ru: serde_json::Value = serde_json::from_str(include_str!("../../../assets/locales/ru.json")).expect("ru.json must be valid JSON");
         let en_keys: HashSet<_> = en.as_object().expect("en.json must be an object").keys().collect();
+        let es: serde_json::Value = serde_json::from_str(include_str!("../../../assets/locales/es.json")).expect("es.json must be valid JSON");
         let ru_keys: HashSet<_> = ru.as_object().expect("ru.json must be an object").keys().collect();
+        let es_keys: HashSet<_> = es.as_object().expect("es.json must be an object").keys().collect();
         assert_eq!(en_keys, ru_keys, "locale files must contain identical keys");
+        assert_eq!(en_keys, es_keys, "es.json must contain the exact same keys as en.json");
     }
 }
