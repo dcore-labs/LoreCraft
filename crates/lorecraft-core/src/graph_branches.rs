@@ -52,8 +52,19 @@ impl LoreCraftProject {
                         pending.push(child);
                     }
                 }
-            } else if let Some(next) = self.spine_child(node, &children) {
-                pending.push(next);
+            } else if node.kind == NodeKind::Choice {
+                // Only the chosen branch belongs to the reading flow.
+                if let Some(next) = self.spine_child(node, &children) {
+                    pending.push(next);
+                }
+            } else {
+                // Keep side plot nodes (Quest, Todo, Lore, ...) in document order
+                // while skipping attached annotations such as Comments and Materials.
+                for child in children.iter().rev().copied() {
+                    if self.node(child).is_some_and(|child| !child.kind.is_attached()) {
+                        pending.push(child);
+                    }
+                }
             }
         }
         result

@@ -432,6 +432,10 @@ impl LoreCraftApp {
         if !self.show_recovery_prompt {
             storage::remove_autosave();
         }
+        self.editing_drawing_id = None;
+        self.playtest.open = false;
+        self.focus_mode = true;
+        self.focus_view_mode = FocusMode::Flow;
     }
 }
 

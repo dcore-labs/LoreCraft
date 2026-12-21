@@ -56,10 +56,17 @@ struct FocusCtx<'a> {
 }
 
 impl FocusCtx<'_> {
-    fn header(&mut self, ui: &mut egui::Ui, kind: NodeKind, active_title: &str) {
-        let lang = self.lang;
+    fn header(
+        ui: &mut egui::Ui,
+        lang: Lang,
+        view_mode: &mut FocusMode,
+        sprint: &mut SprintTimer,
+        out: &mut FocusOutput,
+        kind: NodeKind,
+        active_title: &str,
+    ) {
         let palette = theme::palette(ui.ctx());
-        let flow = *self.view_mode == FocusMode::Flow;
+        let flow = *view_mode == FocusMode::Flow;
         ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.set_min_height(28.0);
             if !flow {
@@ -69,46 +76,46 @@ impl FocusCtx<'_> {
                 ui.label(egui::RichText::new(display_title).strong().color(palette.text));
                 ui.separator();
             }
-            ui.selectable_value(self.view_mode, FocusMode::Single, t(lang, "focus.mode.single"));
-            ui.selectable_value(self.view_mode, FocusMode::Flow, t(lang, "focus.mode.flow"));
+            ui.selectable_value(view_mode, FocusMode::Single, t(lang, "focus.mode.single"));
+            ui.selectable_value(view_mode, FocusMode::Flow, t(lang, "focus.mode.flow"));
             if !flow {
-                ui.add_enabled_ui(!self.sprint.is_active(), |ui| {
+                ui.add_enabled_ui(!sprint.is_active(), |ui| {
                     if !matches!(kind, NodeKind::Dialogue | NodeKind::Drawing | NodeKind::TitlePage) && ui.button(t(lang, "props.skeleton")).clicked()
                     {
-                        self.out.insert_skeleton = true;
+                        out.insert_skeleton = true;
                     }
                 });
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_enabled_ui(!self.sprint.is_active(), |ui| {
+                ui.add_enabled_ui(!sprint.is_active(), |ui| {
                     if ui.button(t(lang, "focus.exit")).clicked() {
-                        self.out.exit = true;
+                        out.exit = true;
                     }
                 });
-                if self.sprint.is_active() {
-                    let (m, s) = self.sprint.remaining_mm_ss();
+                if sprint.is_active() {
+                    let (m, s) = sprint.remaining_mm_ss();
                     if ui.button(format!("{} ({:02}:{:02})", t(lang, "focus.stop"), m, s)).clicked() {
-                        self.out.toggle_sprint = true;
+                        out.toggle_sprint = true;
                     }
                 } else if ui.button(t(lang, "focus.sprint")).clicked() {
-                    self.out.toggle_sprint = true;
+                    out.toggle_sprint = true;
                 }
             });
         });
     }
 
-    fn stats(&mut self, ui: &mut egui::Ui, estimated_reading_time: usize) {
+    fn stats(ui: &mut egui::Ui, lang: Lang, sprint: &mut SprintTimer, words: usize, estimated_reading_time: usize) {
         let palette = theme::palette(ui.ctx());
-        let text = if self.sprint.is_active() {
-            egui::RichText::new(t(self.lang, "props.sprint_lock")).color(palette.accent)
+        let text = if sprint.is_active() {
+            egui::RichText::new(t(lang, "props.sprint_lock")).color(palette.accent)
         } else {
             egui::RichText::new(format!(
                 "{}: {}  |  {}: ~{} {}",
-                t(self.lang, "props.words"),
-                self.words,
-                t(self.lang, "props.read"),
+                t(lang, "props.words"),
+                words,
+                t(lang, "props.read"),
                 estimated_reading_time,
-                t(self.lang, "props.min")
+                t(lang, "props.min")
             ))
             .color(palette.muted)
         };
@@ -116,85 +123,112 @@ impl FocusCtx<'_> {
     }
 
     fn show_flow(&mut self, ui: &mut egui::Ui, active: u64, kind: NodeKind, active_title: &str, estimated_reading_time: usize) {
+        const FLOW_TOP_PADDING: f32 = 14.0;
         let total_margin = 32.0;
-        let column_width = flow_column_width(ui);
-
-        ui.add_space(total_margin);
-        ui.vertical_centered(|ui| {
-            ui.allocate_ui_with_layout(egui::vec2(column_width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.set_width(column_width);
-                self.header(ui, kind, active_title);
-                ui.add_space(6.0);
-                self.stats(ui, estimated_reading_time);
-                ui.add_space(10.0);
-            });
-        });
 
         let lang = self.lang;
-        let project = &mut *self.project;
-        let active_id = &mut *self.active_id;
-        let sprint_active = self.sprint.is_active();
-        let history = &mut *self.history;
-
-        let mut flow_ids = project.flow_sequence(active);
+        let mut active = active;
+        let mut kind = kind;
+        let mut flow_ids = self.project.flow_sequence(active);
         if flow_ids.is_empty() || kind == NodeKind::Drawing {
-            if let Some(parent) = project.parent_of(active) {
-                let from_parent = project.flow_sequence(parent);
+            if let Some(parent) = self.project.parent_of(active) {
+                let from_parent = self.project.flow_sequence(parent);
                 if !from_parent.is_empty() {
                     flow_ids = from_parent;
                 }
             }
         }
-        ensure_title_page_in_flow(project, &mut flow_ids);
-
+        ensure_title_page_in_flow(self.project, &mut flow_ids);
+        let append_source =
+            flow_ids.iter().rev().copied().find(|id| self.project.node(*id).is_some_and(|node| !node.kind.is_terminal() && !node.kind.is_attached()));
         let last_id = flow_ids.last().copied();
         let active_source = if kind == NodeKind::Drawing { last_id.unwrap_or(active) } else { active };
+
+        let view_mode = &mut *self.view_mode;
+        let sprint = &mut *self.sprint;
+        let words = self.words;
+        let out = &mut self.out;
+        let project = &mut *self.project;
+        let active_id = &mut *self.active_id;
+        let sprint_active = sprint.is_active();
+        let history = &mut *self.history;
+        let palette = theme::palette(ui.ctx());
         let mut commit = false;
         let mut selected = None;
         let mut append_request = None;
+        let mut scroll_target = None;
 
-        let scroll_height = (ui.available_height() - total_margin).max(120.0);
-        egui::ScrollArea::vertical().id_salt("focus_flow_scroll").max_height(scroll_height).auto_shrink([false, false]).show(ui, |ui| {
-            ui.vertical_centered(|ui| {
-                ui.allocate_ui_with_layout(egui::vec2(column_width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                    ui.set_width(column_width);
+        ui.add_space(FLOW_TOP_PADDING);
+        let full_height = ui.available_height();
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(egui::vec2(FLOW_OUTLINE_WIDTH, full_height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_width(FLOW_OUTLINE_WIDTH);
+                ui.set_min_height(full_height);
+                if let Some(id) = flow_outline(ui, project, &flow_ids, active, lang) {
+                    active = id;
+                    *active_id = Some(id);
+                    kind = project.node(id).map(|node| node.kind).unwrap_or(kind);
+                    scroll_target = Some(id);
+                }
+            });
+            let (border_rect, _) = ui.allocate_exact_size(egui::vec2(1.0, full_height), egui::Sense::hover());
+            ui.painter().rect_filled(border_rect, 0.0, palette.border);
 
-                    if kind == NodeKind::Drawing {
-                        let palette = theme::palette(ui.ctx());
-                        ui.label(egui::RichText::new(t(lang, "drawing.use_canvas")).color(palette.muted));
-                        ui.add_space(12.0);
-                    }
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), full_height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.vertical_centered(|ui| {
+                    let column_width = flow_column_width(ui);
+                    ui.allocate_ui_with_layout(egui::vec2(column_width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        ui.set_width(column_width);
+                        Self::header(ui, lang, view_mode, sprint, out, kind, active_title);
+                        ui.add_space(6.0);
+                        Self::stats(ui, lang, sprint, words, estimated_reading_time);
+                        ui.add_space(10.0);
+                    });
+                });
+                let column_width = flow_column_width(ui);
+                let scroll_height = (ui.available_height() - total_margin).max(120.0);
+                egui::ScrollArea::vertical().id_salt("focus_flow_scroll").max_height(scroll_height).auto_shrink([false, false]).show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.allocate_ui_with_layout(egui::vec2(column_width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                            ui.set_width(column_width);
 
-                    if flow_ids.is_empty() {
-                        if kind != NodeKind::Drawing && flow_node_block(ui, project, active, kind, lang, &mut commit) {
-                            selected = Some(active);
-                        }
-                    } else {
-                        for &id in &flow_ids {
-                            let Some(node_kind) = project.node(id).map(|node| node.kind) else {
-                                continue;
-                            };
-                            ui.push_id(("focus_flow_node", id), |ui| {
-                                if flow_node_block(ui, project, id, node_kind, lang, &mut commit) {
-                                    selected = Some(id);
+                            if kind == NodeKind::Drawing {
+                                let palette = theme::palette(ui.ctx());
+                                ui.label(egui::RichText::new(t(lang, "drawing.use_canvas")).color(palette.muted));
+                                ui.add_space(12.0);
+                            }
+
+                            if flow_ids.is_empty() {
+                                if kind != NodeKind::Drawing && flow_node_block(ui, project, active, kind, lang, &mut commit) {
+                                    selected = Some(active);
                                 }
-                                if id == active {
-                                    let palette = theme::palette(ui.ctx());
-                                    ui.horizontal(|ui| {
-                                        ui.label(egui::RichText::new("•").color(palette.accent));
-                                    });
+                            } else {
+                                for &id in &flow_ids {
+                                    let Some(node_kind) = project.node(id).map(|node| node.kind) else {
+                                        continue;
+                                    };
+                                    let response = ui
+                                        .push_id(("focus_flow_node", id), |ui| {
+                                            if flow_node_block(ui, project, id, node_kind, lang, &mut commit) {
+                                                selected = Some(id);
+                                            }
+                                        })
+                                        .response;
+                                    if scroll_target == Some(id) {
+                                        response.scroll_to_me(Some(egui::Align::TOP));
+                                    }
+                                    ui.add_space(18.0);
                                 }
-                            });
-                            ui.add_space(18.0);
-                        }
-                    }
+                            }
 
-                    if let Some(last) = last_id {
-                        ui.add_space(4.0);
-                        flow_append_buttons(ui, project, last, lang, sprint_active, false, &mut append_request);
-                    } else if kind != NodeKind::Drawing {
-                        flow_append_buttons(ui, project, active_source, lang, sprint_active, true, &mut append_request);
-                    }
+                            if let Some(source) = append_source {
+                                ui.add_space(4.0);
+                                flow_append_buttons(ui, project, source, lang, sprint_active, false, &mut append_request);
+                            } else if kind != NodeKind::Drawing {
+                                flow_append_buttons(ui, project, active_source, lang, sprint_active, true, &mut append_request);
+                            }
+                        });
+                    });
                 });
             });
         });
@@ -228,9 +262,9 @@ impl FocusCtx<'_> {
         ui.add_space(total_margin);
         ui.vertical_centered(|ui| {
             ui.allocate_ui(egui::vec2(width, available_height), |ui| {
-                self.header(ui, kind, active_title);
+                Self::header(ui, self.lang, self.view_mode, self.sprint, &mut self.out, kind, active_title);
                 ui.add_space(4.0);
-                self.stats(ui, estimated_reading_time);
+                Self::stats(ui, self.lang, self.sprint, self.words, estimated_reading_time);
                 ui.add_space(4.0);
 
                 if kind == NodeKind::TitlePage {
@@ -258,6 +292,65 @@ impl FocusCtx<'_> {
             });
         });
         ui.add_space(total_margin);
+    }
+}
+
+const FLOW_OUTLINE_WIDTH: f32 = 210.0;
+
+fn flow_outline(ui: &mut egui::Ui, project: &LoreCraftProject, flow_ids: &[u64], active: u64, lang: Lang) -> Option<u64> {
+    let palette = theme::palette(ui.ctx());
+    let mut clicked = None;
+    ui.horizontal(|ui| {
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new(t(lang, "focus.mode.flow")).small().strong().color(palette.muted));
+    });
+    ui.add_space(4.0);
+    egui::ScrollArea::vertical().id_salt("focus_flow_outline_scroll").auto_shrink([false, false]).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for &id in flow_ids {
+            let Some(node) = project.node(id) else {
+                continue;
+            };
+            let indent = match node.kind {
+                NodeKind::TitlePage | NodeKind::Chapter => 0.0,
+                NodeKind::Option => 24.0,
+                _ => 12.0,
+            };
+            let (row_rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::click());
+            if id == active {
+                ui.painter().rect_filled(row_rect, 4.0, palette.selected);
+            } else if response.hovered() {
+                ui.painter().rect_filled(row_rect, 4.0, palette.hover);
+            }
+            let dot_center = egui::pos2(row_rect.left() + 12.0 + indent, row_rect.center().y);
+            ui.painter().circle_filled(dot_center, 3.0, palette.node_color(node.kind));
+            let raw_title = if node.title.trim().is_empty() { crate::i18n::node_label(node.kind, lang).to_string() } else { node.title.clone() };
+            let title = truncate_outline_title(&raw_title, 26);
+            let text_rect =
+                egui::Rect::from_min_max(egui::pos2(dot_center.x + 9.0, row_rect.top()), egui::pos2(row_rect.right() - 6.0, row_rect.bottom()));
+            ui.painter().with_clip_rect(text_rect).text(
+                text_rect.left_center(),
+                egui::Align2::LEFT_CENTER,
+                title,
+                egui::FontId::proportional(13.0),
+                palette.text,
+            );
+            if response.clicked() {
+                clicked = Some(id);
+            }
+        }
+        ui.add_space(40.0);
+    });
+    clicked
+}
+
+fn truncate_outline_title(title: &str, max_chars: usize) -> String {
+    let mut chars = title.chars();
+    let truncated: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{}…", truncated.trim_end())
+    } else {
+        truncated
     }
 }
 
@@ -348,23 +441,25 @@ fn flow_append_buttons(
     }
     let palette = theme::palette(ui.ctx());
     ui.add_enabled_ui(!sprint_active, |ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
-        let scene_label = egui::RichText::new(t(lang, "props.add_scene")).small().color(palette.muted);
-        if ui.add(egui::Button::new(scene_label).frame(false)).clicked() {
-            *request = Some((source, NodeKind::Scene, insert_after));
-        }
-        if can_append_dialogue {
-            let dialogue_label = egui::RichText::new(t(lang, "props.add_dialogue")).small().color(palette.muted);
-            if ui.add(egui::Button::new(dialogue_label).frame(false)).clicked() {
-                *request = Some((source, NodeKind::Dialogue, insert_after));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+            let scene_label = egui::RichText::new(t(lang, "props.add_scene")).small().color(palette.muted);
+            if ui.add(egui::Button::new(scene_label).frame(false)).clicked() {
+                *request = Some((source, NodeKind::Scene, insert_after));
             }
-        }
-        if can_append_chapter {
-            let chapter_label = egui::RichText::new(t(lang, "props.add_chapter")).small().color(palette.muted);
-            if ui.add(egui::Button::new(chapter_label).frame(false)).clicked() {
-                *request = Some((source, NodeKind::Chapter, insert_after));
+            if can_append_dialogue {
+                let dialogue_label = egui::RichText::new(t(lang, "props.add_dialogue")).small().color(palette.muted);
+                if ui.add(egui::Button::new(dialogue_label).frame(false)).clicked() {
+                    *request = Some((source, NodeKind::Dialogue, insert_after));
+                }
             }
-        }
+            if can_append_chapter {
+                let chapter_label = egui::RichText::new(t(lang, "props.add_chapter")).small().color(palette.muted);
+                if ui.add(egui::Button::new(chapter_label).frame(false)).clicked() {
+                    *request = Some((source, NodeKind::Chapter, insert_after));
+                }
+            }
+        });
     });
 }
 
@@ -377,7 +472,7 @@ fn ensure_title_page_in_flow(project: &LoreCraftProject, flow_ids: &mut Vec<u64>
     }
 }
 
-fn create_flow_node(project: &mut LoreCraftProject, source: u64, kind: NodeKind, lang: Lang, insert_after: bool) -> Option<u64> {
+fn create_flow_node(project: &mut LoreCraftProject, source: u64, kind: NodeKind, lang: Lang, _insert_after: bool) -> Option<u64> {
     let parent = append_parent(project, source);
     let parent_kind = project.node(parent).map(|node| node.kind);
     if !crate::app_projects::creation_kind_allowed(project.profile, parent_kind, kind) {
@@ -386,43 +481,51 @@ fn create_flow_node(project: &mut LoreCraftProject, source: u64, kind: NodeKind,
     let branch_word = t(lang, "node.branch");
     let title_word = crate::i18n::node_label(kind, lang);
     let linear_profile = matches!(project.profile, crate::graph::WorkspaceProfile::Screenplay | crate::graph::WorkspaceProfile::Novel);
-    if insert_after || linear_profile {
-        let should_insert = project.node(parent).is_some_and(|node| {
-            if node.kind == NodeKind::Choice || node.kind.is_terminal() || node.kind.is_attached() {
-                return false;
-            }
-            let children: Vec<u64> = node.outputs.iter().filter_map(|port| port.target).collect();
-            project.spine_child(node, &children).is_some()
-        });
-        if should_insert {
-            let next = project.node(parent).and_then(|node| {
-                let children: Vec<u64> = node.outputs.iter().filter_map(|port| port.target).collect();
-                project.spine_child(node, &children)
-            });
-            if let Some(next_id) = next {
-                if let Some(new_id) = project.insert_node_between(parent, next_id, kind, 300.0, branch_word, title_word) {
-                    return Some(new_id);
-                }
-            }
-            if linear_profile {
-                return None;
-            }
+    // Flow appends must follow the same single spine edge that `flow_sequence` traverses.
+    // If the parent already owns a spine child, inserting between them keeps the new node
+    // on the traversed path instead of adding it as an ignored sibling branch.
+    let next = project.node(parent).and_then(|node| {
+        if node.kind == NodeKind::Choice || node.kind.is_terminal() || node.kind.is_attached() {
+            return None;
+        }
+        let children: Vec<u64> = node.outputs.iter().filter_map(|port| port.target).collect();
+        project.spine_child(node, &children)
+    });
+    if let Some(next_id) = next {
+        if let Some(new_id) = project.insert_node_between(parent, next_id, kind, 300.0, branch_word, title_word) {
+            return Some(new_id);
+        }
+        if linear_profile {
+            return None;
         }
     }
     project.add_typed_branch(parent, kind, 300.0, branch_word, title_word)
 }
 
 fn append_parent(project: &LoreCraftProject, source: u64) -> u64 {
-    let Some(node) = project.node(source) else {
-        return source;
-    };
-    if node.kind == NodeKind::Choice {
-        let children: Vec<u64> = node.outputs.iter().filter_map(|port| port.target).collect();
-        if let Some(next) = project.spine_child(node, &children) {
-            return next;
+    let mut current = source;
+    let mut visited = std::collections::HashSet::new();
+    loop {
+        if !visited.insert(current) {
+            return current;
         }
+        let Some(node) = project.node(current) else {
+            return current;
+        };
+        if node.kind == NodeKind::Choice {
+            let children: Vec<u64> = node.outputs.iter().filter_map(|port| port.target).collect();
+            if let Some(next) = project.spine_child(node, &children) {
+                return next;
+            }
+        }
+        if !node.kind.is_terminal() && !node.kind.is_attached() {
+            return current;
+        }
+        let Some(parent) = project.parent_of(current) else {
+            return current;
+        };
+        current = parent;
     }
-    source
 }
 
 fn choice_primary_title(project: &LoreCraftProject, choice_id: u64) -> Option<String> {
@@ -662,6 +765,84 @@ mod tests {
         let scene_node = project.node(scene).expect("scene");
         let children: Vec<u64> = scene_node.outputs.iter().filter_map(|port| port.target).collect();
         assert_eq!(project.spine_child(scene_node, &children), Some(chapter));
+    }
+
+    #[test]
+    fn flow_appends_keep_new_nodes_at_end_of_flow_sequence() {
+        for profile in [crate::graph::WorkspaceProfile::Game, crate::graph::WorkspaceProfile::Novel, crate::graph::WorkspaceProfile::Screenplay] {
+            let mut project = LoreCraftProject::new_empty("Flow");
+            project.profile = profile;
+            let title = project.nodes[0].id;
+            project.nodes.truncate(1);
+            project.nodes[0].outputs.clear();
+            let chapter = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Chapter 1").unwrap();
+            let scene = project.add_typed_branch(chapter, NodeKind::Scene, 300.0, "Branch", "Scene 1").unwrap();
+            let mut expected = vec![title, chapter, scene];
+            for kind in [NodeKind::Dialogue, NodeKind::Scene, NodeKind::Chapter] {
+                let last = *project.flow_sequence(scene).last().expect("flow sequence");
+                let new_id = create_flow_node(&mut project, last, kind, Lang::En, false).expect("append");
+                expected.push(new_id);
+                assert_eq!(project.flow_sequence(new_id), expected, "profile={profile:?}, kind={kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn flow_appends_without_chapters_keep_all_nodes_visible_in_order() {
+        for profile in [crate::graph::WorkspaceProfile::Game, crate::graph::WorkspaceProfile::Novel, crate::graph::WorkspaceProfile::Screenplay] {
+            let mut project = LoreCraftProject::new_empty("Flow");
+            project.profile = profile;
+            let title = project.nodes.iter().find(|node| node.kind == NodeKind::TitlePage).unwrap().id;
+            let scene_one = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+            let scene_two = project.add_typed_branch(scene_one, NodeKind::Scene, 300.0, "Branch", "Scene 2").unwrap();
+            assert_eq!(project.flow_sequence(scene_two), vec![title, scene_one, scene_two]);
+            let mut expected = vec![title, scene_one, scene_two];
+            for kind in [NodeKind::Scene, NodeKind::Dialogue, NodeKind::Chapter] {
+                let last = *project.flow_sequence(scene_two).last().expect("flow sequence");
+                let new_id = create_flow_node(&mut project, last, kind, Lang::En, false).expect("append");
+                expected.push(new_id);
+                assert_eq!(project.flow_sequence(new_id), expected, "profile={profile:?}, kind={kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn flow_append_inserts_on_traversed_edge_when_parent_already_has_spine_child() {
+        let mut project = LoreCraftProject::new_empty("Flow");
+        let title = project.nodes[0].id;
+        let scene = project.nodes[1].id;
+        let chapter = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Chapter 1").unwrap();
+        let port = project.alloc_id();
+        project.node_mut(chapter).unwrap().outputs.push(crate::graph::OutputPort { id: port, label: String::new(), target: Some(scene) });
+        let flow = project.flow_sequence(chapter);
+        assert_eq!(flow.last(), Some(&chapter));
+        let appended = create_flow_node(&mut project, chapter, NodeKind::Dialogue, Lang::En, false).expect("append");
+        let flow = project.flow_sequence(appended);
+        assert_eq!(flow.last(), Some(&appended));
+        for id in [title, scene, chapter, appended] {
+            assert!(flow.contains(&id), "missing node {id} from {flow:?}");
+        }
+    }
+
+    #[test]
+    fn chronicle_template_flow_lists_all_nodes_and_accepts_appends() {
+        let mut app = crate::app::LoreCraftApp::default();
+        app.create_preset_project(crate::app::Preset::Chronicle);
+        assert!(app.focus_mode);
+        assert!(matches!(app.focus_view_mode, FocusMode::Flow));
+        let expected: Vec<u64> = app.project.nodes.iter().map(|node| node.id).collect();
+        let mut flow = app.project.flow_sequence(app.active_id.expect("active node"));
+        assert_eq!(flow, expected);
+        for kind in [NodeKind::Chapter, NodeKind::Scene, NodeKind::Dialogue] {
+            let source = *flow.iter().rev().find(|id| app.project.node(**id).is_some_and(|node| !node.kind.is_terminal())).expect("append source");
+            let new_id = create_flow_node(&mut app.project, source, kind, Lang::En, false).expect("append template node");
+            flow = app.project.flow_sequence(new_id);
+            assert!(flow.contains(&new_id), "profile template missing {new_id}: {flow:?}");
+            assert!(expected.iter().all(|id| flow.contains(id)), "template nodes lost after append: {flow:?}");
+        }
+        let direct =
+            create_flow_node(&mut app.project, *flow.last().expect("flow tail"), NodeKind::Scene, Lang::En, false).expect("append from tail");
+        assert!(app.project.flow_sequence(direct).contains(&direct));
     }
 
     #[test]

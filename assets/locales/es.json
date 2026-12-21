@@ -114,6 +114,7 @@
   "props.add_branch": "+ Rama",
   "props.add_scene": "+ Escena",
   "props.add_dialogue": "+ Diálogo",
+  "props.add_chapter": "+ Capítulo",
   "props.skeleton": "Esqueleto",
   "props.sprint_start": "Iniciar sprint de 5 min",
   "props.sprint_stop": "Detener sprint",

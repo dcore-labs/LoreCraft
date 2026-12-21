@@ -27,7 +27,7 @@ pub fn render_preferences(app: &mut LoreCraftApp, ctx: &egui::Context) {
             ui.separator();
             ui.horizontal(|ui| {
                 ui.label(t(app.lang, "prefs.lang"));
-                for (lang, label) in [(crate::i18n::Lang::En, "English"), (crate::i18n::Lang::Ru, "Русский"), (crate::i18n::Lang::Es, "Español")]
+                for (lang, label) in [(crate::i18n::Lang::En, "English"), (crate::i18n::Lang::Es, "Español"), (crate::i18n::Lang::Ru, "Русский")]
                 {
                     if ui.selectable_label(app.lang == lang, label).clicked() {
                         app.lang = lang;

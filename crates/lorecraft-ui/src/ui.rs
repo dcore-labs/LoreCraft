@@ -327,7 +327,11 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     });
 
     // Effects footer: a slim overlay anchored inside the canvas so chips never shift the viewport.
-    if app.screen == Screen::Editor && central_rect.is_positive() && (has_mode_chip || has_audio_chip || !primary_option_chips.is_empty()) {
+    if app.screen == Screen::Editor
+        && !app.focus_mode
+        && central_rect.is_positive()
+        && (has_mode_chip || has_audio_chip || !primary_option_chips.is_empty())
+    {
         let palette = crate::theme::palette(ctx);
         let max_width = (central_rect.width() - 16.0).max(120.0);
         egui::Area::new(egui::Id::new("effects_footer_overlay"))
@@ -380,13 +384,18 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                                 ui.separator();
                             }
                             for (choice_id, primary_id, label, hover_text) in &primary_option_chips {
-                                let chip = ui.selectable_label(false, egui::RichText::new(label)).on_hover_text(hover_text);
+                                let kind = app.project.node(*primary_id).map(|node| node.kind).unwrap_or(crate::graph::NodeKind::Option);
+                                let fill = palette.node_color(kind);
+                                let text_color = palette.header_text_color(kind);
+                                let chip = ui
+                                    .add(
+                                        egui::Button::new(egui::RichText::new(label).color(text_color))
+                                            .fill(fill)
+                                            .stroke(egui::Stroke::new(1.0_f32, palette.border)),
+                                    )
+                                    .on_hover_text(hover_text);
                                 if chip.clicked() {
-                                    let target = if app.project.node(*primary_id).is_some_and(|node| node.kind == crate::graph::NodeKind::Option) {
-                                        *primary_id
-                                    } else {
-                                        *choice_id
-                                    };
+                                    let target = if kind == crate::graph::NodeKind::Option { *primary_id } else { *choice_id };
                                     app.select_and_center(target);
                                 }
                             }
