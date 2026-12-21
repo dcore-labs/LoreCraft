@@ -1,14 +1,30 @@
 use crate::app::{LoreCraftApp, Screen};
 use crate::canvas::CanvasState;
-use crate::graph::NodeKind;
+use crate::graph::{NodeKind, WorkspaceProfile};
 use crate::storage;
 use std::path::PathBuf;
 
+/// Returns whether `kind` can be created from `source_kind` in the active workspace profile.
+pub fn creation_kind_allowed(profile: WorkspaceProfile, source_kind: Option<NodeKind>, kind: NodeKind) -> bool {
+    if source_kind == Some(NodeKind::TitlePage)
+        && !matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment | NodeKind::Material | NodeKind::Drawing)
+    {
+        return false;
+    }
+    let linear_profile = matches!(profile, WorkspaceProfile::Screenplay | WorkspaceProfile::Novel);
+    if linear_profile && matches!(kind, NodeKind::Choice | NodeKind::Option | NodeKind::Quest) {
+        return false;
+    }
+    if linear_profile && source_kind == Some(NodeKind::TitlePage) && kind == NodeKind::Chapter {
+        return false;
+    }
+    true
+}
+
 impl LoreCraftApp {
     pub fn add_branch(&mut self, src: u64, kind: NodeKind) -> Option<u64> {
-        if self.project.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage)
-            && !matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment | NodeKind::Material | NodeKind::Drawing)
-        {
+        let source_kind = self.project.node(src).map(|node| node.kind);
+        if !creation_kind_allowed(self.project.profile, source_kind, kind) {
             return None;
         }
         let below = self.canvas.node_rects.get(&src).map(|rect| rect.height() / self.project.zoom.max(0.01) + 50.0).unwrap_or(300.0);
@@ -318,5 +334,33 @@ mod dirty_tests {
         assert_eq!(format_date_from_days(0), "1970-01-01");
         assert_eq!(format_date_from_days(10_957), "2000-01-01");
         assert_eq!(format_date_from_days(19_782), "2024-02-29");
+    }
+
+    #[test]
+    fn linear_profiles_hide_branching_and_parallel_act_creation() {
+        for profile in [WorkspaceProfile::Screenplay, WorkspaceProfile::Novel] {
+            assert!(!creation_kind_allowed(profile, Some(NodeKind::Scene), NodeKind::Choice));
+            assert!(!creation_kind_allowed(profile, Some(NodeKind::Choice), NodeKind::Option));
+            assert!(!creation_kind_allowed(profile, Some(NodeKind::Scene), NodeKind::Quest));
+            assert!(!creation_kind_allowed(profile, Some(NodeKind::TitlePage), NodeKind::Chapter));
+            assert!(creation_kind_allowed(profile, Some(NodeKind::TitlePage), NodeKind::Scene));
+            assert!(creation_kind_allowed(profile, Some(NodeKind::Chapter), NodeKind::Scene));
+        }
+        assert!(creation_kind_allowed(WorkspaceProfile::Game, Some(NodeKind::Scene), NodeKind::Choice));
+        assert!(creation_kind_allowed(WorkspaceProfile::Game, Some(NodeKind::Scene), NodeKind::Quest));
+        assert!(creation_kind_allowed(WorkspaceProfile::Game, Some(NodeKind::TitlePage), NodeKind::Chapter));
+    }
+
+    #[test]
+    fn add_branch_enforces_linear_profile_creation_guard() {
+        let mut app = LoreCraftApp { project: LoreCraftProject::new_empty("Linear"), has_open_project: true, ..Default::default() };
+        app.project.profile = WorkspaceProfile::Screenplay;
+        let title = app.project.nodes.iter().find(|node| node.kind == NodeKind::TitlePage).unwrap().id;
+        let scene = app.project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let before = app.project.nodes.len();
+        assert!(app.add_branch(scene, NodeKind::Choice).is_none());
+        assert!(app.add_branch(scene, NodeKind::Quest).is_none());
+        assert!(app.add_branch(title, NodeKind::Chapter).is_none());
+        assert_eq!(app.project.nodes.len(), before);
     }
 }

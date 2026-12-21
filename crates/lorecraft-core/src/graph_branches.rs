@@ -6,51 +6,54 @@ impl LoreCraftProject {
         if self.node(node_id).is_none() {
             return Vec::new();
         }
-        // Walk upward to the nearest Chapter ancestor. If none exists, use the
-        // highest spine ancestor (or the node itself) as the flow root.
-        let mut ancestor_chapter: Option<u64> = None;
-        let mut highest_spine: Option<u64> = None;
-        let mut visited = HashSet::new();
-        let mut current = node_id;
-        loop {
-            if !visited.insert(current) {
-                break;
+        // The Flow view always renders the whole document in reading order,
+        // starting at the title page whenever the project has one.
+        let title_id = self.nodes.iter().find(|node| node.kind == NodeKind::TitlePage).map(|node| node.id);
+        let start_node = title_id.unwrap_or_else(|| {
+            let mut highest_spine = None;
+            let mut visited = HashSet::new();
+            let mut current = node_id;
+            loop {
+                if !visited.insert(current) {
+                    break;
+                }
+                let Some(node) = self.node(current) else {
+                    break;
+                };
+                if node.kind.is_spine() {
+                    highest_spine = Some(current);
+                }
+                match self.parent_of(current) {
+                    Some(parent) => current = parent,
+                    None => break,
+                }
             }
-            let Some(node) = self.node(current) else {
-                break;
-            };
-            if node.kind == NodeKind::Chapter {
-                ancestor_chapter = Some(current);
-                break;
-            }
-            if node.kind.is_spine() {
-                highest_spine = Some(current);
-            }
-            match self.parent_of(current) {
-                Some(parent) => current = parent,
-                None => break,
-            }
-        }
-        let start_node = ancestor_chapter.or(highest_spine).unwrap_or(node_id);
+            highest_spine.unwrap_or(node_id)
+        });
 
         let mut result = Vec::new();
         let mut visited = HashSet::new();
-        let mut current = start_node;
-        loop {
+        let mut pending = vec![start_node];
+        while let Some(current) = pending.pop() {
             if !visited.insert(current) {
-                break;
+                continue;
             }
             let Some(node) = self.node(current) else {
-                break;
+                continue;
             };
-            let children: Vec<u64> = node.outputs.iter().filter_map(|port| port.target).collect();
-            let next = self.spine_child(node, &children);
             if !node.kind.is_attached() {
                 result.push(current);
             }
-            match next {
-                Some(id) => current = id,
-                None => break,
+            let children: Vec<u64> = node.outputs.iter().filter_map(|port| port.target).collect();
+            if node.kind == NodeKind::TitlePage {
+                // Multiple chapters/scenes under the title page act as parallel story spines.
+                for child in children.iter().rev().copied() {
+                    if self.node(child).is_some_and(|child| child.kind.is_spine()) {
+                        pending.push(child);
+                    }
+                }
+            } else if let Some(next) = self.spine_child(node, &children) {
+                pending.push(next);
             }
         }
         result
@@ -569,11 +572,26 @@ mod tests {
     fn flow_sequence_from_scene_inside_chapter() {
         let mut project = LoreCraftProject::new_empty("test");
         let title = project.nodes[0].id;
+        let initial_scene = project.nodes[1].id;
         let chapter = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Chapter").unwrap();
         let scene = project.add_typed_branch(chapter, NodeKind::Scene, 300.0, "Branch", "Scene 1").unwrap();
         let next = project.add_typed_branch(scene, NodeKind::Scene, 300.0, "Branch", "Scene 2").unwrap();
         let result = project.flow_sequence(scene);
-        assert_eq!(result, vec![chapter, scene, next]);
+        assert_eq!(result, vec![title, initial_scene, chapter, scene, next]);
+    }
+
+    #[test]
+    fn flow_sequence_lists_multi_chapter_story_in_order() {
+        let mut project = LoreCraftProject::new_empty("Multi");
+        let title = project.nodes[0].id;
+        project.nodes.truncate(1);
+        project.nodes[0].outputs.clear();
+        let chapter_one = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Chapter 1").unwrap();
+        let scene_one = project.add_typed_branch(chapter_one, NodeKind::Scene, 300.0, "Branch", "Scene 1").unwrap();
+        let chapter_two = project.add_typed_branch(scene_one, NodeKind::Chapter, 300.0, "Branch", "Chapter 2").unwrap();
+        let scene_two = project.add_typed_branch(chapter_two, NodeKind::Scene, 300.0, "Branch", "Scene 2").unwrap();
+        let result = project.flow_sequence(scene_two);
+        assert_eq!(result, vec![title, chapter_one, scene_one, chapter_two, scene_two]);
     }
 
     #[test]
@@ -621,13 +639,14 @@ mod tests {
     fn flow_sequence_terminates_on_cycle() {
         let mut project = LoreCraftProject::new_empty("test");
         let title = project.nodes[0].id;
+        let initial_scene = project.nodes[1].id;
         let chapter = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Chapter").unwrap();
         let scene1 = project.add_typed_branch(chapter, NodeKind::Scene, 300.0, "Branch", "Scene1").unwrap();
         let scene2 = project.add_typed_branch(scene1, NodeKind::Scene, 300.0, "Branch", "Scene2").unwrap();
         let _port_id = project.alloc_id();
         project.node_mut(scene2).unwrap().outputs.push(OutputPort { id: _port_id, label: String::new(), target: Some(scene1) });
         let result = project.flow_sequence(scene1);
-        assert_eq!(result, vec![chapter, scene1, scene2]);
+        assert_eq!(result, vec![title, initial_scene, chapter, scene1, scene2]);
     }
 
     #[test]
@@ -641,9 +660,9 @@ mod tests {
     fn flow_sequence_from_chapter_itself() {
         let mut project = LoreCraftProject::new_empty("test");
         let title = project.nodes[0].id;
+        let initial_scene = project.nodes[1].id;
         let chapter = project.add_typed_branch(title, NodeKind::Chapter, 300.0, "Branch", "Chapter").unwrap();
         let result = project.flow_sequence(chapter);
-        assert!(!result.is_empty());
-        assert_eq!(result[0], chapter);
+        assert_eq!(result, vec![title, initial_scene, chapter]);
     }
 }

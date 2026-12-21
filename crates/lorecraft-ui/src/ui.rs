@@ -7,9 +7,22 @@ use crate::welcome;
 use eframe::egui;
 use std::time::{Duration, Instant};
 
+fn project_tab_name(app: &LoreCraftApp) -> String {
+    if let Some(name) = app.project_path.as_ref().and_then(|path| path.file_name()).and_then(|name| name.to_str()) {
+        return name.to_string();
+    }
+    let project_name = app.project.project_name.trim();
+    if project_name.is_empty() || project_name == "tab.untitled" {
+        t(app.lang, "tab.untitled").to_string()
+    } else {
+        project_name.to_string()
+    }
+}
+
 pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     let active_before = app.active_id;
     let wants_keyboard_input = ctx.wants_keyboard_input();
+    let f11 = ctx.input(|i| i.key_pressed(egui::Key::F11));
     let (close_requested, save, undo, redo, f10, f5, f6, f2, escape) = ctx.input(|i| {
         let ctrl = i.modifiers.ctrl;
         (
@@ -67,6 +80,19 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
         }
     }
 
+    if app.screen == Screen::Editor && f11 {
+        if let Some(id) = app.active_id.filter(|id| app.project.node(*id).is_some_and(|node| node.kind == crate::graph::NodeKind::Drawing)) {
+            if app.editing_drawing_id == Some(id) {
+                app.stop_drawing_edit();
+            } else {
+                app.start_drawing_edit(id);
+            }
+        } else {
+            app.focus_mode = !app.focus_mode;
+        }
+        ctx.request_repaint();
+    }
+
     crate::menu_ui::render(app, ctx);
 
     crate::properties_ui::render_preferences(app, ctx);
@@ -78,15 +104,10 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 app.back_to_welcome();
             }
             if app.has_open_project {
-                let name = app
-                    .project_path
-                    .as_ref()
-                    .and_then(|p| p.file_name())
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(crate::i18n::t(app.lang, "tab.untitled"));
+                let name = project_tab_name(app);
                 let _tab_id = "project_tab";
                 let is_selected = app.screen == Screen::Editor;
-                let tab_name = if app.is_dirty() { format!("{}*", name) } else { name.to_string() };
+                let tab_name = if app.is_dirty() { format!("{}*", name) } else { name };
                 if ui.selectable_label(is_selected, tab_name).clicked() {
                     app.screen = Screen::Editor;
                 }
@@ -227,19 +248,6 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
         match app.screen {
             Screen::Welcome => welcome::show(app, ui),
             Screen::Editor => {
-                if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
-                    if let Some(id) =
-                        app.active_id.filter(|id| app.project.node(*id).is_some_and(|node| node.kind == crate::graph::NodeKind::Drawing))
-                    {
-                        if app.editing_drawing_id == Some(id) {
-                            app.stop_drawing_edit();
-                        } else {
-                            app.start_drawing_edit(id);
-                        }
-                    } else {
-                        app.focus_mode = !app.focus_mode;
-                    }
-                }
                 if app.focus_mode {
                     let (words, minutes) = app.word_count_and_read_time();
                     let lang = app.lang;
@@ -255,6 +263,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                         let crate::focus::FocusOutput { exit, toggle_sprint, insert_skeleton } = output;
                         if exit {
                             app.focus_mode = false;
+                            ctx.request_repaint();
                         }
                         if toggle_sprint {
                             if app.sprint.is_active() {
@@ -271,6 +280,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                         }
                     } else {
                         app.focus_mode = false;
+                        ctx.request_repaint();
                     }
                 } else {
                     let _ = crate::properties_ui::block_sprint_keys(app, ctx);
@@ -417,5 +427,19 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
         let until_autosave = Duration::from_secs(30).saturating_sub(now.duration_since(app.last_autosave));
         let next_tick = if app.history.has_debounced_change() { until_autosave.min(Duration::from_millis(500)) } else { until_autosave };
         ctx.request_repaint_after(next_tick);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsaved_project_tab_uses_project_name() {
+        let mut app = LoreCraftApp::default();
+        app.project.project_name = "My First Story".into();
+        assert_eq!(project_tab_name(&app), "My First Story");
+        app.project_path = Some(std::path::PathBuf::from("/tmp/saved_story.lorecraft"));
+        assert_eq!(project_tab_name(&app), "saved_story.lorecraft");
     }
 }

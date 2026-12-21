@@ -373,16 +373,38 @@ fn smooth_stroke_points(points: &[egui::Pos2]) -> Vec<egui::Pos2> {
     out
 }
 
-/// Paints stored parent-relative stroke offsets at `anchor_pos * RENDER_SCALE + offset * RENDER_SCALE`.
+/// Paints stored parent-relative stroke offsets mapped from world space to screen space.
 /// Strokes are never clamped to the parent card bounds, so they can extend freely into the margins.
-pub fn paint_drawing_strokes(painter: &egui::Painter, anchor_pos: [f32; 2], strokes: &[DrawingStroke], paper: bool) {
-    let origin = egui::pos2(anchor_pos[0] * RENDER_SCALE, anchor_pos[1] * RENDER_SCALE);
+/// Returns the world-space bounding box of all non-empty strokes, expanded by `padding`.
+pub fn drawing_stroke_bounds(anchor_pos: [f32; 2], strokes: &[DrawingStroke], padding: f32) -> Option<egui::Rect> {
+    let mut bounds: Option<egui::Rect> = None;
+    for stroke in strokes {
+        for [x, y] in stroke.world_points(anchor_pos) {
+            let point = egui::Rect::from_min_max(egui::pos2(x, y), egui::pos2(x, y));
+            bounds = Some(match bounds {
+                Some(existing) => existing.union(point),
+                None => point,
+            });
+        }
+    }
+    bounds.map(|rect| rect.expand(padding))
+}
+
+pub fn paint_drawing_strokes(
+    painter: &egui::Painter,
+    anchor_pos: [f32; 2],
+    strokes: &[DrawingStroke],
+    paper: bool,
+    world_to_screen: impl Fn([f32; 2]) -> egui::Pos2,
+    width_scale: f32,
+) {
+    let origin = [anchor_pos[0] * RENDER_SCALE, anchor_pos[1] * RENDER_SCALE];
     for stroke in strokes {
         let resolved = stroke.resolved_color(paper);
         let color = egui::Color32::from_rgba_unmultiplied(resolved[0], resolved[1], resolved[2], resolved[3]);
-        let stroke_width = (stroke.width.max(0.5) * RENDER_SCALE).max(0.6);
+        let stroke_width = (stroke.width.max(0.5) * RENDER_SCALE * width_scale).max(0.6);
         let points: Vec<egui::Pos2> =
-            stroke.points.iter().map(|point| egui::pos2(origin.x + point[0] * RENDER_SCALE, origin.y + point[1] * RENDER_SCALE)).collect();
+            stroke.points.iter().map(|point| world_to_screen([origin[0] + point[0] * RENDER_SCALE, origin[1] + point[1] * RENDER_SCALE])).collect();
         if points.is_empty() {
             continue;
         }

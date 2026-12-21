@@ -236,6 +236,7 @@ impl LoreCraftApp {
         let author = author.trim();
         let project_name = if title.is_empty() { crate::i18n::t(self.lang, "tab.untitled") } else { title };
         let mut project = LoreCraftProject::new_empty(project_name);
+        project.project_name = project_name.to_string();
         project.profile = profile;
         if let Some(title_page) = project.nodes.iter_mut().find(|node| node.kind == NodeKind::TitlePage) {
             if let Some(meta) = title_page.title_page.as_mut() {

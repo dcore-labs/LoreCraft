@@ -300,6 +300,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     }
                     if node.kind == NodeKind::Dialogue && ui.button(t(app.lang, "dialogue.open_editor")).clicked() {
                         app.focus_mode = true;
+                        ui.ctx().request_repaint();
                     }
                     if node.kind == NodeKind::Drawing {
                         let stroke_count = node.drawing_strokes.len();
@@ -572,13 +573,15 @@ pub fn render_new_project_dialog(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 ui.add(egui::TextEdit::singleline(&mut author).id(egui::Id::new("new_project_author")));
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
-                    if ui.button(t(lang, "modal.cancel")).clicked() {
-                        cancel_requested = true;
-                    }
-                    ui.add_space(8.0);
-                    if ui.button(t(lang, "create_new_project.create")).clicked() {
-                        create_requested = true;
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(t(lang, "create_new_project.create")).clicked() {
+                            create_requested = true;
+                        }
+                        ui.add_space(8.0);
+                        if ui.button(t(lang, "modal.cancel")).clicked() {
+                            cancel_requested = true;
+                        }
+                    });
                 });
             });
         });
@@ -618,8 +621,9 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .open(&mut open)
         .show(ctx, |ui| {
-            let title_page_source = source.and_then(|id| app.project.node(id)).is_some_and(|node| node.kind == NodeKind::TitlePage);
-            let choice_source = source.and_then(|id| app.project.node(id)).is_some_and(|node| node.kind == NodeKind::Choice);
+            let profile = app.project.profile;
+            let source_kind = source.and_then(|id| app.project.node(id)).map(|node| node.kind);
+            let choice_source = source_kind == Some(NodeKind::Choice);
             let spine = [
                 (NodeKind::Chapter, "create.chapter"),
                 (NodeKind::Scene, "create.scene"),
@@ -639,14 +643,8 @@ pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 ("create.group_branch", branches.as_slice()),
                 ("create.group_attached", attached.as_slice()),
             ] {
-                let visible: Vec<_> = nodes
-                    .iter()
-                    .copied()
-                    .filter(|(kind, _)| {
-                        !title_page_source
-                            || matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment | NodeKind::Material | NodeKind::Drawing)
-                    })
-                    .collect();
+                let visible: Vec<_> =
+                    nodes.iter().copied().filter(|(kind, _)| crate::app_projects::creation_kind_allowed(profile, source_kind, *kind)).collect();
                 if visible.is_empty() {
                     continue;
                 }

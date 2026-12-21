@@ -62,6 +62,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 if ui.button(t(app.lang, "menu.characters")).clicked() {
                     app.left_tab = crate::app::LeftTab::Characters;
                     app.focus_mode = false;
+                    ui.ctx().request_repaint();
                     ui.close_menu();
                 }
                 if ui.button(t(app.lang, "menu.add_todo")).clicked() {
@@ -125,6 +126,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     } else {
                         app.focus_mode = !app.focus_mode;
                     }
+                    ui.ctx().request_repaint();
                     ui.close_menu();
                 }
             });

@@ -114,6 +114,7 @@
   "props.add_branch": "+ Branch",
   "props.add_scene": "+ Scene",
   "props.add_dialogue": "+ Dialogue",
+  "props.add_chapter": "+ Chapter",
   "props.skeleton": "Skeleton",
   "props.sprint_start": "Start Sprint 5 min",
   "props.sprint_stop": "Stop Sprint",

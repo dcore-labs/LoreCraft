@@ -98,6 +98,44 @@ impl CanvasState {
     }
 }
 
+#[derive(Clone, Copy)]
+struct CanvasTransform {
+    screen_center: egui::Pos2,
+    scene_center: egui::Pos2,
+    scale: f32,
+}
+
+impl CanvasTransform {
+    fn new(rect: egui::Rect, scene_rect: egui::Rect) -> Self {
+        let scale = (rect.width() / scene_rect.width().max(1.0)).min(rect.height() / scene_rect.height().max(1.0)).clamp(0.125, 1.0);
+        Self { screen_center: rect.center(), scene_center: scene_rect.center(), scale }
+    }
+
+    fn world_to_screen(&self, world: [f32; 2]) -> egui::Pos2 {
+        egui::pos2(
+            self.screen_center.x + (world[0] - self.scene_center.x) * self.scale,
+            self.screen_center.y + (world[1] - self.scene_center.y) * self.scale,
+        )
+    }
+
+    fn screen_to_world(&self, screen: egui::Pos2) -> [f32; 2] {
+        [self.scene_center.x + (screen.x - self.screen_center.x) / self.scale, self.scene_center.y + (screen.y - self.screen_center.y) / self.scale]
+    }
+}
+
+/// Screen-space bounds of drawing strokes using the exact same anchor scaling
+/// and `world_to_screen` transform as `paint_drawing_strokes`.
+fn drawing_screen_bounds(
+    anchor_pos: [f32; 2],
+    strokes: &[crate::graph::DrawingStroke],
+    world_to_screen: impl Fn([f32; 2]) -> egui::Pos2,
+) -> Option<egui::Rect> {
+    let bounds = crate::node_ui::drawing_stroke_bounds(anchor_pos, strokes, 8.0)?;
+    let min = world_to_screen([bounds.min.x * RENDER_SCALE, bounds.min.y * RENDER_SCALE]);
+    let max = world_to_screen([bounds.max.x * RENDER_SCALE, bounds.max.y * RENDER_SCALE]);
+    Some(egui::Rect::from_min_max(min, max))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
@@ -235,6 +273,17 @@ pub fn show(
     let structure_heights = if show_structure { state.layout_heights(project, reading_mode) } else { HashMap::new() };
     let mut double_clicked = None;
     let mut context_action = None;
+    let drawing_edit_active =
+        !reading_mode && editing_drawing_id.as_ref().is_some_and(|id| project.node(*id).is_some_and(|node| node.kind == NodeKind::Drawing));
+    let drawing_scroll = if drawing_edit_active && ctx.input(|input| input.pointer.latest_pos().is_some_and(|pos| rect.contains(pos))) {
+        ctx.input_mut(|input| {
+            let delta = input.smooth_scroll_delta;
+            input.smooth_scroll_delta = egui::Vec2::ZERO;
+            delta
+        })
+    } else {
+        egui::Vec2::ZERO
+    };
     let scene_response =
         egui::Scene::new().zoom_range(0.125..=1.0).max_inner_size(egui::vec2(1_000_000.0, 1_000_000.0)).show(ui, &mut state.scene_rect, |ui| {
             let mut ports = HashMap::new();
@@ -469,17 +518,6 @@ pub fn show(
                     port_painter.circle_stroke(center, 6.0 * RENDER_SCALE, egui::Stroke::new(2.0_f32 * RENDER_SCALE, palette.node_color(node.kind)));
                 }
             }
-            if !reading_mode {
-                let drawing_painter = ui.painter().with_clip_rect(scene_rect);
-                for node in &project.nodes {
-                    if node.kind != NodeKind::Drawing || hidden.contains(&node.id) || node.drawing_strokes.is_empty() {
-                        continue;
-                    }
-                    if let Some(anchor) = project.drawing_anchor_pos(node.id) {
-                        crate::node_ui::paint_drawing_strokes(&drawing_painter, anchor, &node.drawing_strokes, palette.paper);
-                    }
-                }
-            }
             (ports, rects, card_heights)
         });
     let mut action = context_action;
@@ -502,6 +540,45 @@ pub fn show(
     let (ports, rects, card_heights) = scene_response.inner;
     state.port_pos = ports;
     state.node_rects = rects;
+    let canvas_transform = CanvasTransform::new(rect, state.scene_rect);
+    let scene_scale = canvas_transform.scale;
+
+    if !reading_mode {
+        // Middle-order overlay sits above the Scene sublayer that hosts node cards
+        // while staying below Foreground modal windows.
+        let canvas_clip_rect = rect;
+        let drawing_painter = ui
+            .painter()
+            .clone()
+            .with_layer_id(egui::LayerId::new(egui::Order::Middle, egui::Id::new("canvas_drawing_overlay")))
+            .with_clip_rect(canvas_clip_rect);
+        let paper = theme::palette(&ctx).paper;
+        let amber = egui::Color32::from_rgb(224, 164, 58);
+        for node in &project.nodes {
+            if node.kind != NodeKind::Drawing || node.drawing_strokes.is_empty() {
+                continue;
+            }
+            if let Some(anchor) = project.drawing_anchor_pos(node.id) {
+                let world_to_screen = |world: [f32; 2]| canvas_transform.world_to_screen(world);
+                crate::node_ui::paint_drawing_strokes(&drawing_painter, anchor, &node.drawing_strokes, paper, world_to_screen, scene_scale);
+                if show_structure {
+                    if let Some(screen_rect) = drawing_screen_bounds(anchor, &node.drawing_strokes, world_to_screen) {
+                        let path = vec![
+                            screen_rect.min,
+                            egui::pos2(screen_rect.max.x, screen_rect.min.y),
+                            screen_rect.max,
+                            egui::pos2(screen_rect.min.x, screen_rect.max.y),
+                            screen_rect.min,
+                        ];
+                        let stroke = egui::Stroke::new(1.5_f32, amber);
+                        for shape in egui::Shape::dashed_line(&path, stroke, 6.0, 4.0) {
+                            drawing_painter.add(shape);
+                        }
+                    }
+                }
+            }
+        }
+    }
     let zoom = rect.width() / state.scene_rect.width().max(1.0) * RENDER_SCALE;
     project.zoom = zoom;
     state.last_zoom = zoom;
@@ -525,12 +602,7 @@ pub fn show(
     if !reading_mode {
         if let Some(drawing_id) = (*editing_drawing_id).filter(|id| project.node(*id).is_some_and(|node| node.kind == NodeKind::Drawing)) {
             let anchor = project.drawing_anchor_pos(drawing_id).unwrap_or([0.0, 0.0]);
-            let scene_scale =
-                (rect.width() / state.scene_rect.width().max(1.0)).min(rect.height() / state.scene_rect.height().max(1.0)).clamp(0.125, 1.0);
-            let to_offset = |global: egui::Pos2| -> [f32; 2] {
-                let scene = state.scene_rect.center() + (global - rect.center()) / scene_scale;
-                [scene.x / RENDER_SCALE - anchor[0], scene.y / RENDER_SCALE - anchor[1]]
-            };
+            let mut transform = CanvasTransform::new(rect, state.scene_rect);
             let tool_id = egui::Id::new("drawing_canvas_tool");
             let mut tool = ctx.data(|data| data.get_temp::<(usize, f32)>(tool_id)).unwrap_or((0usize, 4.0_f32));
             tool.0 = tool.0.min(crate::node_ui::DRAWING_COLORS.len() - 1);
@@ -587,13 +659,24 @@ pub fn show(
                 .rect;
 
             let press_flag_id = egui::Id::new("drawing_press_in_toolbar");
+            let middle_press_flag_id = egui::Id::new("drawing_middle_press_in_toolbar");
             let primary_down = ctx.input(|input| input.pointer.primary_down());
             let primary_released = ctx.input(|input| input.pointer.primary_released());
+            let middle_down = ctx.input(|input| input.pointer.button_down(egui::PointerButton::Middle));
+            let middle_pressed = ctx.input(|input| input.pointer.button_pressed(egui::PointerButton::Middle));
+            let secondary_down = ctx.input(|input| input.pointer.secondary_down());
+            let secondary_pressed = ctx.input(|input| input.pointer.secondary_pressed());
+            let secondary_released = ctx.input(|input| input.pointer.secondary_released());
+            let latest_pointer = ctx.input(|input| input.pointer.latest_pos());
             let mut press_in_toolbar = ctx.data(|data| data.get_temp::<bool>(press_flag_id).unwrap_or(false));
             if ctx.input(|input| input.pointer.primary_pressed()) {
                 let press_origin = ctx.input(|input| input.pointer.press_origin());
-                let latest_pos = ctx.input(|input| input.pointer.latest_pos());
-                press_in_toolbar = toolbar_contains_pointer(toolbar_rect, press_origin, latest_pos);
+                press_in_toolbar = toolbar_contains_pointer(toolbar_rect, press_origin, latest_pointer);
+            }
+            let mut middle_press_in_toolbar = ctx.data(|data| data.get_temp::<bool>(middle_press_flag_id).unwrap_or(false));
+            if middle_pressed {
+                let press_origin = ctx.input(|input| input.pointer.press_origin());
+                middle_press_in_toolbar = toolbar_contains_pointer(toolbar_rect, press_origin, latest_pointer);
             }
 
             let input_response = egui::Area::new(egui::Id::new("drawing_input_area"))
@@ -605,7 +688,61 @@ pub fn show(
                 })
                 .inner;
             let mut stroke_finished = false;
-            if input_response.drag_started() && !press_in_toolbar {
+            let space_down = ctx.input(|input| input.key_down(egui::Key::Space));
+            let pointer_delta = ctx.input(|input| input.pointer.delta());
+            let pointer_over_toolbar = latest_pointer.is_some_and(|pointer| toolbar_rect.contains(pointer));
+            if drawing_scroll.y.abs() > 0.01 && !pointer_over_toolbar {
+                if let Some(pointer) = latest_pointer.filter(|pointer| rect.contains(*pointer)) {
+                    let next_scale = (transform.scale * (drawing_scroll.y * 0.0025).exp()).clamp(0.125, 1.0);
+                    let ratio = next_scale / transform.scale;
+                    if (ratio - 1.0).abs() > f32::EPSILON {
+                        let world_under = transform.screen_to_world(pointer);
+                        let new_center = egui::pos2(
+                            world_under[0] - (pointer.x - rect.center().x) / next_scale,
+                            world_under[1] - (pointer.y - rect.center().y) / next_scale,
+                        );
+                        state.scene_rect = egui::Rect::from_center_size(new_center, state.scene_rect.size() / ratio);
+                        state.camera_transition = None;
+                        transform = CanvasTransform::new(rect, state.scene_rect);
+                        ctx.request_repaint();
+                    }
+                }
+            }
+            let pan_id = egui::Id::new("drawing_canvas_panning");
+            let was_panning = ctx.data(|data| data.get_temp::<bool>(pan_id).unwrap_or(false));
+            let mut panning = was_panning;
+            let pan_gesture = (space_down && primary_down) || middle_down;
+            if (space_down && primary_down && !press_in_toolbar) || (middle_down && !middle_press_in_toolbar) {
+                let press_origin = ctx.input(|input| input.pointer.press_origin().or(input.pointer.latest_pos()));
+                if panning || press_origin.is_some_and(|pos| rect.contains(pos)) {
+                    panning = true;
+                    if dragging {
+                        dragging = false;
+                        stroke_finished = true;
+                    }
+                }
+            }
+            if panning {
+                if pan_gesture {
+                    if pointer_delta != egui::Vec2::ZERO {
+                        state.scene_rect = state.scene_rect.translate(-pointer_delta / transform.scale);
+                    }
+                    ctx.request_repaint();
+                } else {
+                    panning = false;
+                }
+            }
+            if !middle_down {
+                middle_press_in_toolbar = false;
+            }
+            ctx.data_mut(|data| data.insert_temp(middle_press_flag_id, middle_press_in_toolbar));
+            ctx.data_mut(|data| data.insert_temp(pan_id, panning));
+            let suppress_drawing = space_down || panning || was_panning || middle_down || secondary_down;
+            let to_offset = |global: egui::Pos2| -> [f32; 2] {
+                let world = transform.screen_to_world(global);
+                [world[0] / RENDER_SCALE - anchor[0], world[1] / RENDER_SCALE - anchor[1]]
+            };
+            if !suppress_drawing && input_response.drag_started_by(egui::PointerButton::Primary) && !press_in_toolbar {
                 if let Some(pointer) = input_response.interact_pointer_pos() {
                     let offset = to_offset(pointer);
                     if let Some(node) = project.node_mut(drawing_id) {
@@ -619,7 +756,7 @@ pub fn show(
                     ctx.request_repaint();
                 }
             }
-            if input_response.dragged() && dragging {
+            if !suppress_drawing && input_response.dragged_by(egui::PointerButton::Primary) && dragging {
                 if let Some(pointer) = input_response.interact_pointer_pos() {
                     let next = to_offset(pointer);
                     if let Some(node) = project.node_mut(drawing_id) {
@@ -635,7 +772,7 @@ pub fn show(
                     }
                 }
             }
-            if input_response.clicked() && !press_in_toolbar {
+            if !suppress_drawing && input_response.clicked_by(egui::PointerButton::Primary) && !press_in_toolbar {
                 if let Some(pointer) = input_response.interact_pointer_pos() {
                     let offset = to_offset(pointer);
                     if let Some(node) = project.node_mut(drawing_id) {
@@ -649,6 +786,37 @@ pub fn show(
                     ctx.request_repaint();
                 }
             }
+            let eraser_active_id = egui::Id::new(("drawing_eraser_active", drawing_id));
+            let eraser_erased_id = egui::Id::new(("drawing_eraser_erased", drawing_id));
+            let mut eraser_active = ctx.data(|data| data.get_temp::<bool>(eraser_active_id).unwrap_or(false));
+            let mut eraser_erased = ctx.data(|data| data.get_temp::<bool>(eraser_erased_id).unwrap_or(false));
+            if secondary_pressed {
+                let press_origin = ctx.input(|input| input.pointer.press_origin());
+                let origin = press_origin.or(latest_pointer);
+                eraser_active = !toolbar_contains_pointer(toolbar_rect, press_origin, latest_pointer) && origin.is_some_and(|pos| rect.contains(pos));
+                eraser_erased = false;
+            }
+            if eraser_active && (secondary_down || secondary_pressed) {
+                if let Some(pointer) = latest_pointer.filter(|pointer| rect.contains(*pointer)) {
+                    let offset = to_offset(pointer);
+                    let radius = 12.0 / (transform.scale * RENDER_SCALE).max(0.001);
+                    if let Some(node) = project.node_mut(drawing_id) {
+                        if erase_strokes_near(&mut node.drawing_strokes, offset, radius) {
+                            eraser_erased = true;
+                            ctx.request_repaint();
+                        }
+                    }
+                }
+            }
+            if eraser_active && (!secondary_down || secondary_released) {
+                eraser_active = false;
+                if eraser_erased {
+                    stroke_finished = true;
+                    eraser_erased = false;
+                }
+            }
+            ctx.data_mut(|data| data.insert_temp(eraser_active_id, eraser_active));
+            ctx.data_mut(|data| data.insert_temp(eraser_erased_id, eraser_erased));
             let was_dragging = dragging;
             if !primary_down || input_response.drag_stopped() {
                 dragging = false;
@@ -676,6 +844,38 @@ pub fn show(
 
 fn toolbar_contains_pointer(toolbar_rect: egui::Rect, press_origin: Option<egui::Pos2>, latest_pos: Option<egui::Pos2>) -> bool {
     press_origin.or(latest_pos).is_some_and(|point| toolbar_rect.contains(point))
+}
+
+fn point_segment_distance_sq(point: [f32; 2], start: [f32; 2], end: [f32; 2]) -> f32 {
+    let dx = end[0] - start[0];
+    let dy = end[1] - start[1];
+    let length_sq = dx * dx + dy * dy;
+    let t = if length_sq <= f32::EPSILON { 0.0 } else { (((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / length_sq).clamp(0.0, 1.0) };
+    let nearest_x = start[0] + dx * t;
+    let nearest_y = start[1] + dy * t;
+    let delta_x = point[0] - nearest_x;
+    let delta_y = point[1] - nearest_y;
+    delta_x * delta_x + delta_y * delta_y
+}
+
+fn stroke_hit_by_point(stroke: &crate::graph::DrawingStroke, point: [f32; 2], radius: f32) -> bool {
+    if stroke.points.is_empty() {
+        return false;
+    }
+    let threshold = radius + stroke.width.max(0.5) * 0.5;
+    let threshold_sq = threshold * threshold;
+    if stroke.points.len() == 1 {
+        let delta_x = point[0] - stroke.points[0][0];
+        let delta_y = point[1] - stroke.points[0][1];
+        return delta_x * delta_x + delta_y * delta_y <= threshold_sq;
+    }
+    stroke.points.windows(2).any(|segment| point_segment_distance_sq(point, segment[0], segment[1]) <= threshold_sq)
+}
+
+fn erase_strokes_near(strokes: &mut Vec<crate::graph::DrawingStroke>, point: [f32; 2], radius: f32) -> bool {
+    let before = strokes.len();
+    strokes.retain(|stroke| !stroke_hit_by_point(stroke, point, radius));
+    strokes.len() != before
 }
 
 fn attached_clusters(project: &LoreCraftProject, hidden: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
@@ -868,6 +1068,56 @@ fn draw_structure_clusters(
 mod structure_tests {
     use super::*;
     use crate::graph::NodeKind;
+
+    #[test]
+    fn drawing_stroke_bounds_wrap_non_empty_strokes_with_padding() {
+        let stroke = crate::graph::DrawingStroke { color: [30, 32, 36, 255], width: 4.0, points: vec![[0.0, 0.0], [40.0, -10.0]] };
+        let bounds = crate::node_ui::drawing_stroke_bounds([10.0, 20.0], std::slice::from_ref(&stroke), 8.0).unwrap();
+        assert!((bounds.min.x - 2.0).abs() < 0.001);
+        assert!((bounds.min.y - 2.0).abs() < 0.001);
+        assert!((bounds.max.x - 58.0).abs() < 0.001);
+        assert!((bounds.max.y - 28.0).abs() < 0.001);
+        let empty = crate::graph::DrawingStroke { points: Vec::new(), ..stroke };
+        assert!(crate::node_ui::drawing_stroke_bounds([10.0, 20.0], &[empty], 8.0).is_none());
+    }
+
+    #[test]
+    fn eraser_removes_only_strokes_within_hit_radius() {
+        let mut strokes = vec![
+            crate::graph::DrawingStroke { color: [0, 0, 0, 255], width: 4.0, points: vec![[0.0, 0.0], [100.0, 0.0]] },
+            crate::graph::DrawingStroke { color: [0, 0, 0, 255], width: 4.0, points: vec![[50.0, 80.0]] },
+        ];
+        assert!(!erase_strokes_near(&mut strokes, [50.0, 20.0], 8.0));
+        assert_eq!(strokes.len(), 2);
+        assert!(erase_strokes_near(&mut strokes, [50.0, 9.0], 8.0));
+        assert_eq!(strokes.len(), 1);
+        assert_eq!(strokes[0].points, vec![[50.0, 80.0]]);
+    }
+
+    #[test]
+    fn canvas_transform_roundtrips_world_and_screen_coordinates() {
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(800.0, 600.0));
+        let scene_rect = egui::Rect::from_min_size(egui::pos2(-120.0, -60.0), egui::vec2(1200.0, 800.0));
+        let transform = CanvasTransform::new(rect, scene_rect);
+        let world = [345.0, 278.0];
+        let screen = transform.world_to_screen(world);
+        let roundtrip = transform.screen_to_world(screen);
+        assert!((roundtrip[0] - world[0]).abs() < 0.001);
+        assert!((roundtrip[1] - world[1]).abs() < 0.001);
+    }
+
+    #[test]
+    fn drawing_overlay_bounds_use_the_same_transform_as_strokes() {
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(800.0, 600.0));
+        let scene_rect = egui::Rect::from_min_size(egui::pos2(-120.0, -60.0), egui::vec2(1200.0, 800.0));
+        let transform = CanvasTransform::new(rect, scene_rect);
+        let stroke = crate::graph::DrawingStroke { color: [30, 32, 36, 255], width: 4.0, points: vec![[0.0, 0.0], [40.0, -10.0]] };
+        let bounds = drawing_screen_bounds([10.0, 20.0], std::slice::from_ref(&stroke), |world| transform.world_to_screen(world)).unwrap();
+        let expected_min = transform.world_to_screen([(10.0 - 8.0) * RENDER_SCALE, (10.0 - 8.0) * RENDER_SCALE]);
+        let expected_max = transform.world_to_screen([(10.0 + 40.0 + 8.0) * RENDER_SCALE, (20.0 + 0.0 + 8.0) * RENDER_SCALE]);
+        assert!((bounds.min - expected_min).length() < 0.001);
+        assert!((bounds.max - expected_max).length() < 0.001);
+    }
 
     #[test]
     fn drawing_toolbar_blocks_pointer_presses_inside_its_rect() {
