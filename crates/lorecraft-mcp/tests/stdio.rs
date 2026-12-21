@@ -23,8 +23,9 @@ impl Drop for Fixture {
     }
 }
 
-fn exchange(requests: &[Value]) -> Vec<Value> {
+fn exchange_with_mode(requests: &[Value], args: &[&str]) -> Vec<Value> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_lorecraft-mcp"))
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -42,6 +43,10 @@ fn exchange(requests: &[Value]) -> Vec<Value> {
     String::from_utf8(output.stdout).expect("UTF-8 response").lines().map(|line| serde_json::from_str(line).expect("JSON response")).collect()
 }
 
+fn exchange(requests: &[Value]) -> Vec<Value> {
+    exchange_with_mode(requests, &[])
+}
+
 fn request(id: usize, method: &str, params: Value) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
 }
@@ -49,6 +54,10 @@ fn request(id: usize, method: &str, params: Value) -> Value {
 fn content(response: &Value) -> Value {
     let text = response["result"]["content"][0]["text"].as_str().expect("text content");
     serde_json::from_str(text).expect("JSON content")
+}
+
+fn tool_names(response: &Value) -> Vec<String> {
+    response["result"]["tools"].as_array().expect("tools").iter().map(|tool| tool["name"].as_str().expect("tool name").to_string()).collect()
 }
 
 #[test]
@@ -69,20 +78,21 @@ fn initializes_lists_and_calls_all_tools() {
     assert_eq!(responses.len(), requests.len() - 1);
     assert_eq!(responses[0]["result"]["protocolVersion"], "2025-06-18");
     let tools = responses[1]["result"]["tools"].as_array().expect("tools");
-    assert_eq!(tools.len(), 8);
+    assert_eq!(tools.len(), 9);
     let expected = [
         "lorecraft_validate",
         "lorecraft_stats",
         "lorecraft_export",
         "lorecraft_list_nodes",
         "lorecraft_get_node",
+        "lorecraft_add_comment",
         "lorecraft_create_node",
         "lorecraft_update_node",
         "lorecraft_delete_node",
     ];
     for (index, (tool, name)) in tools.iter().zip(expected).enumerate() {
         assert_eq!(tool["name"], name);
-        // Read tools are read-only; create/update/delete are read/write
+        // Read tools are read-only; add_comment/create/update/delete are read/write
         assert_eq!(tool["annotations"]["readOnlyHint"], index < 5);
     }
     assert_eq!(content(&responses[2])["valid"], true);
@@ -176,4 +186,105 @@ fn reports_clean_tool_errors_for_invalid_requests() {
     assert!(responses[0]["result"]["content"][0]["text"].as_str().expect("error").contains("Project read failed"));
     assert!(responses[1]["result"]["content"][0]["text"].as_str().expect("error").contains("999"));
     assert!(responses[2]["result"]["content"][0]["text"].as_str().expect("error").contains("Invalid node kind"));
+}
+
+#[test]
+fn read_only_mode_lists_and_allows_only_read_tools() {
+    let fixture = Fixture::new();
+    let path = fixture.0.to_str().expect("UTF-8 path");
+    let responses = exchange_with_mode(
+        &[
+            request(1, "tools/list", json!({})),
+            request(2, "tools/call", json!({"name": "lorecraft_validate", "arguments": {"path": path}})),
+            request(3, "tools/call", json!({"name": "lorecraft_add_comment", "arguments": {"file": path, "parent_id": 2, "body": "Note"}})),
+            request(4, "tools/call", json!({"name": "lorecraft_create_node", "arguments": {"path": path, "kind": "Scene", "title": "New Scene"}})),
+        ],
+        &["--mode", "read-only"],
+    );
+    let names = tool_names(&responses[0]);
+    assert_eq!(names, vec!["lorecraft_validate", "lorecraft_stats", "lorecraft_export", "lorecraft_list_nodes", "lorecraft_get_node"]);
+    assert_eq!(responses[1]["result"]["isError"], false, "{}", responses[1]);
+    for response in &responses[2..] {
+        let message = response["error"]["message"].as_str().expect("mode error message");
+        assert!(message.contains("read-only"), "{message}");
+    }
+}
+
+#[test]
+fn comment_only_mode_adds_persisted_comment_and_rejects_mutations() {
+    let fixture = Fixture::new();
+    let path = fixture.0.to_str().expect("UTF-8 path");
+    let responses = exchange_with_mode(
+        &[
+            request(1, "tools/list", json!({})),
+            request(
+                2,
+                "tools/call",
+                json!({
+                    "name": "lorecraft_add_comment",
+                    "arguments": {"file": path, "parent_id": 2, "body": "Please revise", "author": "Reviewer"}
+                }),
+            ),
+            request(3, "tools/call", json!({"name": "lorecraft_update_node", "arguments": {"path": path, "node_id": 2, "title": "Nope"}})),
+            request(4, "tools/call", json!({"name": "lorecraft_delete_node", "arguments": {"path": path, "node_id": 2}})),
+        ],
+        &["--mode", "comment-only"],
+    );
+    let names = tool_names(&responses[0]);
+    assert_eq!(names.len(), 6);
+    assert!(names.contains(&"lorecraft_add_comment".to_string()));
+    assert!(!names.contains(&"lorecraft_update_node".to_string()));
+    assert_eq!(responses[1]["result"]["isError"], false, "{}", responses[1]);
+    let created = content(&responses[1]);
+    let comment_id = created["id"].as_u64().expect("comment id");
+    assert_eq!(created["parent_id"], 2);
+    assert_eq!(created["author"], "Reviewer");
+    assert!(created["title"].is_string());
+    for response in &responses[2..] {
+        let message = response["error"]["message"].as_str().expect("mode error message");
+        assert!(message.contains("comment-only"), "{message}");
+    }
+
+    let project = storage::read_project(&fixture.0).expect("read persisted project");
+    let comment = project.node(comment_id).expect("persisted comment node");
+    assert_eq!(comment.kind, lorecraft_core::graph::NodeKind::Comment);
+    assert_eq!(comment.content, "Please revise");
+    assert_eq!(comment.comment_author.as_deref(), Some("Reviewer"));
+    assert_eq!(comment.comment_created_at.as_deref().map(str::len), Some(10));
+    assert_eq!(project.parent_of(comment_id), Some(2));
+}
+
+#[test]
+fn add_comment_reports_missing_file_and_parent_errors() {
+    let fixture = Fixture::new();
+    let path = fixture.0.to_str().expect("UTF-8 path");
+    let responses = exchange(&[
+        request(1, "tools/call", json!({"name": "lorecraft_add_comment", "arguments": {"parent_id": 2, "body": "Note"}})),
+        request(
+            2,
+            "tools/call",
+            json!({"name": "lorecraft_add_comment", "arguments": {"file": "missing.lorecraft", "parent_id": 2, "body": "Note"}}),
+        ),
+        request(3, "tools/call", json!({"name": "lorecraft_add_comment", "arguments": {"file": path, "parent_id": 999, "body": "Note"}})),
+    ]);
+    for response in &responses {
+        assert_eq!(response["result"]["isError"], true, "{response}");
+    }
+    assert!(responses[0]["result"]["content"][0]["text"].as_str().expect("error").contains("file"));
+    assert!(responses[1]["result"]["content"][0]["text"].as_str().expect("error").contains("Project read failed"));
+    assert!(responses[2]["result"]["content"][0]["text"].as_str().expect("error").contains("999"));
+}
+
+#[test]
+fn rejects_invalid_mode_flag() {
+    let output = Command::new(env!("CARGO_BIN_EXE_lorecraft-mcp"))
+        .args(["--mode", "bogus"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("run server");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Invalid mode"), "{stderr}");
 }

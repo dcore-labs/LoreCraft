@@ -1,15 +1,53 @@
-use lorecraft_core::{export::generate_export_text, reports, storage};
+use lorecraft_core::{export::generate_export_text, graph::NodeKind, reports, storage};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
 
 const FORMATS: [&str; 5] = ["fountain", "json", "engine-json", "markdown", "txt"];
 
-fn tools() -> Value {
+/// Permission mode restricting which MCP tools are exposed and callable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AccessMode {
+    ReadOnly,
+    CommentOnly,
+    #[default]
+    Full,
+}
+
+impl AccessMode {
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "read-only" => Ok(Self::ReadOnly),
+            "comment-only" => Ok(Self::CommentOnly),
+            "full" => Ok(Self::Full),
+            other => Err(format!("Invalid mode: {other}. Expected one of: read-only, comment-only, full")),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ReadOnly => "read-only",
+            Self::CommentOnly => "comment-only",
+            Self::Full => "full",
+        }
+    }
+
+    /// Returns `true` when `tool` is exposed and callable in this mode.
+    pub fn allows(self, tool: &str) -> bool {
+        match tool {
+            "lorecraft_validate" | "lorecraft_stats" | "lorecraft_export" | "lorecraft_list_nodes" | "lorecraft_get_node" => true,
+            "lorecraft_add_comment" => matches!(self, Self::CommentOnly | Self::Full),
+            "lorecraft_create_node" | "lorecraft_update_node" | "lorecraft_delete_node" => self == Self::Full,
+            _ => false,
+        }
+    }
+}
+
+fn tools(mode: AccessMode) -> Value {
     let path = json!({"type": "string", "description": "Path to a LoreCraft project"});
     let schema =
         |properties: Value, required: Value| json!({"type": "object", "properties": properties, "required": required, "additionalProperties": false});
-    json!([
+    let all = json!([
         {
             "name": "lorecraft_validate",
             "description": "Validate a LoreCraft project and return diagnostics.",
@@ -39,6 +77,21 @@ fn tools() -> Value {
             "description": "Return full details for a single node by node_id.",
             "inputSchema": schema(json!({"path": path, "node_id": {"type": "integer"}}), json!(["path", "node_id"])),
             "annotations": {"readOnlyHint": true}
+        },
+        {
+            "name": "lorecraft_add_comment",
+            "description": "Attach a comment node to a parent node, validate, and save atomically.",
+            "inputSchema": schema(
+                json!({
+                    "file": {"type": "string", "description": "Path to a LoreCraft project"},
+                    "parent_id": {"type": "integer"},
+                    "body": {"type": "string"},
+                    "author": {"type": "string"},
+                    "title": {"type": "string"}
+                }),
+                json!(["file", "parent_id", "body"])
+            ),
+            "annotations": {"readOnlyHint": false}
         },
         {
             "name": "lorecraft_create_node",
@@ -76,7 +129,12 @@ fn tools() -> Value {
             "inputSchema": schema(json!({"path": path, "node_id": {"type": "integer"}}), json!(["path", "node_id"])),
             "annotations": {"readOnlyHint": false}
         }
-    ])
+    ]);
+    let filtered: Vec<Value> = all
+        .as_array()
+        .map(|tools| tools.iter().filter(|tool| tool.get("name").and_then(Value::as_str).is_some_and(|name| mode.allows(name))).cloned().collect())
+        .unwrap_or_default();
+    Value::Array(filtered)
 }
 
 #[derive(Deserialize)]
@@ -120,6 +178,16 @@ struct UpdateNodeArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddCommentArgs {
+    file: String,
+    parent_id: u64,
+    body: String,
+    author: Option<String>,
+    title: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct CallParams {
     name: String,
     #[serde(default = "empty_object")]
@@ -128,6 +196,22 @@ struct CallParams {
 
 fn empty_object() -> Value {
     json!({})
+}
+
+/// Returns the current UTC date formatted as `YYYY-MM-DD`.
+fn today_date() -> String {
+    let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|duration| (duration.as_secs() / 86_400) as i64).unwrap_or(0);
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 fn call_tool(params: CallParams) -> Result<Value, String> {
@@ -178,6 +262,35 @@ fn call_tool(params: CallParams) -> Result<Value, String> {
             let project = storage::read_project(Path::new(&args.path))?;
             let node = project.node(args.node_id).ok_or_else(|| format!("Node not found: {}", args.node_id))?;
             serde_json::to_value(node).map_err(|e| format!("Node serialization failed: {e}"))
+        }
+        "lorecraft_add_comment" => {
+            let args: AddCommentArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
+            let path = Path::new(&args.file);
+            let mut project = storage::read_project(path)?;
+            let pos = {
+                let parent = project.node(args.parent_id).ok_or_else(|| format!("Parent node not found: {}", args.parent_id))?;
+                [parent.pos[0], parent.pos[1] + 300.0]
+            };
+            let author = args.author.unwrap_or_else(|| "MCP".to_string());
+            let title = args.title.unwrap_or_else(|| "Comment".to_string());
+            let node_id = project.add_node(NodeKind::Comment, &title, pos);
+            {
+                let node = project.node_mut(node_id).ok_or_else(|| format!("Created comment node not found: {node_id}"))?;
+                node.content = args.body;
+                node.comment_author = Some(author.clone());
+                node.comment_created_at = Some(today_date());
+            }
+            let port_id = project.alloc_id();
+            if let Some(parent) = project.node_mut(args.parent_id) {
+                parent.outputs.push(lorecraft_core::graph::OutputPort { id: port_id, label: String::new(), target: Some(node_id) });
+            }
+            project.repair();
+            let diagnostics = project.validate();
+            if !diagnostics.is_empty() {
+                return Err(format!("Validation failed after comment: {diagnostics:?}"));
+            }
+            storage::save_project(path, &project)?;
+            Ok(json!({"id": node_id, "parent_id": args.parent_id, "title": title, "author": author}))
         }
         "lorecraft_create_node" => {
             let args: CreateNodeArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
@@ -277,8 +390,8 @@ fn error(id: Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 
-/// Handle one JSON-RPC message. Notifications produce no response.
-pub fn handle_message(request: Value) -> Option<Value> {
+/// Handle one JSON-RPC message under `mode`. Notifications produce no response.
+pub fn handle_message_with_mode(request: Value, mode: AccessMode) -> Option<Value> {
     let Some(object) = request.as_object() else {
         return Some(error(Value::Null, -32600, "Invalid Request"));
     };
@@ -310,7 +423,7 @@ pub fn handle_message(request: Value) -> Option<Value> {
                 "serverInfo": {"name": "lorecraft-mcp", "version": env!("CARGO_PKG_VERSION")}
             })
         }
-        "tools/list" => json!({"tools": tools()}),
+        "tools/list" => json!({"tools": tools(mode)}),
         "tools/call" => {
             let params: CallParams = match serde_json::from_value(params) {
                 Ok(params) => params,
@@ -323,11 +436,15 @@ pub fn handle_message(request: Value) -> Option<Value> {
                     | "lorecraft_export"
                     | "lorecraft_list_nodes"
                     | "lorecraft_get_node"
+                    | "lorecraft_add_comment"
                     | "lorecraft_create_node"
                     | "lorecraft_update_node"
                     | "lorecraft_delete_node"
             ) {
                 return Some(error(id, -32602, "Unknown tool"));
+            }
+            if !mode.allows(params.name.as_str()) {
+                return Some(error(id, -32602, &format!("Tool '{}' is not allowed in {} mode", params.name, mode.as_str())));
             }
             match call_tool(params) {
                 Ok(value) => json!({"content": [{"type": "text", "text": value.to_string()}], "isError": false}),
@@ -339,12 +456,22 @@ pub fn handle_message(request: Value) -> Option<Value> {
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
-/// Parse and handle a single newline-delimited message.
-pub fn handle_line(line: &str) -> Option<Value> {
+/// Handle one JSON-RPC message using the default `Full` access mode.
+pub fn handle_message(request: Value) -> Option<Value> {
+    handle_message_with_mode(request, AccessMode::default())
+}
+
+/// Parse and handle a single newline-delimited message under `mode`.
+pub fn handle_line_with_mode(line: &str, mode: AccessMode) -> Option<Value> {
     match serde_json::from_str(line) {
-        Ok(request) => handle_message(request),
+        Ok(request) => handle_message_with_mode(request, mode),
         Err(_) => Some(error(Value::Null, -32700, "Parse error")),
     }
+}
+
+/// Parse and handle a single newline-delimited message using the default `Full` access mode.
+pub fn handle_line(line: &str) -> Option<Value> {
+    handle_line_with_mode(line, AccessMode::default())
 }
 
 #[cfg(test)]
@@ -367,5 +494,28 @@ mod tests {
         .expect("initialize response");
         assert_eq!(response["id"], "init");
         assert_eq!(response["result"]["protocolVersion"], "2025-06-18");
+    }
+
+    #[test]
+    fn parses_access_modes() {
+        assert_eq!(AccessMode::parse("read-only"), Ok(AccessMode::ReadOnly));
+        assert_eq!(AccessMode::parse("comment-only"), Ok(AccessMode::CommentOnly));
+        assert_eq!(AccessMode::parse("full"), Ok(AccessMode::Full));
+        assert!(AccessMode::parse("bogus").is_err());
+    }
+
+    #[test]
+    fn filters_tools_by_mode() {
+        let names = |mode| {
+            tools(mode)
+                .as_array()
+                .map(|tools| tools.iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect::<Vec<_>>())
+                .unwrap_or_default()
+        };
+        assert_eq!(names(AccessMode::ReadOnly).len(), 5);
+        assert_eq!(names(AccessMode::CommentOnly).len(), 6);
+        assert_eq!(names(AccessMode::Full).len(), 9);
+        assert!(!names(AccessMode::ReadOnly).iter().any(|name| name == "lorecraft_add_comment"));
+        assert!(names(AccessMode::CommentOnly).iter().any(|name| name == "lorecraft_add_comment"));
     }
 }
