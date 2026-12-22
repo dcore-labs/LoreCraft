@@ -160,6 +160,8 @@
   "playtest.open_editor": "Открыть в редакторе",
   "playtest.end": "Конец ветки",
   "playtest.missing": "Узел не найден",
+  "playtest.characters_empty": "В этом проекте нет персонажей",
+  "playtest.vars_empty": "Отслеживаемых переменных пока нет",
   "status.ready": "Готово",
   "status.new_unsaved": "Новый проект (не сохранён)",
   "status.opened": "Проект открыт",

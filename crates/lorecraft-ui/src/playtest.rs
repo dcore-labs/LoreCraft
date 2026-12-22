@@ -77,6 +77,178 @@ impl PlaytestState {
     }
 }
 
+fn show_story_column(
+    ui: &mut egui::Ui,
+    project: &LoreCraftProject,
+    state: &mut PlaytestState,
+    lang: Lang,
+    node: Option<&GraphNode>,
+    targets: &[(&GraphNode, u64)],
+    next_target: Option<u64>,
+) {
+    let palette = crate::theme::palette(ui.ctx());
+    if let Some(started) = state.started_at {
+        let elapsed = started.elapsed();
+        let timer = format!("⏱ {:02}:{:02}", elapsed.as_secs() / 60, elapsed.as_secs() % 60);
+        ui.label(egui::RichText::new(timer).color(palette.muted));
+        ui.add_space(2.0);
+    }
+    let bottom_reserve = if state.navigation_error.is_some() { 74.0 } else { 50.0 };
+    let story_height = (ui.available_height() - bottom_reserve).max(100.0);
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), story_height), egui::Layout::top_down(egui::Align::Min), |ui| {
+        egui::ScrollArea::vertical().id_salt("playtest_story_scroll").auto_shrink([false, false]).show(ui, |ui| {
+            if let Some(n) = node {
+                ui.horizontal(|ui| {
+                    ui.colored_label(crate::theme::palette(ui.ctx()).node_color(n.kind), "●");
+                    ui.heading(&n.title);
+                });
+                if !n.location.trim().is_empty() {
+                    ui.label(format!("{}: {}", t(lang, "location.label"), n.location));
+                }
+                if n.kind == NodeKind::TitlePage {
+                    if let Some(meta) = &n.title_page {
+                        for (label, value) in [
+                            ("title_page.title", &meta.title),
+                            ("title_page.author", &meta.author),
+                            ("title_page.draft_date", &meta.draft_date),
+                            ("title_page.contact", &meta.contact),
+                            ("title_page.logline", &meta.logline),
+                        ] {
+                            if !value.trim().is_empty() {
+                                ui.label(format!("{}: {}", t(lang, label), value));
+                            }
+                        }
+                    }
+                } else if n.kind == NodeKind::State {
+                    if n.state_changes.is_empty() {
+                        ui.weak(t(lang, "state.title"));
+                    } else {
+                        for change in &n.state_changes {
+                            ui.label(format!("{}: {}", change.key, change.value));
+                        }
+                    }
+                } else if n.kind == NodeKind::Dialogue {
+                    let line_count = n.dialogue_line_count();
+                    for index in 0..line_count {
+                        if let Some(line) = n.dialogue_line(index) {
+                            if index > 0 {
+                                ui.add_space(10.0);
+                            }
+                            let header_font = egui::FontId::proportional(14.0);
+                            if let Some(speaker) = line.speaker_id.and_then(|id| project.characters.iter().find(|character| character.id == id)) {
+                                crate::node_ui::show_dialogue_speaker_header(
+                                    ui,
+                                    &speaker.name,
+                                    &speaker.age,
+                                    egui::Color32::from_rgb(speaker.color[0], speaker.color[1], speaker.color[2]),
+                                    header_font,
+                                );
+                            } else {
+                                crate::node_ui::show_dialogue_speaker_header(
+                                    ui,
+                                    t(lang, "dialogue.narrator"),
+                                    "",
+                                    crate::theme::palette(ui.ctx()).muted,
+                                    header_font,
+                                );
+                            }
+                            ui.add(egui::Label::new(&line.text).wrap());
+                        }
+                    }
+                    if line_count == 0 && !n.content.trim().is_empty() {
+                        ui.add(egui::Label::new(&n.content).wrap());
+                    }
+                } else {
+                    ui.add(egui::Label::new(&n.content).wrap());
+                }
+            } else {
+                ui.label(t(lang, "playtest.missing"));
+            }
+        });
+    });
+    ui.separator();
+    if let Some(error) = state.navigation_error {
+        let key = match error {
+            JumpError::MissingNode => "playtest.missing",
+            JumpError::MissingTarget => "jump.target_missing",
+            JumpError::Cycle => "playtest.jump_cycle",
+            JumpError::StepLimit => "playtest.step_limit",
+        };
+        ui.label(t(lang, key));
+    }
+    let bar_w = ui.available_width();
+    let next_w = 96.0;
+    let terminal = node.is_some_and(|n| n.kind.is_terminal()) || targets.is_empty();
+    ui.allocate_ui_with_layout(egui::vec2(bar_w, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        let choices_w = (bar_w - next_w - 8.0).max(120.0);
+        ui.allocate_ui_with_layout(egui::vec2(choices_w, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            if terminal {
+                ui.weak(t(lang, "playtest.end"));
+            } else if !targets.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for (target, target_id) in targets {
+                        let button = egui::Button::new(
+                            egui::RichText::new(&target.title).color(crate::theme::palette(ui.ctx()).header_text_color(target.kind)),
+                        )
+                        .fill(crate::theme::palette(ui.ctx()).node_color(target.kind));
+                        if ui.add(button).clicked() {
+                            state.advance(project, Some(*target_id));
+                        }
+                    }
+                });
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let non_branching = targets.len() <= 1;
+            if !terminal
+                && non_branching
+                && next_target.is_some()
+                && ui.add_sized([next_w, 26.0], egui::Button::new(t(lang, "playtest.next"))).clicked()
+            {
+                state.advance(project, next_target);
+            }
+        });
+    });
+}
+
+fn show_characters_panel(ui: &mut egui::Ui, project: &LoreCraftProject, state: &PlaytestState, lang: Lang) {
+    let palette = crate::theme::palette(ui.ctx());
+    ui.heading(t(lang, "characters.title"));
+    ui.separator();
+    if project.characters.is_empty() {
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new(t(lang, "playtest.characters_empty")).color(palette.muted).italics());
+        return;
+    }
+    let any_vars = project.characters.iter().any(|character| state.runtime_vars.get(&character.id).is_some_and(|vars| !vars.is_empty()));
+    egui::ScrollArea::vertical().id_salt("playtest_chars_scroll").auto_shrink([false, false]).show(ui, |ui| {
+        if !any_vars {
+            ui.label(egui::RichText::new(t(lang, "playtest.vars_empty")).color(palette.muted).italics());
+            ui.add_space(8.0);
+        }
+        for character in &project.characters {
+            ui.horizontal(|ui| {
+                if !character.icon_hidden {
+                    if let Some(icon) = &character.icon {
+                        draw_character_icon(ui, icon);
+                    }
+                }
+                ui.colored_label(egui::Color32::from_rgb(character.color[0], character.color[1], character.color[2]), "●");
+                ui.label(egui::RichText::new(character.name.to_uppercase()).strong().color(palette.text));
+            });
+            if let Some(vars) = state.runtime_vars.get(&character.id) {
+                for var in vars {
+                    ui.horizontal(|ui| {
+                        ui.add_space(16.0);
+                        ui.label(egui::RichText::new(format!("{}: {}", var.key, var.value)).color(palette.text));
+                    });
+                }
+            }
+            ui.add_space(6.0);
+        }
+    });
+}
+
 pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut PlaytestState, lang: Lang) -> Option<u64> {
     if !state.open {
         return None;
@@ -104,8 +276,9 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
         .id(egui::Id::new("playtest_window"))
         .order(egui::Order::Foreground)
         .open(&mut open)
-        .fixed_size(egui::vec2(760.0, 540.0))
-        .resizable(false)
+        .default_size(egui::vec2(860.0, 580.0))
+        .min_size(egui::vec2(360.0, 320.0))
+        .resizable(true)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .collapsible(false)
         .show(ctx, |ui| {
@@ -128,182 +301,40 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                         jump_to = Some(n.id);
                     }
                 }
-                let elapsed = state.started_at.map(|started| started.elapsed()).unwrap_or_default();
-                let timer = format!("⏱ {:02}:{:02}", elapsed.as_secs() / 60, elapsed.as_secs() % 60);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let step = ui.label(format!("{} {}", t(lang, "playtest.step"), state.history.len() + 1));
-                    let palette = crate::theme::palette(ui.ctx());
-                    let clock = ui.label(egui::RichText::new("⏱").color(palette.muted));
-                    if step.hovered() || clock.hovered() || ui.rect_contains_pointer(ui.min_rect()) {
-                        ui.label(egui::RichText::new(timer).color(palette.muted));
-                    }
+                    ui.label(format!("{} {}", t(lang, "playtest.step"), state.history.len() + 1));
                 });
             });
             ui.separator();
 
-            let mut next_target = None;
-            let mut targets = Vec::new();
-            let body_height = (ui.available_height() - 48.0).max(200.0);
-            ui.horizontal(|ui| {
-                let stage_width = (ui.available_width() - 204.0).max(260.0);
-                ui.allocate_ui_with_layout(egui::vec2(stage_width, body_height), egui::Layout::top_down(egui::Align::Min), |ui| {
-                    egui::ScrollArea::vertical().id_salt("playtest_story_scroll").auto_shrink([false, false]).show(ui, |ui| {
-                        if let Some(n) = node {
-                            ui.horizontal(|ui| {
-                                ui.colored_label(crate::theme::palette(ui.ctx()).node_color(n.kind), "●");
-                                ui.heading(&n.title);
-                            });
-                            if !n.location.trim().is_empty() {
-                                ui.label(format!("{}: {}", t(lang, "location.label"), n.location));
-                            }
-                            if n.kind == NodeKind::TitlePage {
-                                if let Some(meta) = &n.title_page {
-                                    for (label, value) in [
-                                        ("title_page.title", &meta.title),
-                                        ("title_page.author", &meta.author),
-                                        ("title_page.draft_date", &meta.draft_date),
-                                        ("title_page.contact", &meta.contact),
-                                        ("title_page.logline", &meta.logline),
-                                    ] {
-                                        if !value.trim().is_empty() {
-                                            ui.label(format!("{}: {}", t(lang, label), value));
-                                        }
-                                    }
-                                }
-                            } else if n.kind == NodeKind::State {
-                                if n.state_changes.is_empty() {
-                                    ui.weak(t(lang, "state.title"));
-                                } else {
-                                    for change in &n.state_changes {
-                                        ui.label(format!("{}: {}", change.key, change.value));
-                                    }
-                                }
-                            } else if n.kind == NodeKind::Dialogue {
-                                let line_count = n.dialogue_line_count();
-                                for index in 0..line_count {
-                                    if let Some(line) = n.dialogue_line(index) {
-                                        if index > 0 {
-                                            ui.add_space(10.0);
-                                        }
-                                        let header_font = egui::FontId::proportional(14.0);
-                                        if let Some(speaker) =
-                                            line.speaker_id.and_then(|id| project.characters.iter().find(|character| character.id == id))
-                                        {
-                                            crate::node_ui::show_dialogue_speaker_header(
-                                                ui,
-                                                &speaker.name,
-                                                &speaker.age,
-                                                egui::Color32::from_rgb(speaker.color[0], speaker.color[1], speaker.color[2]),
-                                                header_font,
-                                            );
-                                        } else {
-                                            crate::node_ui::show_dialogue_speaker_header(
-                                                ui,
-                                                t(lang, "dialogue.narrator"),
-                                                "",
-                                                crate::theme::palette(ui.ctx()).muted,
-                                                header_font,
-                                            );
-                                        }
-                                        ui.add(egui::Label::new(&line.text).wrap());
-                                    }
-                                }
-                                if line_count == 0 && !n.content.trim().is_empty() {
-                                    ui.add(egui::Label::new(&n.content).wrap());
-                                }
-                            } else {
-                                ui.add(egui::Label::new(&n.content).wrap());
-                            }
-                            targets = if n.kind.is_terminal() { Vec::new() } else { navigation_targets(project, n) };
-                            if let Some((_, target_id)) = targets.first() {
-                                next_target = Some(*target_id);
-                            }
-                        } else {
-                            ui.label(t(lang, "playtest.missing"));
-                        }
+            let targets = node.map(|n| if n.kind.is_terminal() { Vec::new() } else { navigation_targets(project, n) }).unwrap_or_default();
+            let next_target = targets.first().map(|(_, target_id)| *target_id);
+            let body_height = (ui.available_height() - 4.0).max(180.0);
+            let wide = ui.available_width() >= 660.0;
+            if wide {
+                ui.horizontal_top(|ui| {
+                    let total_width = ui.available_width();
+                    let right_width = (total_width * 0.28).clamp(180.0, 240.0);
+                    let left_width = (total_width - right_width - 16.0).max(240.0);
+                    ui.allocate_ui_with_layout(egui::vec2(left_width, body_height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        show_story_column(ui, project, state, lang, node, &targets, next_target);
                     });
+                    ui.separator();
+                    ui.allocate_ui_with_layout(egui::vec2(right_width, body_height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        show_characters_panel(ui, project, state, lang);
+                    });
+                });
+            } else {
+                let chars_height = (body_height * 0.34).clamp(120.0, 220.0);
+                let story_height = (body_height - chars_height - 10.0).max(140.0);
+                ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), story_height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    show_story_column(ui, project, state, lang, node, &targets, next_target);
                 });
                 ui.separator();
-                ui.allocate_ui_with_layout(egui::vec2(190.0, body_height), egui::Layout::top_down(egui::Align::Min), |ui| {
-                    ui.heading(t(lang, "characters.title"));
-                    egui::ScrollArea::vertical().id_salt("playtest_chars_scroll").auto_shrink([false, false]).show(ui, |ui| {
-                        for character in &project.characters {
-                            let expanded = state.expanded_characters.contains(&character.id);
-                            let row = ui.horizontal(|ui| {
-                                if !character.icon_hidden {
-                                    if let Some(icon) = &character.icon {
-                                        draw_character_icon(ui, icon);
-                                    }
-                                }
-                                ui.colored_label(egui::Color32::from_rgb(character.color[0], character.color[1], character.color[2]), "●");
-                                ui.label(egui::RichText::new(character.name.to_uppercase()).strong().color(crate::theme::palette(ui.ctx()).text));
-                                ui.label(if expanded { "▾" } else { "▸" });
-                            });
-                            let response =
-                                ui.interact(row.response.rect, ui.make_persistent_id(("playtest_character", character.id)), egui::Sense::click());
-                            if response.clicked() {
-                                if expanded {
-                                    state.expanded_characters.remove(&character.id);
-                                } else {
-                                    state.expanded_characters.insert(character.id);
-                                }
-                            }
-                            if expanded {
-                                if let Some(vars) = state.runtime_vars.get(&character.id) {
-                                    for var in vars {
-                                        ui.label(format!("{}: {}", var.key, var.value));
-                                    }
-                                }
-                            }
-                            ui.add_space(6.0);
-                        }
-                    });
+                ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), chars_height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    show_characters_panel(ui, project, state, lang);
                 });
-            });
-
-            ui.separator();
-            if let Some(error) = state.navigation_error {
-                let key = match error {
-                    JumpError::MissingNode => "playtest.missing",
-                    JumpError::MissingTarget => "jump.target_missing",
-                    JumpError::Cycle => "playtest.jump_cycle",
-                    JumpError::StepLimit => "playtest.step_limit",
-                };
-                ui.label(t(lang, key));
             }
-            let bar_w = ui.available_width();
-            let next_w = 96.0;
-            let terminal = node.is_some_and(|n| n.kind.is_terminal()) || targets.is_empty();
-            ui.allocate_ui_with_layout(egui::vec2(bar_w, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                let choices_w = (bar_w - next_w - 8.0).max(120.0);
-                ui.allocate_ui_with_layout(egui::vec2(choices_w, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    if terminal {
-                        ui.weak(t(lang, "playtest.end"));
-                    } else if !targets.is_empty() {
-                        ui.horizontal_wrapped(|ui| {
-                            for (target, target_id) in &targets {
-                                let button = egui::Button::new(
-                                    egui::RichText::new(&target.title).color(crate::theme::palette(ui.ctx()).header_text_color(target.kind)),
-                                )
-                                .fill(crate::theme::palette(ui.ctx()).node_color(target.kind));
-                                if ui.add(button).clicked() {
-                                    state.advance(project, Some(*target_id));
-                                }
-                            }
-                        });
-                    }
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let non_branching = targets.len() <= 1;
-                    if !terminal
-                        && non_branching
-                        && next_target.is_some()
-                        && ui.add_sized([next_w, 26.0], egui::Button::new(t(lang, "playtest.next"))).clicked()
-                    {
-                        state.advance(project, next_target);
-                    }
-                });
-            });
         });
 
     if jump_to.is_some() {

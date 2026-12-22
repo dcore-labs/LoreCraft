@@ -160,6 +160,8 @@
   "playtest.open_editor": "Abrir en el editor",
   "playtest.end": "Fin de la rama",
   "playtest.missing": "Nodo no encontrado",
+  "playtest.characters_empty": "No hay personajes en este proyecto",
+  "playtest.vars_empty": "Aún no hay variables registradas",
   "status.ready": "Listo",
   "status.new_unsaved": "Proyecto nuevo (sin guardar)",
   "status.opened": "Proyecto abierto",

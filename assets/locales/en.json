@@ -160,6 +160,8 @@
   "playtest.open_editor": "Open in Editor",
   "playtest.end": "End of branch",
   "playtest.missing": "Node not found",
+  "playtest.characters_empty": "No characters in this project",
+  "playtest.vars_empty": "No tracked variables yet",
   "status.ready": "Ready",
   "status.new_unsaved": "New project (unsaved)",
   "status.opened": "Project opened",

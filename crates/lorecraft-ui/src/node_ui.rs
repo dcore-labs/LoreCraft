@@ -464,11 +464,16 @@ pub fn show_node_content(
     let width = node_width(node).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 }) * RENDER_SCALE;
     let card_center_x = node.pos[0] * RENDER_SCALE + width * 0.5;
     let color = palette.node_color(node.kind);
+    let header_color = palette.node_header_color(node.kind);
     let header_text_color = palette.header_text_color(node.kind);
     ui.set_min_width(width);
     ui.set_max_width(width);
     let inactive_stroke = if node.kind == NodeKind::End { palette.muted } else { palette.border };
-    let stroke = egui::Stroke::new(2.0_f32 * RENDER_SCALE, if is_active { color } else { inactive_stroke });
+    let active_stroke = palette.selected_stroke_color(node.kind);
+    let stroke = egui::Stroke::new(
+        if is_active { 2.5_f32 * RENDER_SCALE } else { 2.0_f32 * RENDER_SCALE },
+        if is_active { active_stroke } else { inactive_stroke },
+    );
     let card_fill = if node.kind == NodeKind::Comment { palette.comment_wing } else { palette.card };
     let response = egui::Frame::NONE
         .fill(card_fill)
@@ -486,7 +491,7 @@ pub fn show_node_content(
                 &node.title
             };
             let header = egui::Frame::NONE
-                .fill(color)
+                .fill(header_color)
                 .corner_radius(egui::CornerRadius { nw: (4.0 * RENDER_SCALE) as u8, ne: (4.0 * RENDER_SCALE) as u8, sw: 0, se: 0 })
                 .inner_margin(egui::Margin::symmetric(
                     (8.0 * RENDER_SCALE) as i8,
@@ -541,7 +546,7 @@ pub fn show_node_content(
                 let font = egui::FontId::proportional(12.5 * RENDER_SCALE);
                 let title_galley = painter.layout_no_wrap(header_title.to_string(), font, header_text_color);
                 let title_rect = egui::Rect::from_min_size(rect.left_top(), title_galley.size() + egui::vec2(18.0, 4.0));
-                painter.rect_filled(title_rect, egui::CornerRadius { nw: (4.0 * RENDER_SCALE) as u8, ne: 0, sw: 0, se: 0 }, color);
+                painter.rect_filled(title_rect, egui::CornerRadius { nw: (4.0 * RENDER_SCALE) as u8, ne: 0, sw: 0, se: 0 }, header_color);
                 painter.galley(title_rect.min + egui::vec2(6.0, 2.0), title_galley, header_text_color);
             }
             egui::Frame::NONE.inner_margin(egui::Margin::symmetric((8.0 * RENDER_SCALE) as i8, (5.0 * RENDER_SCALE) as i8)).show(ui, |ui| {

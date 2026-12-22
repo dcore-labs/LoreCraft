@@ -115,6 +115,38 @@ impl Palette {
             dark_header_text_color(kind)
         }
     }
+
+    pub fn node_header_color(self, kind: NodeKind) -> Color32 {
+        let base = self.node_color(kind);
+        if !self.paper && self.header_text_color(kind) != Color32::WHITE {
+            mix_rgb(base, Color32::WHITE, 0.12)
+        } else {
+            scale_rgb(base, 0.88)
+        }
+    }
+
+    pub fn selected_stroke_color(self, kind: NodeKind) -> Color32 {
+        let base = self.node_color(kind);
+        if self.paper {
+            scale_rgb(base, 0.80)
+        } else {
+            mix_rgb(base, Color32::WHITE, 0.22)
+        }
+    }
+}
+
+fn scale_rgb(color: Color32, factor: f32) -> Color32 {
+    let scale = |channel: u8| (f32::from(channel) * factor).round().clamp(0.0, 255.0) as u8;
+    Color32::from_rgb(scale(color.r()), scale(color.g()), scale(color.b()))
+}
+
+fn mix_rgb(base: Color32, target: Color32, amount: f32) -> Color32 {
+    let mix = |from: u8, to: u8| {
+        let from = f32::from(from);
+        let to = f32::from(to);
+        (from + (to - from) * amount).round().clamp(0.0, 255.0) as u8
+    };
+    Color32::from_rgb(mix(base.r(), target.r()), mix(base.g(), target.g()), mix(base.b(), target.b()))
 }
 
 pub fn palette(ctx: &egui::Context) -> Palette {
@@ -235,8 +267,23 @@ mod tests {
         assert!((luminance(palette.card) + 0.05) / (luminance(palette.text) + 0.05) >= 4.5);
         for kind in NodeKind::ALL {
             let light = luminance(palette.header_text_color(kind));
-            let dark = luminance(palette.node_color(kind));
+            let dark = luminance(palette.node_header_color(kind));
             assert!((light + 0.05) / (dark + 0.05) >= 4.5, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn node_header_colors_improve_title_contrast() {
+        for mode in [ThemeMode::Dark, ThemeMode::Paper] {
+            let palette = Palette::for_mode(mode);
+            for kind in NodeKind::ALL {
+                let text = luminance(palette.header_text_color(kind));
+                let base = luminance(palette.node_color(kind));
+                let header = luminance(palette.node_header_color(kind));
+                let base_ratio = (base.max(text) + 0.05) / (base.min(text) + 0.05);
+                let header_ratio = (header.max(text) + 0.05) / (header.min(text) + 0.05);
+                assert!(header_ratio >= base_ratio, "{mode:?} {kind:?}: {base_ratio} -> {header_ratio}");
+            }
         }
     }
 
