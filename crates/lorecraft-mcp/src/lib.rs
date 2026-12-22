@@ -338,90 +338,113 @@ impl ServerState {
 }
 
 fn tools(mode: AccessMode) -> Value {
-    let path = json!({"type": "string", "description": "Path to a LoreCraft project"});
+    let path = json!({"type": "string", "description": "Filesystem path to the .lorecraft project file"});
     let schema =
         |properties: Value, required: Value| json!({"type": "object", "properties": properties, "required": required, "additionalProperties": false});
+    let read_annotations = json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true});
+    let write_annotations = json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false});
+    let update_annotations = json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true});
+    let delete_annotations = json!({"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false});
+
     let all = json!([
         {
             "name": "lorecraft_validate",
-            "description": "Validate a LoreCraft project and return diagnostics.",
+            "description": "Validate a LoreCraft project structure and return validation diagnostics.",
             "inputSchema": schema(json!({"path": path}), json!(["path"])),
-            "annotations": {"readOnlyHint": true}
+            "annotations": read_annotations
         },
         {
             "name": "lorecraft_stats",
-            "description": "Return statistics for a LoreCraft project.",
+            "description": "Return statistical metrics (word count, node counts, choices) for a LoreCraft project.",
             "inputSchema": schema(json!({"path": path}), json!(["path"])),
-            "annotations": {"readOnlyHint": true}
+            "annotations": read_annotations
         },
         {
             "name": "lorecraft_export",
-            "description": "Export a LoreCraft project as text in the response.",
-            "inputSchema": schema(json!({"path": path, "format": {"type": "string", "enum": FORMATS}}), json!(["path", "format"])),
-            "annotations": {"readOnlyHint": true}
+            "description": "Export a LoreCraft project into screenplay format, JSON, engine JSON, markdown, or plain text.",
+            "inputSchema": schema(
+                json!({
+                    "path": path,
+                    "format": {"type": "string", "enum": FORMATS, "description": "Export format (fountain, json, engine-json, markdown, txt)"}
+                }),
+                json!(["path", "format"])
+            ),
+            "annotations": read_annotations
         },
         {
             "name": "lorecraft_list_nodes",
-            "description": "Return compact JSON list of nodes in a LoreCraft project.",
+            "description": "List all nodes in a LoreCraft project with basic metadata, IDs, titles, and connections.",
             "inputSchema": schema(json!({"path": path}), json!(["path"])),
-            "annotations": {"readOnlyHint": true}
+            "annotations": read_annotations
         },
         {
             "name": "lorecraft_get_node",
-            "description": "Return full details for a single node by node_id.",
-            "inputSchema": schema(json!({"path": path, "node_id": {"type": "integer"}}), json!(["path", "node_id"])),
-            "annotations": {"readOnlyHint": true}
-        },
-        {
-            "name": "lorecraft_add_comment",
-            "description": "Attach a comment node to a parent node, validate, and save atomically.",
-            "inputSchema": schema(
-                json!({
-                    "file": {"type": "string", "description": "Path to a LoreCraft project"},
-                    "parent_id": {"type": "integer"},
-                    "body": {"type": "string"},
-                    "author": {"type": "string"},
-                    "title": {"type": "string"}
-                }),
-                json!(["file", "parent_id", "body"])
-            ),
-            "annotations": {"readOnlyHint": false}
-        },
-        {
-            "name": "lorecraft_create_node",
-            "description": "Create a new node, validate, and save atomically.",
+            "description": "Retrieve full details and content of a single project node by its unique numeric ID.",
             "inputSchema": schema(
                 json!({
                     "path": path,
-                    "kind": {"type": "string"},
-                    "title": {"type": "string"},
-                    "body": {"type": "string"},
-                    "parent_id": {"type": "integer"}
-                }),
-                json!(["path", "kind", "title"])
-            ),
-            "annotations": {"readOnlyHint": false}
-        },
-        {
-            "name": "lorecraft_update_node",
-            "description": "Update title, body, or primary_option_id on an existing node, validate, and save atomically.",
-            "inputSchema": schema(
-                json!({
-                    "path": path,
-                    "node_id": {"type": "integer"},
-                    "title": {"type": "string"},
-                    "body": {"type": "string"},
-                    "primary_option_id": {"type": "integer"}
+                    "node_id": {"type": "integer", "description": "Unique numeric identifier of the target node"}
                 }),
                 json!(["path", "node_id"])
             ),
-            "annotations": {"readOnlyHint": false}
+            "annotations": read_annotations
+        },
+        {
+            "name": "lorecraft_add_comment",
+            "description": "Attach an editorial comment node to a parent node, validate the project, and save atomically.",
+            "inputSchema": schema(
+                json!({
+                    "file": {"type": "string", "description": "Filesystem path to the .lorecraft project file"},
+                    "parent_id": {"type": "integer", "description": "Unique numeric identifier of the parent node to attach the comment to"},
+                    "body": {"type": "string", "description": "Text content of the comment"},
+                    "author": {"type": "string", "description": "Optional author name for the comment (defaults to 'MCP')"},
+                    "title": {"type": "string", "description": "Optional title for the comment node"}
+                }),
+                json!(["file", "parent_id", "body"])
+            ),
+            "annotations": write_annotations
+        },
+        {
+            "name": "lorecraft_create_node",
+            "description": "Create a new node of specified kind, validate the project, and save atomically.",
+            "inputSchema": schema(
+                json!({
+                    "path": path,
+                    "kind": {"type": "string", "description": "Node kind (e.g. Scene, Quest, Choice, Option, Todo, Lore, End, State, Chapter, Dialogue, Jump, Comment, Material, Drawing, Title Page)"},
+                    "title": {"type": "string", "description": "Title of the new node"},
+                    "body": {"type": "string", "description": "Optional text content or dialogue line for the new node"},
+                    "parent_id": {"type": "integer", "description": "Optional numeric ID of a parent node to connect from"}
+                }),
+                json!(["path", "kind", "title"])
+            ),
+            "annotations": write_annotations
+        },
+        {
+            "name": "lorecraft_update_node",
+            "description": "Update title, body text, or primary option on an existing node, validate, and save atomically.",
+            "inputSchema": schema(
+                json!({
+                    "path": path,
+                    "node_id": {"type": "integer", "description": "Unique numeric identifier of the node to update"},
+                    "title": {"type": "string", "description": "Optional new title for the node"},
+                    "body": {"type": "string", "description": "Optional new body text or dialogue line to add"},
+                    "primary_option_id": {"type": "integer", "description": "Optional primary option node ID"}
+                }),
+                json!(["path", "node_id"])
+            ),
+            "annotations": update_annotations
         },
         {
             "name": "lorecraft_delete_node",
-            "description": "Remove a node by node_id, validate, and save atomically.",
-            "inputSchema": schema(json!({"path": path, "node_id": {"type": "integer"}}), json!(["path", "node_id"])),
-            "annotations": {"readOnlyHint": false}
+            "description": "Permanently remove a node by its unique ID from the project, validate, and save atomically.",
+            "inputSchema": schema(
+                json!({
+                    "path": path,
+                    "node_id": {"type": "integer", "description": "Unique numeric identifier of the node to delete"}
+                }),
+                json!(["path", "node_id"])
+            ),
+            "annotations": delete_annotations
         }
     ]);
     let filtered: Vec<Value> = all
