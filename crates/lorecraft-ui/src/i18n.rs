@@ -34,11 +34,17 @@ pub struct Prefs {
     pub lang: Lang,
     pub font: crate::fonts::AppFont,
     pub theme: crate::theme::ThemeMode,
+    pub edge_style: crate::canvas_draw::EdgeStyle,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { lang: Lang::En, font: crate::fonts::AppFont::JetBrainsMono, theme: crate::theme::ThemeMode::Dark }
+        Self {
+            lang: Lang::En,
+            font: crate::fonts::AppFont::JetBrainsMono,
+            theme: crate::theme::ThemeMode::Dark,
+            edge_style: crate::canvas_draw::EdgeStyle::Curved,
+        }
     }
 }
 
@@ -105,9 +111,14 @@ mod tests {
     fn older_preferences_default_to_dark_and_paper_round_trips() {
         let mut prefs: Prefs = serde_json::from_str(r#"{"lang":"En","font":"JetBrainsMono"}"#).unwrap();
         assert_eq!(prefs.theme, ThemeMode::Dark);
+        assert_eq!(prefs.edge_style, crate::canvas_draw::EdgeStyle::Curved);
         prefs.theme = ThemeMode::Paper;
+        prefs.edge_style = crate::canvas_draw::EdgeStyle::Orthogonal;
         let json = serde_json::to_string(&prefs).unwrap();
-        assert!(matches!(serde_json::from_str::<Prefs>(&json), Ok(value) if value.theme == ThemeMode::Paper));
+        assert!(matches!(
+            serde_json::from_str::<Prefs>(&json),
+            Ok(value) if value.theme == ThemeMode::Paper && value.edge_style == crate::canvas_draw::EdgeStyle::Orthogonal
+        ));
     }
 
     #[test]

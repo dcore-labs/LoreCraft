@@ -319,6 +319,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                         &mut app.active_id,
                         &mut app.editing_drawing_id,
                         app.lang,
+                        app.edge_style,
                         app.reading_mode,
                         app.show_structure,
                         app.project_path.as_deref(),

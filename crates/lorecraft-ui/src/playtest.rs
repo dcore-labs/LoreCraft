@@ -86,13 +86,6 @@ fn show_story_column(
     targets: &[(&GraphNode, u64)],
     next_target: Option<u64>,
 ) {
-    let palette = crate::theme::palette(ui.ctx());
-    if let Some(started) = state.started_at {
-        let elapsed = started.elapsed();
-        let timer = format!("⏱ {:02}:{:02}", elapsed.as_secs() / 60, elapsed.as_secs() % 60);
-        ui.label(egui::RichText::new(timer).color(palette.muted));
-        ui.add_space(2.0);
-    }
     let bottom_reserve = if state.navigation_error.is_some() { 74.0 } else { 50.0 };
     let story_height = (ui.available_height() - bottom_reserve).max(100.0);
     ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), story_height), egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -277,12 +270,15 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
         .order(egui::Order::Foreground)
         .open(&mut open)
         .default_size(egui::vec2(860.0, 580.0))
-        .min_size(egui::vec2(360.0, 320.0))
-        .resizable(true)
-        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .min_size(egui::vec2(860.0, 580.0))
+        .max_size(egui::vec2(860.0, 580.0))
+        .resizable(false)
+        .default_pos(ctx.screen_rect().center() - egui::vec2(430.0, 290.0))
         .collapsible(false)
         .show(ctx, |ui| {
             let node = state.current_id.and_then(|id| project.node(id));
+            let elapsed = state.started_at.map(|started| started.elapsed()).unwrap_or_default();
+            let timer = format!("⏱ {:02}:{:02}", elapsed.as_secs() / 60, elapsed.as_secs() % 60);
             ui.horizontal(|ui| {
                 if ui.add_enabled(!state.history.is_empty(), egui::Button::new(t(lang, "playtest.back"))).clicked() {
                     if let Some(previous) = state.history.pop() {
@@ -302,7 +298,12 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(format!("{} {}", t(lang, "playtest.step"), state.history.len() + 1));
+                    let step = ui.label(format!("{} {}", t(lang, "playtest.step"), state.history.len() + 1));
+                    let palette = crate::theme::palette(ui.ctx());
+                    let clock = ui.label(egui::RichText::new("⏱").color(palette.muted));
+                    if step.hovered() || clock.hovered() || ui.rect_contains_pointer(ui.min_rect()) {
+                        ui.label(egui::RichText::new(timer).color(palette.muted));
+                    }
                 });
             });
             ui.separator();
@@ -310,31 +311,19 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
             let targets = node.map(|n| if n.kind.is_terminal() { Vec::new() } else { navigation_targets(project, n) }).unwrap_or_default();
             let next_target = targets.first().map(|(_, target_id)| *target_id);
             let body_height = (ui.available_height() - 4.0).max(180.0);
-            let wide = ui.available_width() >= 660.0;
-            if wide {
-                ui.horizontal_top(|ui| {
-                    let total_width = ui.available_width();
-                    let right_width = (total_width * 0.28).clamp(180.0, 240.0);
-                    let left_width = (total_width - right_width - 16.0).max(240.0);
-                    ui.allocate_ui_with_layout(egui::vec2(left_width, body_height), egui::Layout::top_down(egui::Align::Min), |ui| {
-                        show_story_column(ui, project, state, lang, node, &targets, next_target);
-                    });
-                    ui.separator();
-                    ui.allocate_ui_with_layout(egui::vec2(right_width, body_height), egui::Layout::top_down(egui::Align::Min), |ui| {
-                        show_characters_panel(ui, project, state, lang);
-                    });
-                });
-            } else {
-                let chars_height = (body_height * 0.34).clamp(120.0, 220.0);
-                let story_height = (body_height - chars_height - 10.0).max(140.0);
-                ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), story_height), egui::Layout::top_down(egui::Align::Min), |ui| {
+            let total_width = ui.available_width();
+            let right_width = 210.0;
+            let left_width = (total_width - right_width - 16.0).max(240.0);
+            let full_width = left_width + right_width + 16.0;
+            ui.allocate_ui_with_layout(egui::vec2(full_width, body_height), egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                ui.allocate_ui_with_layout(egui::vec2(left_width, body_height), egui::Layout::top_down(egui::Align::Min), |ui| {
                     show_story_column(ui, project, state, lang, node, &targets, next_target);
                 });
                 ui.separator();
-                ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), chars_height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.allocate_ui_with_layout(egui::vec2(right_width, body_height), egui::Layout::top_down(egui::Align::Min), |ui| {
                     show_characters_panel(ui, project, state, lang);
                 });
-            }
+            });
         });
 
     if jump_to.is_some() {

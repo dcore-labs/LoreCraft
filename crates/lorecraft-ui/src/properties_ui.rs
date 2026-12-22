@@ -20,7 +20,7 @@ pub fn render_preferences(app: &mut LoreCraftApp, ctx: &egui::Context) {
         .order(egui::Order::Foreground)
         .collapsible(false)
         .resizable(false)
-        .fixed_size(egui::vec2(300.0, 200.0))
+        .fixed_size(egui::vec2(300.0, 270.0))
         .open(&mut open)
         .show(ctx, |ui| {
             ui.label(t(app.lang, "prefs.appearance"));
@@ -52,6 +52,20 @@ pub fn render_preferences(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     crate::i18n::save_prefs(&prefs);
                 }
             }
+            ui.separator();
+            ui.label(t(app.lang, "prefs.edge_style"));
+            ui.horizontal(|ui| {
+                for (style, key) in
+                    [(crate::canvas_draw::EdgeStyle::Curved, "edge.curved"), (crate::canvas_draw::EdgeStyle::Orthogonal, "edge.orthogonal")]
+                {
+                    if ui.selectable_label(app.edge_style == style, t(app.lang, key)).clicked() {
+                        app.edge_style = style;
+                        let mut prefs = crate::i18n::load_prefs();
+                        prefs.edge_style = style;
+                        crate::i18n::save_prefs(&prefs);
+                    }
+                }
+            });
         });
     app.show_preferences = open;
 }

@@ -1,4 +1,4 @@
-use crate::canvas_draw::{attached_input_pos, draw_attached_bus_curve, draw_attached_curve, draw_curve, draw_grid, input_pos};
+use crate::canvas_draw::{attached_input_pos, draw_attached_bus_curve, draw_attached_edge, draw_edge, draw_grid, input_pos, EdgeStyle};
 use crate::canvas_nav::{center_on, center_on_with_margin_target, CameraTransition};
 use crate::graph::{LoreCraftProject, NodeKind};
 use crate::node_ui::{show_node_content, show_wing, RENDER_SCALE, WING_GAP, WING_W};
@@ -155,6 +155,7 @@ pub fn show(
     active_id: &mut Option<u64>,
     editing_drawing_id: &mut Option<u64>,
     lang: crate::i18n::Lang,
+    edge_style: EdgeStyle,
     reading_mode: bool,
     show_structure: bool,
     project_path: Option<&std::path::Path>,
@@ -273,12 +274,14 @@ pub fn show(
         {
             let heights = state.layout_heights(project, reading_mode);
             crate::layout::auto_layout_filtered(project, &heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
+            crate::templates::compact_side_branch_spacing(project, &state.node_heights);
             state.layout_signature = None;
         }
     }
     if state.layout_signature != Some(signature) {
         let heights = state.layout_heights(project, reading_mode);
         crate::layout::auto_layout_filtered(project, &heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
+        crate::templates::compact_side_branch_spacing(project, &state.node_heights);
         state.layout_signature = Some(signature);
     }
     let node_ids: std::collections::HashSet<_> = project.nodes.iter().map(|node| node.id).collect();
@@ -512,12 +515,12 @@ pub fn show(
                                 .fold(f32::INFINITY, f32::min);
                             let clearance = if min_top.is_finite() { (from.y - min_top).max(0.0) } else { 0.0 };
                             let lift = (clearance + 34.0 * RENDER_SCALE) * 1.35;
-                            draw_attached_bus_curve(&painter, *from, to, lift, color, thickness);
+                            draw_attached_bus_curve(&painter, *from, to, lift, color, thickness, edge_style);
                         } else {
-                            draw_attached_curve(&painter, *from, to, color, thickness);
+                            draw_attached_edge(&painter, *from, to, color, thickness, edge_style);
                         }
                     } else {
-                        draw_curve(&painter, *from, input_pos(target_rect), color, thickness);
+                        draw_edge(&painter, *from, input_pos(target_rect), color, thickness, edge_style);
                     }
                 }
             }
@@ -614,6 +617,7 @@ pub fn show(
     if height_changed {
         let heights = state.layout_heights(project, reading_mode);
         crate::layout::auto_layout_filtered(project, &heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
+        crate::templates::compact_side_branch_spacing(project, &state.node_heights);
         state.layout_signature = Some(signature);
         ctx.request_repaint();
     }
