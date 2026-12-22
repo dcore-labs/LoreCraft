@@ -24,6 +24,7 @@ pub struct CanvasState {
     pub pending_add: bool,
     pub pending_center_active: bool,
     pub pending_center_id: Option<u64>,
+    pub pending_smooth_center_id: Option<u64>,
     pub pending_center_margin_id: Option<u64>,
     camera_transition: Option<CameraTransition>,
     layout_signature: Option<u64>,
@@ -42,6 +43,7 @@ impl Default for CanvasState {
             pending_add: false,
             pending_center_active: false,
             pending_center_id: None,
+            pending_smooth_center_id: None,
             pending_center_margin_id: None,
             camera_transition: None,
             layout_signature: None,
@@ -61,6 +63,15 @@ impl CanvasState {
 
     pub fn invalidate_layout(&mut self) {
         self.layout_signature = None;
+    }
+
+    pub fn pan_center_to(&mut self, center: egui::Pos2) {
+        self.scene_rect = egui::Rect::from_center_size(center, self.scene_rect.size());
+        self.camera_transition = None;
+        self.pending_center_active = false;
+        self.pending_center_id = None;
+        self.pending_smooth_center_id = None;
+        self.pending_center_margin_id = None;
     }
 
     /// Records the loaded project's story fields so the first frame after opening
@@ -195,6 +206,14 @@ pub fn show(
     if let Some(id) = state.pending_center_id.take() {
         state.camera_transition = None;
         center_on(project, state, rect, id);
+    }
+    if let Some(id) = state.pending_smooth_center_id.take() {
+        if let Some(target_center) = crate::canvas_nav::pan_target(project, state, id) {
+            let now = ctx.input(|input| input.time);
+            let size = state.scene_rect.size();
+            state.camera_transition = Some(CameraTransition::new(state.scene_rect, target_center, size, now));
+            ctx.request_repaint();
+        }
     }
     if let Some(transition) = state.camera_transition {
         let now = ctx.input(|input| input.time);

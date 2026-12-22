@@ -5,7 +5,42 @@ use crate::storage;
 use eframe::egui;
 use std::path::PathBuf;
 
+/// Returns comment node ids in deterministic project index order.
+pub fn ordered_comment_ids(project: &LoreCraftProject) -> Vec<u64> {
+    project.nodes.iter().filter(|node| node.kind == NodeKind::Comment).map(|node| node.id).collect()
+}
+
+/// Finds the next or previous comment in deterministic order, wrapping at both ends.
+pub fn comment_navigation_target(project: &LoreCraftProject, current: Option<u64>, forward: bool) -> Option<u64> {
+    let ids = ordered_comment_ids(project);
+    if ids.is_empty() {
+        return None;
+    }
+    if ids.len() == 1 {
+        return Some(ids[0]);
+    }
+    let current_index = current.and_then(|id| ids.iter().position(|candidate| *candidate == id));
+    let next_index = match (current_index, forward) {
+        (Some(index), true) => (index + 1) % ids.len(),
+        (Some(index), false) => (index + ids.len() - 1) % ids.len(),
+        (None, true) => 0,
+        (None, false) => ids.len() - 1,
+    };
+    Some(ids[next_index])
+}
+
 impl LoreCraftApp {
+    pub fn has_comments(&self) -> bool {
+        self.project.nodes.iter().any(|node| node.kind == NodeKind::Comment)
+    }
+
+    pub fn navigate_comment(&mut self, forward: bool) {
+        if let Some(id) = comment_navigation_target(&self.project, self.active_id, forward) {
+            self.active_id = Some(id);
+            self.canvas.pending_smooth_center_id = Some(id);
+        }
+    }
+
     pub fn set_reading_mode(&mut self, enabled: bool) {
         if self.reading_mode == enabled {
             return;
@@ -470,5 +505,45 @@ mod reading_mode_tests {
         assert!(side_x_reading < side_x_with_comment);
         app.set_reading_mode(false);
         assert_eq!(app.project.node(side).unwrap().pos[0], side_x_with_comment);
+    }
+}
+
+#[cfg(test)]
+mod comment_navigation_tests {
+    use super::*;
+    use crate::graph::{LoreCraftProject, NodeKind};
+
+    #[test]
+    fn comment_navigation_returns_none_for_empty_project() {
+        let project = LoreCraftProject::new_empty("empty");
+        assert_eq!(comment_navigation_target(&project, None, true), None);
+        assert_eq!(comment_navigation_target(&project, None, false), None);
+    }
+
+    #[test]
+    fn comment_navigation_returns_the_only_comment_from_either_direction() {
+        let mut project = LoreCraftProject::new_empty("single");
+        let comment = project.add_node(NodeKind::Comment, "Only note", [0.0, 0.0]);
+        assert_eq!(comment_navigation_target(&project, None, true), Some(comment));
+        assert_eq!(comment_navigation_target(&project, None, false), Some(comment));
+        assert_eq!(comment_navigation_target(&project, Some(comment), true), Some(comment));
+        assert_eq!(comment_navigation_target(&project, Some(comment), false), Some(comment));
+    }
+
+    #[test]
+    fn comment_navigation_wraps_in_project_index_order() {
+        let mut project = LoreCraftProject::new_empty("multiple");
+        let first = project.add_node(NodeKind::Comment, "First", [0.0, 0.0]);
+        let _scene = project.add_node(NodeKind::Scene, "Between", [0.0, 0.0]);
+        let second = project.add_node(NodeKind::Comment, "Second", [0.0, 0.0]);
+        let third = project.add_node(NodeKind::Comment, "Third", [0.0, 0.0]);
+
+        assert_eq!(comment_navigation_target(&project, Some(first), true), Some(second));
+        assert_eq!(comment_navigation_target(&project, Some(second), true), Some(third));
+        assert_eq!(comment_navigation_target(&project, Some(third), true), Some(first));
+        assert_eq!(comment_navigation_target(&project, Some(first), false), Some(third));
+        assert_eq!(comment_navigation_target(&project, Some(third), false), Some(second));
+        assert_eq!(comment_navigation_target(&project, None, true), Some(first));
+        assert_eq!(comment_navigation_target(&project, None, false), Some(third));
     }
 }

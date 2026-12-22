@@ -309,5 +309,12 @@
   "create_new_project.novel": "Novel / Worldbuilding",
   "create_new_project.title_label": "Project Title",
   "create_new_project.author": "Author",
-  "create_new_project.create": "Create Project"
+  "create_new_project.create": "Create Project",
+  "palette.title": "Command Palette",
+  "palette.search": "Search commands and nodes (Ctrl+K)...",
+  "palette.empty": "No matching commands or nodes",
+  "view.minimap": "Minimap",
+  "comment.next": "Next Comment",
+  "comment.prev": "Previous Comment",
+  "view.switch_theme": "Switch Theme"
 }

@@ -309,5 +309,12 @@
   "create_new_project.novel": "Novela / Construcción de mundo",
   "create_new_project.title_label": "Título del proyecto",
   "create_new_project.author": "Autor",
-  "create_new_project.create": "Crear proyecto"
+  "create_new_project.create": "Crear proyecto",
+  "palette.title": "Paleta de comandos",
+  "palette.search": "Buscar comandos y nodos (Ctrl+K)...",
+  "palette.empty": "No se encontraron resultados",
+  "view.minimap": "Minimapa",
+  "comment.next": "Comentario siguiente",
+  "comment.prev": "Comentario anterior",
+  "view.switch_theme": "Cambiar tema"
 }

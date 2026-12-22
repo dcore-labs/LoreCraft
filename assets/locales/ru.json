@@ -309,5 +309,12 @@
   "create_new_project.novel": "Роман / Лор",
   "create_new_project.title_label": "Название проекта",
   "create_new_project.author": "Автор",
-  "create_new_project.create": "Создать проект"
+  "create_new_project.create": "Создать проект",
+  "palette.title": "Палитра команд",
+  "palette.search": "Поиск команд и узлов (Ctrl+K)...",
+  "palette.empty": "Ничего не найдено",
+  "view.minimap": "Миникарта",
+  "comment.next": "Следующий комментарий",
+  "comment.prev": "Предыдущий комментарий",
+  "view.switch_theme": "Сменить тему"
 }

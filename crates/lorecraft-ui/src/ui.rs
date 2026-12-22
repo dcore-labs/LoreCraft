@@ -46,8 +46,9 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     let active_before = app.active_id;
     let wants_keyboard_input = ctx.wants_keyboard_input();
     let f11 = ctx.input(|i| i.key_pressed(egui::Key::F11));
-    let (close_requested, save, undo, redo, f10, f5, f6, f2, escape) = ctx.input(|i| {
+    let (close_requested, save, undo, redo, f10, f5, f6, f2, escape, cmd_k) = ctx.input(|i| {
         let ctrl = i.modifiers.ctrl;
+        let command = i.modifiers.command;
         (
             i.viewport().close_requested(),
             i.key_pressed(egui::Key::S) && ctrl,
@@ -58,6 +59,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             i.key_pressed(egui::Key::F6),
             i.key_pressed(egui::Key::F2),
             i.key_pressed(egui::Key::Escape),
+            i.key_pressed(egui::Key::K) && (ctrl || command),
         )
     });
     if app.screen == Screen::Editor && escape && app.editing_drawing_id.is_some() {
@@ -86,6 +88,12 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 });
             }
         }
+    }
+    if app.screen == Screen::Editor && app.has_open_project && cmd_k {
+        app.command_palette_open = !app.command_palette_open;
+        app.command_palette_query.clear();
+        app.command_palette_selected = 0;
+        ctx.request_repaint();
     }
     if close_requested && app.is_dirty() && !app.allow_close {
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -350,6 +358,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     });
 
     // Effects footer: a slim overlay anchored inside the canvas so chips never shift the viewport.
+    let mut footer_rect = egui::Rect::NOTHING;
     if app.screen == Screen::Editor
         && !app.focus_mode
         && central_rect.is_positive()
@@ -357,7 +366,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     {
         let palette = crate::theme::palette(ctx);
         let max_width = (central_rect.width() - 16.0).max(120.0);
-        egui::Area::new(egui::Id::new("effects_footer_overlay"))
+        let footer_response = egui::Area::new(egui::Id::new("effects_footer_overlay"))
             .order(egui::Order::Foreground)
             .pivot(egui::Align2::LEFT_BOTTOM)
             .fixed_pos(central_rect.left_bottom() + egui::vec2(8.0, -8.0))
@@ -423,7 +432,11 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                         });
                     });
             });
+        footer_rect = footer_response.response.rect;
     }
+
+    crate::minimap::show(app, ctx, central_rect, footer_rect);
+    crate::command_palette::show(app, ctx);
 
     if app.editing_drawing_id.is_none() {
         app.history.end_scope();

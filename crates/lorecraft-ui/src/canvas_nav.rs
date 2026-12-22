@@ -16,6 +16,16 @@ pub fn center_on(project: &mut LoreCraftProject, state: &mut CanvasState, rect: 
     project.zoom = zoom.clamp(0.25, 2.0);
 }
 
+/// Computes the world-space center of a node for a smooth pan that preserves zoom.
+pub fn pan_target(project: &LoreCraftProject, state: &CanvasState, node_id: u64) -> Option<egui::Pos2> {
+    let node = project.node(node_id)?;
+    let width = node.width.clamp(160.0, 720.0).max(if node.kind == crate::graph::NodeKind::Chapter { 320.0 } else { 0.0 });
+    let height = state.node_heights.get(&node_id).copied().unwrap_or(crate::layout::DEFAULT_CARD_H);
+    let min = egui::pos2(node.pos[0] * RENDER_SCALE, node.pos[1] * RENDER_SCALE);
+    let card = egui::Rect::from_min_size(min, egui::vec2(width * RENDER_SCALE, height * RENDER_SCALE));
+    Some(card.center())
+}
+
 /// Computes the camera center and viewport size that frame a node with comfortable
 /// margin for freehand drawing around it.
 pub fn center_on_with_margin_target(
