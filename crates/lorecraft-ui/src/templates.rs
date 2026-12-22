@@ -104,3 +104,48 @@ pub fn insert_skeleton_for(kind: NodeKind, content: &mut String, lang: Lang) {
     }
     content.push_str(tpl);
 }
+
+#[cfg(test)]
+mod preset_tests {
+    use crate::app::{LoreCraftApp, Preset};
+    use crate::graph::NodeKind;
+
+    #[test]
+    fn all_starter_presets_validate_with_zero_diagnostics() {
+        for preset in [Preset::Chronicle] {
+            let mut app = LoreCraftApp::default();
+            app.create_preset_project(preset);
+            let preset_name = match preset {
+                Preset::Chronicle => "Chronicle",
+            };
+            assert!(app.project.validate().is_empty(), "preset {preset_name} must validate without diagnostics");
+        }
+    }
+
+    #[test]
+    fn chronicle_preset_has_comment_state_and_no_dead_end_branches() {
+        let mut app = LoreCraftApp::default();
+        app.create_preset_project(Preset::Chronicle);
+        let project = &app.project;
+
+        assert!(project.nodes.iter().any(|node| node.kind == NodeKind::Comment && !node.content.trim().is_empty()));
+
+        let state = project.nodes.iter().find(|node| node.kind == NodeKind::State).expect("state node");
+        assert!(!state.state_changes.is_empty());
+        for change in &state.state_changes {
+            let character = project.characters.iter().find(|character| character.id == change.character_id).expect("state character");
+            assert!(character.vars.iter().any(|var| var.key == change.key), "state change must target a tracked variable on a preset character");
+        }
+
+        for node in &project.nodes {
+            if node.kind == NodeKind::End || node.kind == NodeKind::Jump || node.kind.is_attached() {
+                continue;
+            }
+            assert!(
+                node.outputs.iter().any(|port| port.target.is_some_and(|target| project.node(target).is_some())),
+                "non-End branch node {:?} must not be a dead end",
+                node.kind
+            );
+        }
+    }
+}

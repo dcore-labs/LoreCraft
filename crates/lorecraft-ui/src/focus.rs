@@ -830,7 +830,7 @@ mod tests {
         app.create_preset_project(crate::app::Preset::Chronicle);
         assert!(app.focus_mode);
         assert!(matches!(app.focus_view_mode, FocusMode::Flow));
-        let expected: Vec<u64> = app.project.nodes.iter().map(|node| node.id).collect();
+        let expected: Vec<u64> = app.project.nodes.iter().filter(|node| !node.kind.is_attached()).map(|node| node.id).collect();
         let mut flow = app.project.flow_sequence(app.active_id.expect("active node"));
         assert_eq!(flow, expected);
         for kind in [NodeKind::Chapter, NodeKind::Scene, NodeKind::Dialogue] {

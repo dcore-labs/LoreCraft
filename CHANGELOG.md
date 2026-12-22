@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.2] - 2026-12-22
 
+### Added
+
+- `Ctrl+K` / `Cmd+K` Command Palette to jump to any node or core action, also linked from `Help`.
+- Next / Previous Comment review navigation in the `View` menu and Command Palette, with wrap-around.
+- `View -> Minimap` toggle for a bottom-right interactive overview that hides in Focus Mode.
+- Two-column Playtest v2 layout with live `Characters` state panel.
+- Refreshed `Chronicle` starter preset with tracked numeric/boolean variables, a modifying `State` node, and a sample `Comment` node.
+
+### Changed
+
+- Crisper node card headers and selected accent stroke.
+- Compact `Effects` footer: shows up to 3 canonical chips directly and collapses extras under a clickable `+N` menu.
+- `lorecraft-mcp`: added `readOnlyHint`/`destructiveHint`/`idempotentHint` annotations to all 10 tools, unified the `"path"` parameter on `lorecraft_add_comment` (with legacy `"file"` fallback), fixed `Dialogue` updates to preserve `speaker_id` with explicit `dialogue_lines` replacement, and added the read-only `lorecraft_list_characters` tool.
+
+### Fixed
+
+- Paper theme contrast: added `Palette::on_accent` and readable labels across Welcome, Story Bible, Inspector, Playtest, and node headers.
+- Orthogonal routing for converging branch edges.
+- Windows CI test-directory collision (`os error 183`).
+
 ### Fixed
 
 - Paper theme contrast: added `Palette::on_accent` and readable labels across Welcome, Story Bible, Inspector, Playtest, and node headers.
@@ -15,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Crisper node card headers and selected accent stroke.
 - Compact `Effects` footer: shows up to 3 canonical chips directly and collapses extras under a clickable `+N` menu.
 - `lorecraft-mcp`: added `readOnlyHint`/`destructiveHint`/`idempotentHint` annotations to all 10 tools, unified the `"path"` parameter on `lorecraft_add_comment` (with legacy `"file"` fallback), fixed `Dialogue` updates to preserve `speaker_id` with explicit `dialogue_lines` replacement, and added the read-only `lorecraft_list_characters` tool.
 
@@ -23,3 +44,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Ctrl+K` / `Cmd+K` Command Palette to jump to any node or core action, also linked from `Help`.
 - Next / Previous Comment review navigation in the `View` menu and Command Palette, with wrap-around.
 - `View -> Minimap` toggle for a bottom-right interactive overview that hides in Focus Mode.
+- Two-column Playtest v2 layout with live `Characters` state panel.
+- Refreshed `Chronicle` starter preset with tracked numeric/boolean variables, a modifying `State` node, and a sample `Comment` node.
