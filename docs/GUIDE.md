@@ -87,7 +87,7 @@ When launching with `--root <dir>`, all file paths provided to tools are validat
 - `lorecraft_export` — Export a LoreCraft project as text in one of `fountain`, `json`, `engine-json`, `markdown`, or `txt`.
 - `lorecraft_list_nodes` — Return a compact JSON list of nodes in a LoreCraft project.
 - `lorecraft_get_node` — Return full details for a single node by node ID.
-- `lorecraft_add_comment` — Attach a comment node to a parent node, validate, and save atomically.
+- `lorecraft_add_comment` — Attach a comment node to a parent node, validate, and save atomically. Uses the standard `path` parameter (legacy `file` is still accepted as a fallback).
 - `lorecraft_create_node` — Create a new node, validate, and save atomically.
-- `lorecraft_update_node` — Update an existing node, validate, and save atomically.
+- `lorecraft_update_node` — Update an existing node, validate, and save atomically. Supports the optional `dialogue_lines` array (`[{ "speaker_id": number | null, "text": string }]`) to replace all lines on a `Dialogue` node; when omitted, updating `body`/`content` edits the last dialogue line in place and preserves its `speaker_id`.
 - `lorecraft_delete_node` — Remove a node by node ID, validate, and save atomically.

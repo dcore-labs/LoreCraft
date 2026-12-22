@@ -138,7 +138,8 @@ impl ServerState {
             }
             "lorecraft_add_comment" => {
                 let args: AddCommentArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
-                let path = self.resolve_allowed_path(&args.file)?;
+                let raw_path = args.path.or(args.file).ok_or("Missing required parameter 'path' (legacy alias 'file' is also accepted)")?;
+                let path = self.resolve_allowed_path(&raw_path)?;
                 let mut project = storage::read_project(&path)?;
                 let pos = {
                     let parent = project.node(args.parent_id).ok_or_else(|| format!("Parent node not found: {}", args.parent_id))?;
@@ -221,10 +222,29 @@ impl ServerState {
                 if let Some(title) = args.title {
                     node.title = title;
                 }
-                if let Some(body) = args.body {
-                    if node.kind == lorecraft_core::graph::NodeKind::Dialogue {
+                if let Some(dialogue_lines) = args.dialogue_lines {
+                    if node.kind == NodeKind::Dialogue {
                         node.prepare_dialogue_edit();
-                        node.dialogue_lines.push(lorecraft_core::graph::DialogueLine { speaker_id: None, text: body });
+                        node.dialogue_lines = dialogue_lines
+                            .into_iter()
+                            .map(|line| lorecraft_core::graph::DialogueLine { speaker_id: line.speaker_id, text: line.text })
+                            .collect();
+                    } else {
+                        return Err("dialogue_lines can only be used on Dialogue nodes".to_string());
+                    }
+                }
+                if let Some(body) = args.body.or(args.content) {
+                    if node.kind == NodeKind::Dialogue {
+                        if let Some(last_line) = node.dialogue_lines.last_mut() {
+                            last_line.text = body;
+                        } else {
+                            let speaker_id = node.speaker_id;
+                            node.content = body.clone();
+                            node.prepare_dialogue_edit();
+                            if node.dialogue_lines.is_empty() {
+                                node.dialogue_lines.push(lorecraft_core::graph::DialogueLine { speaker_id, text: body });
+                            }
+                        }
                     } else {
                         node.content = body;
                     }
@@ -394,13 +414,13 @@ fn tools(mode: AccessMode) -> Value {
             "description": "Attach an editorial comment node to a parent node, validate the project, and save atomically.",
             "inputSchema": schema(
                 json!({
-                    "file": {"type": "string", "description": "Filesystem path to the .lorecraft project file"},
+                    "path": {"type": "string", "description": "Filesystem path to the .lorecraft project file"},
                     "parent_id": {"type": "integer", "description": "Unique numeric identifier of the parent node to attach the comment to"},
                     "body": {"type": "string", "description": "Text content of the comment"},
                     "author": {"type": "string", "description": "Optional author name for the comment (defaults to 'MCP')"},
                     "title": {"type": "string", "description": "Optional title for the comment node"}
                 }),
-                json!(["file", "parent_id", "body"])
+                json!(["path", "parent_id", "body"])
             ),
             "annotations": write_annotations
         },
@@ -427,7 +447,21 @@ fn tools(mode: AccessMode) -> Value {
                     "path": path,
                     "node_id": {"type": "integer", "description": "Unique numeric identifier of the node to update"},
                     "title": {"type": "string", "description": "Optional new title for the node"},
-                    "body": {"type": "string", "description": "Optional new body text or dialogue line to add"},
+                    "body": {"type": "string", "description": "Optional new body text or dialogue line to update"},
+                    "content": {"type": "string", "description": "Alias for body"},
+                    "dialogue_lines": {
+                        "type": "array",
+                        "description": "Optional replacement dialogue lines for Dialogue nodes",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "speaker_id": {"type": ["integer", "null"], "description": "Optional speaker character ID"},
+                                "text": {"type": "string", "description": "Dialogue line text"}
+                            },
+                            "required": ["text"],
+                            "additionalProperties": false
+                        }
+                    },
                     "primary_option_id": {"type": "integer", "description": "Optional primary option node ID"}
                 }),
                 json!(["path", "node_id"])
@@ -491,13 +525,24 @@ struct UpdateNodeArgs {
     node_id: u64,
     title: Option<String>,
     body: Option<String>,
+    content: Option<String>,
+    dialogue_lines: Option<Vec<DialogueLineArgs>>,
     primary_option_id: Option<u64>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct DialogueLineArgs {
+    #[serde(default)]
+    speaker_id: Option<u64>,
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AddCommentArgs {
-    file: String,
+    path: Option<String>,
+    file: Option<String>,
     parent_id: u64,
     body: String,
     author: Option<String>,

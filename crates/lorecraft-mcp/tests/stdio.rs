@@ -1,4 +1,8 @@
-use lorecraft_core::{graph::LoreCraftProject, storage};
+use lorecraft_core::{
+    characters::Character,
+    graph::{DialogueLine, LoreCraftProject, NodeKind},
+    storage,
+};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::PathBuf;
@@ -271,9 +275,115 @@ fn add_comment_reports_missing_file_and_parent_errors() {
     for response in &responses {
         assert_eq!(response["result"]["isError"], true, "{response}");
     }
-    assert!(responses[0]["result"]["content"][0]["text"].as_str().expect("error").contains("file"));
+    let missing_path_error = responses[0]["result"]["content"][0]["text"].as_str().expect("error");
+    assert!(missing_path_error.contains("path"), "{missing_path_error}");
+    assert!(missing_path_error.contains("file"), "{missing_path_error}");
     assert!(responses[1]["result"]["content"][0]["text"].as_str().expect("error").contains("Project read failed"));
     assert!(responses[2]["result"]["content"][0]["text"].as_str().expect("error").contains("999"));
+}
+
+#[test]
+fn add_comment_accepts_path_and_legacy_file_fallback() {
+    let fixture = Fixture::new();
+    let path = fixture.0.to_str().expect("UTF-8 path");
+    let responses = exchange(&[
+        request(1, "tools/call", json!({"name": "lorecraft_add_comment", "arguments": {"path": path, "parent_id": 2, "body": "Via path"}})),
+        request(2, "tools/call", json!({"name": "lorecraft_add_comment", "arguments": {"file": path, "parent_id": 2, "body": "Via legacy file"}})),
+        request(3, "tools/list", json!({})),
+    ]);
+    for response in &responses[..2] {
+        assert_eq!(response["result"]["isError"], false, "{response}");
+    }
+    let first_id = content(&responses[0])["id"].as_u64().expect("comment id");
+    let second_id = content(&responses[1])["id"].as_u64().expect("comment id");
+    let project = storage::read_project(&fixture.0).expect("read persisted project");
+    assert_eq!(project.node(first_id).expect("first comment").content, "Via path");
+    assert_eq!(project.node(second_id).expect("second comment").content, "Via legacy file");
+    let tools = responses[2]["result"]["tools"].as_array().expect("tools");
+    let add_comment = tools.iter().find(|tool| tool["name"] == "lorecraft_add_comment").expect("add_comment tool");
+    let properties = add_comment["inputSchema"]["properties"].as_object().expect("properties");
+    assert!(properties.contains_key("path"));
+    assert!(!properties.contains_key("file"));
+    let required = add_comment["inputSchema"]["required"].as_array().expect("required");
+    assert!(required.iter().any(|name| name == "path"));
+    assert!(add_comment["annotations"]["readOnlyHint"] == false);
+    assert!(add_comment["annotations"]["destructiveHint"] == false);
+    assert!(add_comment["annotations"]["idempotentHint"] == false);
+}
+
+#[test]
+fn update_dialogue_node_replaces_lines_and_updates_text_in_place() {
+    let fixture = Fixture::new();
+    let mut project = storage::read_project(&fixture.0).expect("read fixture");
+    let character_id = project.add_character(Character { name: "Alice".into(), ..Default::default() });
+    let dialogue_id = project.add_node(NodeKind::Dialogue, "Conversation", [0.0, 0.0]);
+    {
+        let node = project.node_mut(dialogue_id).expect("dialogue node");
+        node.speaker_id = Some(character_id);
+        node.dialogue_lines =
+            vec![DialogueLine { speaker_id: Some(character_id), text: "Original".into() }, DialogueLine { speaker_id: None, text: "Second".into() }];
+    }
+    storage::save_project(&fixture.0, &project).expect("save fixture");
+    let path = fixture.0.to_str().expect("UTF-8 path");
+    let responses = exchange(&[
+        request(
+            1,
+            "tools/call",
+            json!({
+                "name": "lorecraft_update_node",
+                "arguments": {
+                    "path": path,
+                    "node_id": dialogue_id,
+                    "dialogue_lines": [
+                        {"speaker_id": character_id, "text": "Line one"},
+                        {"speaker_id": null, "text": "Line two"}
+                    ]
+                }
+            }),
+        ),
+        request(2, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": dialogue_id}})),
+        request(
+            3,
+            "tools/call",
+            json!({"name": "lorecraft_update_node", "arguments": {"path": path, "node_id": dialogue_id, "body": "Revised last line"}}),
+        ),
+        request(4, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": dialogue_id}})),
+    ]);
+    for response in &responses {
+        assert_eq!(response["result"]["isError"], false, "{response}");
+    }
+    let replaced = content(&responses[1]);
+    let lines = replaced["dialogue_lines"].as_array().expect("dialogue_lines");
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["speaker_id"], character_id);
+    assert_eq!(lines[0]["text"], "Line one");
+    assert!(lines[1]["speaker_id"].is_null());
+    assert_eq!(lines[1]["text"], "Line two");
+
+    let updated = content(&responses[3]);
+    let lines = updated["dialogue_lines"].as_array().expect("dialogue_lines");
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["speaker_id"], character_id);
+    assert_eq!(lines[0]["text"], "Line one");
+    assert!(lines[1]["speaker_id"].is_null());
+    assert_eq!(lines[1]["text"], "Revised last line");
+
+    // Empty legacy dialogue lines preserve the node's speaker_id when body is first set.
+    let legacy_id = project.add_node(NodeKind::Dialogue, "Legacy", [0.0, 0.0]);
+    project.node_mut(legacy_id).expect("legacy node").speaker_id = Some(character_id);
+    storage::save_project(&fixture.0, &project).expect("save legacy fixture");
+    let responses = exchange(&[
+        request(1, "tools/call", json!({"name": "lorecraft_update_node", "arguments": {"path": path, "node_id": legacy_id, "body": "Fresh line"}})),
+        request(2, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": legacy_id}})),
+    ]);
+    for response in &responses {
+        assert_eq!(response["result"]["isError"], false, "{response}");
+    }
+    let updated = content(&responses[1]);
+    let lines = updated["dialogue_lines"].as_array().expect("dialogue_lines");
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["speaker_id"], character_id);
+    assert_eq!(lines[0]["text"], "Fresh line");
 }
 
 #[test]
