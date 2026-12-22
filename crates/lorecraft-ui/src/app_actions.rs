@@ -334,6 +334,23 @@ impl LoreCraftApp {
             }
             let chapter_id = project.nodes.iter().find(|node| node.kind == NodeKind::Chapter).map(|node| node.id);
             if let Some(chapter_id) = chapter_id {
+                let comment_id = project.add_typed_branch(
+                    chapter_id,
+                    NodeKind::Comment,
+                    300.0,
+                    crate::i18n::t(self.lang, "node.branch"),
+                    crate::i18n::t(self.lang, "node_kind.comment"),
+                );
+                if let Some(comment_id) = comment_id {
+                    if let Some(comment) = project.node_mut(comment_id) {
+                        comment.content = format!(
+                            "{} · {} / {}",
+                            crate::i18n::t(self.lang, "help.command_palette"),
+                            crate::i18n::t(self.lang, "comment.next"),
+                            crate::i18n::t(self.lang, "comment.prev"),
+                        );
+                    }
+                }
                 let scene_id = project.add_typed_branch(
                     chapter_id,
                     NodeKind::Scene,
@@ -360,6 +377,17 @@ impl LoreCraftApp {
                         if let Some(quest) = project.node_mut(quest_id) {
                             quest.content = crate::i18n::t(self.lang, "template.quest_content").to_string();
                         }
+                        if let Some(quest_end_id) = project.add_typed_branch(
+                            quest_id,
+                            NodeKind::End,
+                            300.0,
+                            crate::i18n::t(self.lang, "node.branch"),
+                            crate::i18n::t(self.lang, "template.end_title"),
+                        ) {
+                            if let Some(quest_end) = project.node_mut(quest_end_id) {
+                                quest_end.content = crate::i18n::t(self.lang, "template.end_content").to_string();
+                            }
+                        }
                     }
                     if let Some(todo_id) = project.add_typed_branch(
                         scene_id,
@@ -370,6 +398,17 @@ impl LoreCraftApp {
                     ) {
                         if let Some(todo) = project.node_mut(todo_id) {
                             todo.content = crate::i18n::t(self.lang, "template.todo_content").to_string();
+                        }
+                        if let Some(todo_end_id) = project.add_typed_branch(
+                            todo_id,
+                            NodeKind::End,
+                            300.0,
+                            crate::i18n::t(self.lang, "node.branch"),
+                            crate::i18n::t(self.lang, "template.end_title"),
+                        ) {
+                            if let Some(todo_end) = project.node_mut(todo_end_id) {
+                                todo_end.content = crate::i18n::t(self.lang, "template.end_content").to_string();
+                            }
                         }
                     }
                     let state_id = project.add_typed_branch(
@@ -389,10 +428,22 @@ impl LoreCraftApp {
                                     value: "1".to_string(),
                                 },
                                 crate::characters::StateChange {
+                                    character_id: 1,
+                                    key: "trust".to_string(),
+                                    op: crate::characters::StateOp::Add,
+                                    value: "5".to_string(),
+                                },
+                                crate::characters::StateChange {
                                     character_id: 2,
                                     key: "suspicion".to_string(),
                                     op: crate::characters::StateOp::Add,
                                     value: "15".to_string(),
+                                },
+                                crate::characters::StateChange {
+                                    character_id: 2,
+                                    key: "key".to_string(),
+                                    op: crate::characters::StateOp::Set,
+                                    value: "yes".to_string(),
                                 },
                             ];
                         }
