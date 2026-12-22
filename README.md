@@ -4,20 +4,23 @@
   <img src="assets/icons/mascot.png" width="128" height="128" alt="LoreCraft mascot">
 </p>
 
-<h1 align="center">LoreCraft v0.2.0</h1>
+<h1 align="center">LoreCraft v0.2.2</h1>
 
 <p align="center"><b>A minimalist offline narrative editor for games and worldbuilding.</b></p>
 
-LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. v0.2.0 brings 3-axis graph layout, World-Space Drawing, Material attachments, Focus v2, read/write MCP server, and rich project tooling. Projects are saved as readable `.lorecraft` JSON files.
+LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. It combines 3-axis graph layout, World-Space Drawing, Material attachments, Focus v2, a read/write MCP server, and rich project tooling. Projects are saved as readable `.lorecraft` JSON files.
 
 ## Features
 
 - **3-axis graph layout & `Show Structure`** — Organize your narrative across the Story Spine, Side Branches, and Attached / Current nodes. Toggle `Show Structure` to audit the project layout at a glance.
 - **World-space `Drawing` overlay** — Press `F11` for freehand sketches anchored to parent nodes, featuring theme-adaptive ink, `Esc` to exit, and scoped `Ctrl+Z`.
 - **`Material` attachments** — Attach images, storyboards, and audio files with relative `<stem>_assets/` paths and built-in `Play / Stop` audio playback.
-- **`Effects` footer** — Monitor active Reading Mode, `Show Structure`, Drawing Edit, Playing Audio, and concise canonical `Option` chips with hover context.
+- **`Effects` footer** — Monitor active Reading Mode, `Show Structure`, Drawing Edit, Playing Audio, and up to 3 canonical `Option` chips directly, with extras collapsed under a clickable `+N` menu.
+- **Command Palette (`Ctrl+K` / `Cmd+K`)** — Jump to any node or run a core action from the keyboard; also available from `Help`.
+- **Comment review navigation** — Step through comments with Next / Previous in the `View` menu or Command Palette, with wrap-around.
+- **`View -> Minimap`** — Toggle a bottom-right interactive overview of the project graph; hidden in Focus Mode.
 - **`Focus v2` (`F11`)** — Distraction-free `Single` & centered `Flow` chapter editing, dedicated `TitlePage` view, quick `+ Scene` / `+ Dialogue`, and Unicode/Cyrillic `Ctrl` word editing.
-- **Project editing** — Undo and redo with `Ctrl+Z` and `Ctrl+Y`. Atomic saves, `.bak` backups, and crash recovery protect project files.
+- **Project editing** — Undo and redo with `Ctrl+Z` and `Ctrl+Y`. Atomic saves, `.bak` backups, and crash recovery protect project files. Orthogonal routing keeps converging branch edges clean.
 - **Appearance** — Choose Dark or Paper light themes and English or Russian UI localization.
 - **Read/write `lorecraft-mcp` & `lorecraft-cli`** — 10 MCP tools (`validate`, `stats`, `export`, plus `list_nodes`, `get_node`, `list_characters`, `add_comment`, `create_node`, `update_node`, `delete_node`) and a robust CLI for automation and validation.
 - **Exports** — Generate clean Fountain, lossless project JSON, typed engine JSON, Markdown, or plain text.
