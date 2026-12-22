@@ -80,20 +80,21 @@ fn initializes_lists_and_calls_all_tools() {
     let tools = responses[1]["result"]["tools"].as_array().expect("tools");
     assert_eq!(tools.len(), 9);
     let expected = [
-        "lorecraft_validate",
-        "lorecraft_stats",
-        "lorecraft_export",
-        "lorecraft_list_nodes",
-        "lorecraft_get_node",
-        "lorecraft_add_comment",
-        "lorecraft_create_node",
-        "lorecraft_update_node",
-        "lorecraft_delete_node",
+        ("lorecraft_validate", true, false, true),
+        ("lorecraft_stats", true, false, true),
+        ("lorecraft_export", true, false, true),
+        ("lorecraft_list_nodes", true, false, true),
+        ("lorecraft_get_node", true, false, true),
+        ("lorecraft_add_comment", false, false, false),
+        ("lorecraft_create_node", false, false, false),
+        ("lorecraft_update_node", false, false, true),
+        ("lorecraft_delete_node", false, true, false),
     ];
-    for (index, (tool, name)) in tools.iter().zip(expected).enumerate() {
+    for (tool, (name, read_only, destructive, idempotent)) in tools.iter().zip(expected) {
         assert_eq!(tool["name"], name);
-        // Read tools are read-only; add_comment/create/update/delete are read/write
-        assert_eq!(tool["annotations"]["readOnlyHint"], index < 5);
+        assert_eq!(tool["annotations"]["readOnlyHint"], read_only);
+        assert_eq!(tool["annotations"]["destructiveHint"], destructive);
+        assert_eq!(tool["annotations"]["idempotentHint"], idempotent);
     }
     assert_eq!(content(&responses[2])["valid"], true);
     assert!(content(&responses[2])["diagnostics"].is_array());
