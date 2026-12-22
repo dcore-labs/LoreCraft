@@ -102,6 +102,21 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     }
                 }
                 ui.separator();
+                if ui.selectable_label(app.show_minimap, t(app.lang, "view.minimap")).clicked() {
+                    app.show_minimap = !app.show_minimap;
+                    ui.close_menu();
+                }
+                ui.separator();
+                let has_comments = app.has_comments();
+                if ui.add_enabled(has_comments, egui::Button::new(t(app.lang, "comment.next"))).clicked() {
+                    app.navigate_comment(true);
+                    ui.close_menu();
+                }
+                if ui.add_enabled(has_comments, egui::Button::new(t(app.lang, "comment.prev"))).clicked() {
+                    app.navigate_comment(false);
+                    ui.close_menu();
+                }
+                ui.separator();
                 if ui.selectable_label(app.reading_mode, t(app.lang, "view.reading_mode")).clicked() {
                     app.toggle_reading_mode();
                     ui.close_menu();
