@@ -274,14 +274,12 @@ pub fn show(
         {
             let heights = state.layout_heights(project, reading_mode);
             crate::layout::auto_layout_filtered(project, &heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
-            crate::templates::compact_side_branch_spacing(project, &state.node_heights);
             state.layout_signature = None;
         }
     }
     if state.layout_signature != Some(signature) {
         let heights = state.layout_heights(project, reading_mode);
         crate::layout::auto_layout_filtered(project, &heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
-        crate::templates::compact_side_branch_spacing(project, &state.node_heights);
         state.layout_signature = Some(signature);
     }
     let node_ids: std::collections::HashSet<_> = project.nodes.iter().map(|node| node.id).collect();
@@ -520,7 +518,8 @@ pub fn show(
                             draw_attached_edge(&painter, *from, to, color, thickness, edge_style);
                         }
                     } else {
-                        draw_edge(&painter, *from, input_pos(target_rect), color, thickness, edge_style);
+                        let to = input_pos(target_rect);
+                        draw_edge(&painter, *from, to, color, thickness, edge_style);
                     }
                 }
             }
@@ -617,7 +616,6 @@ pub fn show(
     if height_changed {
         let heights = state.layout_heights(project, reading_mode);
         crate::layout::auto_layout_filtered(project, &heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
-        crate::templates::compact_side_branch_spacing(project, &state.node_heights);
         state.layout_signature = Some(signature);
         ctx.request_repaint();
     }
@@ -998,6 +996,51 @@ fn side_clusters(project: &LoreCraftProject, hidden: &HashSet<u64>) -> Vec<(u64,
     clusters
 }
 
+fn side_branch_subtree_ids(project: &LoreCraftProject, root_id: u64, hidden: &HashSet<u64>) -> Vec<u64> {
+    let mut ids = Vec::new();
+    let mut seen = HashSet::new();
+    let mut stack = vec![root_id];
+    while let Some(id) = stack.pop() {
+        if hidden.contains(&id) || !seen.insert(id) {
+            continue;
+        }
+        let Some(node) = project.node(id) else {
+            continue;
+        };
+        // Attached annotations are drawn as their own amber zone and never belong
+        // to a side-branch subtree zone.
+        if node.kind.is_attached() {
+            continue;
+        }
+        ids.push(id);
+        for target in node.outputs.iter().filter_map(|port| port.target) {
+            stack.push(target);
+        }
+    }
+    ids
+}
+
+fn structure_node_rect(project: &LoreCraftProject, heights: &HashMap<u64, f32>, id: u64) -> Option<egui::Rect> {
+    let node = project.node(id)?;
+    let width = node.width.clamp(160.0, 720.0).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 }) * RENDER_SCALE;
+    let height = heights.get(&node.id).copied().unwrap_or(crate::layout::DEFAULT_CARD_H) * RENDER_SCALE;
+    Some(egui::Rect::from_min_size(egui::pos2(node.pos[0] * RENDER_SCALE, node.pos[1] * RENDER_SCALE), egui::vec2(width, height)))
+}
+
+fn structure_zone_bounds(project: &LoreCraftProject, heights: &HashMap<u64, f32>, ids: &[u64]) -> Option<egui::Rect> {
+    let mut bounds: Option<egui::Rect> = None;
+    for &id in ids {
+        let Some(rect) = structure_node_rect(project, heights, id) else {
+            continue;
+        };
+        bounds = Some(match bounds {
+            Some(existing) => existing.union(rect),
+            None => rect,
+        });
+    }
+    bounds.map(|bounds| bounds.expand(12.0 * RENDER_SCALE))
+}
+
 fn is_elevated_attached(project: &LoreCraftProject, target_id: u64) -> bool {
     let Some(parent_id) = project.parent_of(target_id) else {
         return false;
@@ -1029,27 +1072,10 @@ fn draw_structure_clusters(
     lang: crate::i18n::Lang,
 ) {
     let font = egui::FontId::proportional(11.0 * RENDER_SCALE);
-    let node_rect = |id: u64| -> Option<egui::Rect> {
-        let node = project.node(id)?;
-        let width = node.width.clamp(160.0, 720.0).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 }) * RENDER_SCALE;
-        let height = heights.get(&node.id).copied().unwrap_or(crate::layout::DEFAULT_CARD_H) * RENDER_SCALE;
-        Some(egui::Rect::from_min_size(egui::pos2(node.pos[0] * RENDER_SCALE, node.pos[1] * RENDER_SCALE), egui::vec2(width, height)))
-    };
     let draw_zone = |ids: &[u64], color: egui::Color32, alpha: u8, label: &str| {
-        let mut bounds: Option<egui::Rect> = None;
-        for &id in ids {
-            let Some(rect) = node_rect(id) else {
-                continue;
-            };
-            bounds = Some(match bounds {
-                Some(existing) => existing.union(rect),
-                None => rect,
-            });
-        }
-        let Some(bounds) = bounds else {
+        let Some(padded) = structure_zone_bounds(project, heights, ids) else {
             return;
         };
-        let padded = bounds.expand(12.0 * RENDER_SCALE);
         let fill = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha);
         let stroke = egui::Stroke::new(1.5 * RENDER_SCALE, color);
         painter.rect_filled(padded, egui::CornerRadius::same((6.0 * RENDER_SCALE) as u8), fill);
@@ -1074,10 +1100,13 @@ fn draw_structure_clusters(
         draw_zone(&chain, spine_color, 26, spine_label);
     }
 
-    // 2. Purple/teal zone per parent's own Side Branches cluster (excluding parallel TitlePage acts and Attached nodes)
+    // 2. Purple/teal zone per individual side-branch subtree (clean per-branch wrapping)
     let branch_label = crate::i18n::t(lang, "create.group_branch");
     for (_parent_id, sides) in side_clusters(project, hidden) {
-        draw_zone(&sides, branch_color, 28, branch_label);
+        for side_id in sides {
+            let subtree = side_branch_subtree_ids(project, side_id, hidden);
+            draw_zone(&subtree, branch_color, 28, branch_label);
+        }
     }
 
     // 3. Amber zone per parent's own Attached cluster (both Comment and Material)
@@ -1192,5 +1221,41 @@ mod structure_tests {
         assert!(!children.contains(&note));
         let spines = spine_clusters(&project, &hidden);
         assert!(spines.iter().any(|chain| chain.contains(&scene) && chain.contains(&spine) && !chain.contains(&side) && !chain.contains(&note)));
+    }
+
+    #[test]
+    fn side_branch_zones_wrap_their_own_subtree_without_overlapping_siblings_or_gameplay_wing() {
+        let mut project = LoreCraftProject::new_empty("Structure");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).expect("initial scene").id;
+        project.node_mut(scene).expect("scene node").gameplay_note = Some("A tall gameplay wing".into());
+        let quest = project.add_typed_branch(scene, NodeKind::Quest, 300.0, "Branch", "Quest").expect("quest");
+        let quest_end = project.add_typed_branch(quest, NodeKind::End, 300.0, "Branch", "End").expect("quest end");
+        let todo = project.add_typed_branch(scene, NodeKind::Todo, 300.0, "Branch", "Todo").expect("todo");
+        let todo_end = project.add_typed_branch(todo, NodeKind::End, 300.0, "Branch", "End").expect("todo end");
+        let heights = HashMap::new();
+        crate::layout::auto_layout(&mut project, false, crate::node_ui::layout_metrics());
+        let hidden = HashSet::new();
+        let sides = side_clusters(&project, &hidden);
+        let (_, roots) = sides.iter().find(|(parent, _)| *parent == scene).expect("scene side branches");
+        assert!(roots.contains(&quest) && roots.contains(&todo));
+        let quest_ids = side_branch_subtree_ids(&project, quest, &hidden);
+        let todo_ids = side_branch_subtree_ids(&project, todo, &hidden);
+        assert!(quest_ids.contains(&quest) && quest_ids.contains(&quest_end));
+        assert!(todo_ids.contains(&todo) && todo_ids.contains(&todo_end));
+        let quest_zone = structure_zone_bounds(&project, &heights, &quest_ids).expect("quest zone");
+        let todo_zone = structure_zone_bounds(&project, &heights, &todo_ids).expect("todo zone");
+        assert!(!quest_zone.intersects(todo_zone), "sibling side-branch zones must not overlap: {quest_zone:?} vs {todo_zone:?}");
+        let scene_node = project.node(scene).expect("scene");
+        let width = scene_node.width.clamp(160.0, 720.0) * RENDER_SCALE;
+        let wing_left = scene_node.pos[0] * RENDER_SCALE + width + crate::node_ui::WING_GAP * RENDER_SCALE;
+        let wing_top = scene_node.pos[1] * RENDER_SCALE;
+        let wing_height = crate::node_ui::wing_height(scene_node.gameplay_note.as_deref().unwrap_or_default()) * RENDER_SCALE;
+        let wing = egui::Rect::from_min_size(egui::pos2(wing_left, wing_top), egui::vec2(crate::node_ui::WING_W * RENDER_SCALE, wing_height));
+        assert!(!quest_zone.intersects(wing), "quest zone must not swallow the gameplay wing: {quest_zone:?} vs {wing:?}");
+        assert!(!todo_zone.intersects(wing), "todo zone must not swallow the gameplay wing: {todo_zone:?} vs {wing:?}");
+        let quest_end_rect = structure_node_rect(&project, &heights, quest_end).expect("quest end rect");
+        let todo_end_rect = structure_node_rect(&project, &heights, todo_end).expect("todo end rect");
+        assert!(quest_zone.contains_rect(quest_end_rect), "quest zone must wrap its subtree descendants");
+        assert!(todo_zone.contains_rect(todo_end_rect), "todo zone must wrap its subtree descendants");
     }
 }

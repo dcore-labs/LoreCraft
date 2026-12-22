@@ -194,6 +194,11 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 ui.label(crate::i18n::t(app.lang, "help.reading"));
                 ui.label(crate::i18n::t(app.lang, "help.command_palette"));
                 ui.label(crate::i18n::t(app.lang, "help.save"));
+                ui.separator();
+                if ui.button(t(app.lang, "menu.about")).clicked() {
+                    app.show_about = true;
+                    ui.close_menu();
+                }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let btn =

@@ -42,7 +42,6 @@ pub struct PlaytestState {
     pub current_id: Option<u64>,
     pub history: Vec<PlaytestPosition>,
     pub runtime_vars: HashMap<u64, Vec<crate::characters::StateVar>>,
-    pub expanded_characters: HashSet<u64>,
     pub started_at: Option<std::time::Instant>,
     pub navigation_error: Option<JumpError>,
 }

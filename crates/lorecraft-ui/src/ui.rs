@@ -450,6 +450,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     crate::properties_ui::render_create_node(app, ctx);
     crate::properties_ui::render_autosave_recovery(app, ctx);
     crate::properties_ui::render_new_project_dialog(app, ctx);
+    render_about(app, ctx);
     crate::story_bible::show(app, ctx);
 
     if app.active_id != active_before {
@@ -469,6 +470,68 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
         let next_tick = if app.history.has_debounced_change() { until_autosave.min(Duration::from_millis(500)) } else { until_autosave };
         ctx.request_repaint_after(next_tick);
     }
+}
+
+fn render_about(app: &mut LoreCraftApp, ctx: &egui::Context) {
+    if !app.show_about {
+        return;
+    }
+    if app.mascot_texture.is_none() {
+        app.mascot_texture = crate::theme::load_mascot_texture(ctx);
+    }
+    let mut open = app.show_about;
+    let lang = app.lang;
+    let palette = crate::theme::palette(ctx);
+    egui::Window::new(t(lang, "about.title"))
+        .id(egui::Id::new("about_window"))
+        .order(egui::Order::Foreground)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .open(&mut open)
+        .show(ctx, |ui| {
+            ui.set_width(340.0);
+            ui.vertical_centered(|ui| {
+                if let Some(tex) = &app.mascot_texture {
+                    ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(64.0, 64.0)).corner_radius(14.0));
+                    ui.add_space(8.0);
+                }
+                ui.allocate_ui_with_layout(egui::vec2(180.0, 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.heading(egui::RichText::new("LoreCraft").strong().color(palette.text));
+                    ui.add_space(8.0);
+                    egui::Frame::new()
+                        .fill(palette.inset)
+                        .stroke(egui::Stroke::new(1.0_f32, palette.border))
+                        .corner_radius(egui::CornerRadius::same(4))
+                        .inner_margin(egui::Margin::symmetric(6, 2))
+                        .show(ui, |ui| {
+                            ui.label(egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).small().color(palette.muted));
+                        });
+                });
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new(t(lang, "about.tagline")).small().color(palette.muted));
+                ui.add_space(12.0);
+            });
+            egui::Grid::new("about_metadata").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+                for (label_key, value) in
+                    [("about.author", "D-Core Labs"), ("about.license", "MIT / Apache-2.0"), ("about.built_with", "Pure Rust (eframe / egui)")]
+                {
+                    ui.label(egui::RichText::new(t(lang, label_key)).color(palette.muted));
+                    ui.label(egui::RichText::new(value).color(palette.text));
+                    ui.end_row();
+                }
+            });
+            ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(4.0);
+            ui.vertical_centered(|ui| {
+                ui.add(
+                    egui::Hyperlink::from_label_and_url(egui::RichText::new(t(lang, "about.github")).color(palette.accent), crate::i18n::GITHUB_URL)
+                        .open_in_new_tab(true),
+                );
+            });
+        });
+    app.show_about = open;
 }
 
 #[cfg(test)]

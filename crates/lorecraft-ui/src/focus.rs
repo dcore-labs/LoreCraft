@@ -828,8 +828,8 @@ mod tests {
     fn chronicle_template_flow_lists_all_nodes_and_accepts_appends() {
         let mut app = crate::app::LoreCraftApp::default();
         app.create_preset_project(crate::app::Preset::Chronicle);
-        assert!(app.focus_mode);
-        assert!(matches!(app.focus_view_mode, FocusMode::Flow));
+        assert!(!app.focus_mode, "starter story should open in the structure editor, not Flow/Focus mode");
+        assert!(matches!(app.focus_view_mode, FocusMode::Single));
         let expected: Vec<u64> = app.project.nodes.iter().filter(|node| !node.kind.is_attached()).map(|node| node.id).collect();
         let mut flow = app.project.flow_sequence(app.active_id.expect("active node"));
         assert_eq!(flow, expected);

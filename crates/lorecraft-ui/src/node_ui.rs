@@ -661,7 +661,7 @@ pub fn show_node_content(
                                 ui.add_space(6.0);
                             }
                         }
-                    } else {
+                    } else if !(node.kind == NodeKind::State && node.content.trim().is_empty()) {
                         ui.add_sized(
                             [width - 16.0 * RENDER_SCALE, 108.0 * RENDER_SCALE],
                             egui::Label::new(egui::RichText::new(text).font(egui::FontId::monospace(26.0)).color(if node.content.is_empty() {

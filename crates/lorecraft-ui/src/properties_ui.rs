@@ -159,17 +159,15 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         if let Some(id) = active_id {
             render_primary_option_picker(app, ui, id);
             if app.project.node(id).is_some_and(|node| node.kind == NodeKind::TitlePage) {
-                ui.horizontal(|ui| {
-                    ui.label(t(app.lang, "workspace.profile"));
-                    egui::ComboBox::from_id_salt("workspace_profile_combo").selected_text(profile_label(app.project.profile, app.lang)).show_ui(
-                        ui,
-                        |ui| {
-                            for profile in [WorkspaceProfile::Game, WorkspaceProfile::Screenplay, WorkspaceProfile::Novel] {
-                                ui.selectable_value(&mut app.project.profile, profile, profile_label(profile, app.lang));
-                            }
-                        },
-                    );
-                });
+                ui.label(t(app.lang, "workspace.profile"));
+                egui::ComboBox::from_id_salt("workspace_profile_combo")
+                    .width(180.0)
+                    .selected_text(profile_label(app.project.profile, app.lang))
+                    .show_ui(ui, |ui| {
+                        for profile in [WorkspaceProfile::Game, WorkspaceProfile::Screenplay, WorkspaceProfile::Novel] {
+                            ui.selectable_value(&mut app.project.profile, profile, profile_label(profile, app.lang));
+                        }
+                    });
             }
             if let Some(node) = app.project.node_mut(id) {
                 if node.kind == NodeKind::TitlePage {

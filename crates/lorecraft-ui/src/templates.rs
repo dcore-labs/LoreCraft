@@ -38,99 +38,6 @@ pub fn starter_story_icons() -> (Vec<u32>, Vec<u32>) {
     (compass, lantern)
 }
 
-/// Pull side branches upward so the main spine keeps a compact vertical rhythm.
-/// Core layout reserves space below side branches; in the editor that creates
-/// large gaps between the main spine and nodes such as Quest or TODO.
-pub fn compact_side_branch_spacing(project: &mut crate::graph::LoreCraftProject, heights: &std::collections::HashMap<u64, f32>) {
-    const V_GAP: f32 = 64.0;
-    let mut visited = std::collections::HashSet::new();
-    let mut next = 0_usize;
-    while next < project.nodes.len() {
-        let id = project.nodes[next].id;
-        next += 1;
-        compact_from(project, id, heights, &mut visited, V_GAP);
-    }
-}
-
-fn compact_from(
-    project: &mut crate::graph::LoreCraftProject,
-    id: u64,
-    heights: &std::collections::HashMap<u64, f32>,
-    visited: &mut std::collections::HashSet<u64>,
-    v_gap: f32,
-) {
-    if !visited.insert(id) {
-        return;
-    }
-    let Some(node) = project.node(id) else {
-        return;
-    };
-    let parent_y = node.pos[1];
-    let parent_height = heights.get(&id).copied().unwrap_or(crate::layout::DEFAULT_CARD_H).max(crate::layout::DEFAULT_CARD_H);
-    let children: Vec<u64> = node
-        .outputs
-        .iter()
-        .filter_map(|port| port.target)
-        .filter(|target| project.node(*target).is_some_and(|child| !child.kind.is_attached()))
-        .collect();
-    let spine = if node.kind == crate::graph::NodeKind::Choice {
-        node.primary_option_id
-            .filter(|target| children.contains(target) && project.node(*target).is_some_and(|child| child.kind == crate::graph::NodeKind::Option))
-            .or_else(|| {
-                children.iter().copied().find(|target| project.node(*target).is_some_and(|child| child.kind == crate::graph::NodeKind::Option))
-            })
-    } else {
-        children
-            .iter()
-            .copied()
-            .find(|target| project.node(*target).is_some_and(|child| child.kind.is_spine() && child.kind != crate::graph::NodeKind::Choice))
-            .or_else(|| {
-                children.iter().copied().find(|target| project.node(*target).is_some_and(|child| child.kind == crate::graph::NodeKind::Choice))
-            })
-    };
-    if let Some(spine_id) = spine {
-        let desired_y = parent_y + parent_height + v_gap;
-        let spine_y = project.node(spine_id).map(|node| node.pos[1]).unwrap_or(desired_y);
-        if spine_y > desired_y + 0.5 {
-            shift_subtree(project, spine_id, desired_y - spine_y);
-        }
-    }
-    if project.node(id).is_some_and(|node| node.kind != crate::graph::NodeKind::TitlePage) {
-        let side_target = parent_y + 40.0;
-        for child in &children {
-            if Some(*child) == spine || project.node(*child).is_some_and(|node| node.kind.is_attached()) {
-                continue;
-            }
-            let child_y = project.node(*child).map(|node| node.pos[1]).unwrap_or(side_target);
-            if child_y > side_target + 0.5 {
-                shift_subtree(project, *child, side_target - child_y);
-            }
-        }
-    }
-    let children: Vec<u64> = project.node(id).map(|node| node.outputs.iter().filter_map(|port| port.target).collect()).unwrap_or_default();
-    for child in children {
-        compact_from(project, child, heights, visited, v_gap);
-    }
-}
-
-fn shift_subtree(project: &mut crate::graph::LoreCraftProject, root: u64, delta_y: f32) {
-    let mut stack = vec![root];
-    let mut seen = std::collections::HashSet::new();
-    while let Some(id) = stack.pop() {
-        if !seen.insert(id) {
-            continue;
-        }
-        let children: Vec<u64> = match project.node_mut(id) {
-            Some(node) => {
-                node.pos[1] += delta_y;
-                node.outputs.iter().filter_map(|port| port.target).collect()
-            }
-            None => continue,
-        };
-        stack.extend(children);
-    }
-}
-
 fn set_icon_pixel(icon: &mut [u32], x: usize, y: usize, color: u32) {
     if let Some(pixel) = icon.get_mut(y * crate::characters::ICON_SIZE + x) {
         *pixel = color;
@@ -202,17 +109,13 @@ pub fn insert_skeleton_for(kind: NodeKind, content: &mut String, lang: Lang) {
 mod preset_tests {
     use crate::app::{LoreCraftApp, Preset};
     use crate::graph::NodeKind;
+    use eframe::egui;
 
     #[test]
     fn all_starter_presets_validate_with_zero_diagnostics() {
-        for preset in [Preset::Chronicle] {
-            let mut app = LoreCraftApp::default();
-            app.create_preset_project(preset);
-            let preset_name = match preset {
-                Preset::Chronicle => "Chronicle",
-            };
-            assert!(app.project.validate().is_empty(), "preset {preset_name} must validate without diagnostics");
-        }
+        let mut app = LoreCraftApp::default();
+        app.create_preset_project(Preset::Chronicle);
+        assert!(app.project.validate().is_empty(), "preset Chronicle must validate without diagnostics");
     }
 
     #[test]
@@ -268,16 +171,41 @@ mod preset_tests {
     fn starter_story_keeps_spine_compact_beside_quest_and_todo() {
         let mut app = LoreCraftApp::default();
         app.create_preset_project(Preset::Chronicle);
+        let heights = app.canvas.layout_heights(&app.project, false);
+        crate::layout::auto_layout_filtered(&mut app.project, &heights, &std::collections::HashSet::new(), false, crate::node_ui::layout_metrics());
         let project = &app.project;
-        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).expect("scene");
-        let dialogue = project.nodes.iter().find(|node| node.kind == NodeKind::Dialogue).expect("dialogue");
+        let comment = project.nodes.iter().find(|node| node.kind == NodeKind::Comment).expect("comment");
         let quest = project.nodes.iter().find(|node| node.kind == NodeKind::Quest).expect("quest");
         let todo = project.nodes.iter().find(|node| node.kind == NodeKind::Todo).expect("todo");
-        assert!(scene.outputs.iter().filter_map(|port| port.target).any(|id| id == quest.id));
-        assert!(scene.outputs.iter().filter_map(|port| port.target).any(|id| id == todo.id));
-        let gap = dialogue.pos[1] - scene.pos[1];
-        assert!(gap < crate::layout::DEFAULT_CARD_H + 120.0, "spine gap should stay compact, got {gap}");
-        let quest_gap = quest.pos[1] - scene.pos[1];
-        assert!(quest_gap < crate::layout::DEFAULT_CARD_H + 120.0, "quest gap should stay compact, got {quest_gap}");
+        let scene = project
+            .nodes
+            .iter()
+            .find(|node| {
+                node.kind == NodeKind::Scene
+                    && node.outputs.iter().filter_map(|port| port.target).any(|id| id == quest.id)
+                    && node.outputs.iter().filter_map(|port| port.target).any(|id| id == todo.id)
+            })
+            .expect("scene with quest and todo");
+        assert!(scene.gameplay_note.is_some(), "starter scene should have a gameplay wing");
+
+        let rect = |node: &crate::graph::GraphNode| {
+            let width = node.width.clamp(160.0, 720.0).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 });
+            let height = heights.get(&node.id).copied().unwrap_or(crate::layout::DEFAULT_CARD_H);
+            egui::Rect::from_min_size(egui::pos2(node.pos[0], node.pos[1]), egui::vec2(width, height))
+        };
+        let comment_rect = rect(comment);
+        let quest_rect = rect(quest);
+        let todo_rect = rect(todo);
+        let scene_width = scene.width.clamp(160.0, 720.0);
+        let wing_rect = egui::Rect::from_min_size(
+            egui::pos2(scene.pos[0] + scene_width + crate::node_ui::WING_GAP, scene.pos[1]),
+            egui::vec2(crate::node_ui::WING_W, crate::node_ui::wing_height(scene.gameplay_note.as_deref().unwrap_or_default())),
+        );
+        let rects = [("comment", comment_rect), ("gameplay wing", wing_rect), ("quest", quest_rect), ("todo", todo_rect)];
+        for (index, (name_a, rect_a)) in rects.iter().enumerate() {
+            for (name_b, rect_b) in rects.iter().skip(index + 1) {
+                assert!(!rect_a.intersects(*rect_b), "{name_a} must not overlap {name_b}: {rect_a:?} vs {rect_b:?}");
+            }
+        }
     }
 }

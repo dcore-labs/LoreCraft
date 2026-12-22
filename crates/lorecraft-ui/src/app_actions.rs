@@ -317,7 +317,9 @@ impl LoreCraftApp {
         self.audio.stop();
         let lang = self.lang;
         let tr = |key: &'static str| crate::i18n::t(lang, key);
-        let mut project = LoreCraftProject::new_empty(tr("tab.untitled"));
+        let starter_title = tr("template.title");
+        let mut project = LoreCraftProject::new_empty(starter_title);
+        project.project_name = starter_title.to_string();
         if preset == Preset::Chronicle {
             if let Some(title_page) = project.nodes.iter_mut().find(|node| node.kind == NodeKind::TitlePage) {
                 let title = tr("template.title");
@@ -336,10 +338,7 @@ impl LoreCraftApp {
                 role: tr("template.role").to_string(),
                 age: "12".to_string(),
                 color: [78, 96, 178],
-                vars: vec![
-                    crate::characters::StateVar { key: "trust".to_string(), value: "50".to_string() },
-                    crate::characters::StateVar { key: "courage".to_string(), value: "3".to_string() },
-                ],
+                vars: vec![crate::characters::StateVar { key: "focus".to_string(), value: "0".to_string() }],
                 icon: Some(inky_icon),
                 icon_hidden: false,
             });
@@ -349,10 +348,7 @@ impl LoreCraftApp {
                 role: tr("template.role2").to_string(),
                 age: "13".to_string(),
                 color: [0, 170, 140],
-                vars: vec![
-                    crate::characters::StateVar { key: "trust".to_string(), value: "50".to_string() },
-                    crate::characters::StateVar { key: "lantern_fuel".to_string(), value: "1".to_string() },
-                ],
+                vars: vec![crate::characters::StateVar { key: "trust".to_string(), value: "0".to_string() }],
                 icon: Some(lora_icon),
                 icon_hidden: false,
             });
@@ -417,13 +413,7 @@ impl LoreCraftApp {
                                 state.state_changes = vec![
                                     crate::characters::StateChange {
                                         character_id: inky_id,
-                                        key: "trust".to_string(),
-                                        op: crate::characters::StateOp::Add,
-                                        value: "5".to_string(),
-                                    },
-                                    crate::characters::StateChange {
-                                        character_id: inky_id,
-                                        key: "courage".to_string(),
+                                        key: "focus".to_string(),
                                         op: crate::characters::StateOp::Add,
                                         value: "1".to_string(),
                                     },
@@ -431,13 +421,7 @@ impl LoreCraftApp {
                                         character_id: lora_id,
                                         key: "trust".to_string(),
                                         op: crate::characters::StateOp::Add,
-                                        value: "5".to_string(),
-                                    },
-                                    crate::characters::StateChange {
-                                        character_id: lora_id,
-                                        key: "lantern_fuel".to_string(),
-                                        op: crate::characters::StateOp::Set,
-                                        value: "2".to_string(),
+                                        value: "1".to_string(),
                                     },
                                 ];
                             }
@@ -468,7 +452,6 @@ impl LoreCraftApp {
         self.canvas = CanvasState::default();
         self.canvas.prime_story_content(&self.project);
         self.activate_first_node();
-        crate::templates::compact_side_branch_spacing(&mut self.project, &std::collections::HashMap::new());
         self.screen = Screen::Editor;
         self.status_msg = tr("status.new_unsaved").to_string();
         self.mark_saved_snapshot();
@@ -480,8 +463,8 @@ impl LoreCraftApp {
         }
         self.editing_drawing_id = None;
         self.playtest.open = false;
-        self.focus_mode = true;
-        self.focus_view_mode = FocusMode::Flow;
+        self.focus_mode = false;
+        self.focus_view_mode = FocusMode::Single;
     }
 }
 
