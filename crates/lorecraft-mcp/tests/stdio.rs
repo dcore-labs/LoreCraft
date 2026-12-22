@@ -82,13 +82,14 @@ fn initializes_lists_and_calls_all_tools() {
     assert_eq!(responses.len(), requests.len() - 1);
     assert_eq!(responses[0]["result"]["protocolVersion"], "2025-06-18");
     let tools = responses[1]["result"]["tools"].as_array().expect("tools");
-    assert_eq!(tools.len(), 9);
+    assert_eq!(tools.len(), 10);
     let expected = [
         ("lorecraft_validate", true, false, true),
         ("lorecraft_stats", true, false, true),
         ("lorecraft_export", true, false, true),
         ("lorecraft_list_nodes", true, false, true),
         ("lorecraft_get_node", true, false, true),
+        ("lorecraft_list_characters", true, false, true),
         ("lorecraft_add_comment", false, false, false),
         ("lorecraft_create_node", false, false, false),
         ("lorecraft_update_node", false, false, true),
@@ -100,6 +101,12 @@ fn initializes_lists_and_calls_all_tools() {
         assert_eq!(tool["annotations"]["destructiveHint"], destructive);
         assert_eq!(tool["annotations"]["idempotentHint"], idempotent);
     }
+    let characters_tool = tools.iter().find(|tool| tool["name"] == "lorecraft_list_characters").expect("list_characters tool");
+    let properties = characters_tool["inputSchema"]["properties"].as_object().expect("properties");
+    assert!(properties.contains_key("path"));
+    assert_eq!(properties["path"]["type"], "string");
+    let required = characters_tool["inputSchema"]["required"].as_array().expect("required");
+    assert_eq!(required, &vec![Value::String("path".to_string())]);
     assert_eq!(content(&responses[2])["valid"], true);
     assert!(content(&responses[2])["diagnostics"].is_array());
     assert!(content(&responses[3])["word_count"].is_number());
@@ -207,7 +214,10 @@ fn read_only_mode_lists_and_allows_only_read_tools() {
         &["--mode", "read-only"],
     );
     let names = tool_names(&responses[0]);
-    assert_eq!(names, vec!["lorecraft_validate", "lorecraft_stats", "lorecraft_export", "lorecraft_list_nodes", "lorecraft_get_node"]);
+    assert_eq!(
+        names,
+        vec!["lorecraft_validate", "lorecraft_stats", "lorecraft_export", "lorecraft_list_nodes", "lorecraft_get_node", "lorecraft_list_characters"]
+    );
     assert_eq!(responses[1]["result"]["isError"], false, "{}", responses[1]);
     for response in &responses[2..] {
         let message = response["error"]["message"].as_str().expect("mode error message");
@@ -236,8 +246,9 @@ fn comment_only_mode_adds_persisted_comment_and_rejects_mutations() {
         &["--mode", "comment-only"],
     );
     let names = tool_names(&responses[0]);
-    assert_eq!(names.len(), 6);
+    assert_eq!(names.len(), 7);
     assert!(names.contains(&"lorecraft_add_comment".to_string()));
+    assert!(names.contains(&"lorecraft_list_characters".to_string()));
     assert!(!names.contains(&"lorecraft_update_node".to_string()));
     assert_eq!(responses[1]["result"]["isError"], false, "{}", responses[1]);
     let created = content(&responses[1]);
@@ -384,6 +395,66 @@ fn update_dialogue_node_replaces_lines_and_updates_text_in_place() {
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0]["speaker_id"], character_id);
     assert_eq!(lines[0]["text"], "Fresh line");
+}
+
+#[test]
+fn lists_characters_and_returns_empty_array_when_none() {
+    let fixture = Fixture::new();
+    let path = fixture.0.to_str().expect("UTF-8 path");
+    let empty = exchange(&[request(1, "tools/call", json!({"name": "lorecraft_list_characters", "arguments": {"path": path}}))]);
+    assert_eq!(empty[0]["result"]["isError"], false, "{}", empty[0]);
+    assert_eq!(content(&empty[0])["characters"].as_array().expect("characters").len(), 0);
+
+    let mut project = storage::read_project(&fixture.0).expect("read fixture");
+    let alice_id = project.add_character(Character { name: "Alice".into(), role: "Protagonist".into(), ..Default::default() });
+    let bob_id = project.add_character(Character { name: "Bob".into(), role: "Rival".into(), ..Default::default() });
+    storage::save_project(&fixture.0, &project).expect("save fixture");
+    let responses = exchange(&[request(1, "tools/call", json!({"name": "lorecraft_list_characters", "arguments": {"path": path}}))]);
+    assert_eq!(responses[0]["result"]["isError"], false, "{}", responses[0]);
+    let characters = content(&responses[0])["characters"].as_array().expect("characters").clone();
+    assert_eq!(characters.len(), 2);
+    let alice = characters.iter().find(|character| character["id"] == alice_id).expect("Alice");
+    assert_eq!(alice["name"], "Alice");
+    assert_eq!(alice["role"], "Protagonist");
+    assert!(alice.get("vars").is_some());
+    assert!(alice.get("age").is_some());
+    let bob = characters.iter().find(|character| character["id"] == bob_id).expect("Bob");
+    assert_eq!(bob["name"], "Bob");
+    assert_eq!(bob["role"], "Rival");
+}
+
+#[test]
+fn get_node_exposes_dialogue_lines_speaker_and_note_metadata() {
+    let fixture = Fixture::new();
+    let mut project = storage::read_project(&fixture.0).expect("read fixture");
+    let character_id = project.add_character(Character { name: "Alice".into(), ..Default::default() });
+    let dialogue_id = project.add_node(NodeKind::Dialogue, "Conversation", [0.0, 0.0]);
+    {
+        let node = project.node_mut(dialogue_id).expect("dialogue node");
+        node.speaker_id = Some(character_id);
+        node.dialogue_lines = vec![DialogueLine { speaker_id: Some(character_id), text: "Hello".into() }];
+        node.lore_note = Some("World lore".into());
+        node.gameplay_note = Some("Quest hook".into());
+        node.reference_note = Some("See chapter 2".into());
+    }
+    storage::save_project(&fixture.0, &project).expect("save fixture");
+    let path = fixture.0.to_str().expect("UTF-8 path");
+    let responses = exchange(&[request(1, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": dialogue_id}}))]);
+    assert_eq!(responses[0]["result"]["isError"], false, "{}", responses[0]);
+    let node = content(&responses[0]);
+    assert_eq!(node["speaker_id"], character_id);
+    let lines = node["dialogue_lines"].as_array().expect("dialogue_lines");
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["speaker_id"], character_id);
+    assert_eq!(lines[0]["text"], "Hello");
+    assert_eq!(node["lore_note"], "World lore");
+    assert_eq!(node["gameplay_note"], "Quest hook");
+    assert_eq!(node["reference_note"], "See chapter 2");
+    assert!(node["state_changes"].is_array());
+    assert!(node.get("option_mode").is_some());
+    assert!(node.get("redirect_target").is_some());
+    let outputs = node["outputs"].as_array().expect("outputs");
+    assert!(outputs.iter().all(|output| output.get("label").is_some()));
 }
 
 #[test]

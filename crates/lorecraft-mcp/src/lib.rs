@@ -35,7 +35,12 @@ impl AccessMode {
     /// Returns `true` when `tool` is exposed and callable in this mode.
     pub fn allows(self, tool: &str) -> bool {
         match tool {
-            "lorecraft_validate" | "lorecraft_stats" | "lorecraft_export" | "lorecraft_list_nodes" | "lorecraft_get_node" => true,
+            "lorecraft_validate"
+            | "lorecraft_stats"
+            | "lorecraft_export"
+            | "lorecraft_list_nodes"
+            | "lorecraft_get_node"
+            | "lorecraft_list_characters" => true,
             "lorecraft_add_comment" => matches!(self, Self::CommentOnly | Self::Full),
             "lorecraft_create_node" | "lorecraft_update_node" | "lorecraft_delete_node" => self == Self::Full,
             _ => false,
@@ -135,6 +140,13 @@ impl ServerState {
                 let project = storage::read_project(&path)?;
                 let node = project.node(args.node_id).ok_or_else(|| format!("Node not found: {}", args.node_id))?;
                 serde_json::to_value(node).map_err(|e| format!("Node serialization failed: {e}"))
+            }
+            "lorecraft_list_characters" => {
+                let args: PathArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
+                let path = self.resolve_allowed_path(&args.path)?;
+                let project = storage::read_project(&path)?;
+                let characters = serde_json::to_value(&project.characters).map_err(|e| format!("Characters serialization failed: {e}"))?;
+                Ok(json!({"characters": characters}))
             }
             "lorecraft_add_comment" => {
                 let args: AddCommentArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
@@ -328,6 +340,7 @@ impl ServerState {
                         | "lorecraft_export"
                         | "lorecraft_list_nodes"
                         | "lorecraft_get_node"
+                        | "lorecraft_list_characters"
                         | "lorecraft_add_comment"
                         | "lorecraft_create_node"
                         | "lorecraft_update_node"
@@ -407,6 +420,12 @@ fn tools(mode: AccessMode) -> Value {
                 }),
                 json!(["path", "node_id"])
             ),
+            "annotations": read_annotations
+        },
+        {
+            "name": "lorecraft_list_characters",
+            "description": "List all Story Bible characters in a LoreCraft project with their metadata.",
+            "inputSchema": schema(json!({"path": path}), json!(["path"])),
             "annotations": read_annotations
         },
         {
@@ -648,9 +667,9 @@ mod tests {
                 .map(|tools| tools.iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect::<Vec<_>>())
                 .unwrap_or_default()
         };
-        assert_eq!(names(AccessMode::ReadOnly).len(), 5);
-        assert_eq!(names(AccessMode::CommentOnly).len(), 6);
-        assert_eq!(names(AccessMode::Full).len(), 9);
+        assert_eq!(names(AccessMode::ReadOnly).len(), 6);
+        assert_eq!(names(AccessMode::CommentOnly).len(), 7);
+        assert_eq!(names(AccessMode::Full).len(), 10);
         assert!(!names(AccessMode::ReadOnly).iter().any(|name| name == "lorecraft_add_comment"));
         assert!(names(AccessMode::CommentOnly).iter().any(|name| name == "lorecraft_add_comment"));
     }

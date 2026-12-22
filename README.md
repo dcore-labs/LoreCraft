@@ -19,7 +19,7 @@ LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. v0.2.0
 - **`Focus v2` (`F11`)** — Distraction-free `Single` & centered `Flow` chapter editing, dedicated `TitlePage` view, quick `+ Scene` / `+ Dialogue`, and Unicode/Cyrillic `Ctrl` word editing.
 - **Project editing** — Undo and redo with `Ctrl+Z` and `Ctrl+Y`. Atomic saves, `.bak` backups, and crash recovery protect project files.
 - **Appearance** — Choose Dark or Paper light themes and English or Russian UI localization.
-- **Read/write `lorecraft-mcp` & `lorecraft-cli`** — 9 MCP tools (`validate`, `stats`, `export`, plus `list_nodes`, `get_node`, `add_comment`, `create_node`, `update_node`, `delete_node`) and a robust CLI for automation and validation.
+- **Read/write `lorecraft-mcp` & `lorecraft-cli`** — 10 MCP tools (`validate`, `stats`, `export`, plus `list_nodes`, `get_node`, `list_characters`, `add_comment`, `create_node`, `update_node`, `delete_node`) and a robust CLI for automation and validation.
 - **Exports** — Generate clean Fountain, lossless project JSON, typed engine JSON, Markdown, or plain text.
 
 <p align="center">
@@ -46,7 +46,7 @@ LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. v0.2.0
 | `crates/lorecraft-core` | Pure Rust domain, layout, validation, and export library |
 | `crates/lorecraft-ui` | Native eframe/egui desktop app, with `lorecraft` as its default binary |
 | `crates/lorecraft-cli` | Command-line validation, statistics, and export |
-| `crates/lorecraft-mcp` | Read/write stdio MCP server exposing 9 tools for inspection and editing |
+| `crates/lorecraft-mcp` | Read/write stdio MCP server exposing 10 tools for inspection and editing |
 
 ## Quick Start
 
