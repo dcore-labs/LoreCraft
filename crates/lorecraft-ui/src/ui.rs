@@ -7,6 +7,29 @@ use crate::welcome;
 use eframe::egui;
 use std::time::{Duration, Instant};
 
+const MAX_VISIBLE_PRIMARY_OPTION_CHIPS: usize = 3;
+
+type PrimaryOptionChip = (u64, u64, String, String);
+
+fn split_primary_option_chips(chips: &[PrimaryOptionChip]) -> (&[PrimaryOptionChip], &[PrimaryOptionChip]) {
+    let visible = chips.len().min(MAX_VISIBLE_PRIMARY_OPTION_CHIPS);
+    chips.split_at(visible)
+}
+
+fn show_primary_option_chip(ui: &mut egui::Ui, app: &mut LoreCraftApp, palette: crate::theme::Palette, chip: &PrimaryOptionChip) {
+    let (choice_id, primary_id, label, hover_text) = chip;
+    let kind = app.project.node(*primary_id).map(|node| node.kind).unwrap_or(crate::graph::NodeKind::Option);
+    let fill = palette.node_color(kind);
+    let text_color = palette.header_text_color(kind);
+    let response = ui
+        .add(egui::Button::new(egui::RichText::new(label).color(text_color)).fill(fill).stroke(egui::Stroke::new(1.0_f32, palette.border)))
+        .on_hover_text(hover_text);
+    if response.clicked() {
+        let target = if kind == crate::graph::NodeKind::Option { *primary_id } else { *choice_id };
+        app.select_and_center(target);
+    }
+}
+
 fn project_tab_name(app: &LoreCraftApp) -> String {
     if let Some(name) = app.project_path.as_ref().and_then(|path| path.file_name()).and_then(|name| name.to_str()) {
         return name.to_string();
@@ -138,7 +161,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 ui.separator();
                 ui.add_sized(
                     [ui.available_width(), 18.0],
-                    egui::Label::new(egui::RichText::new(&app.project.project_name).small().weak()).truncate(),
+                    egui::Label::new(egui::RichText::new(&app.project.project_name).small().color(crate::theme::palette(ctx).muted)).truncate(),
                 );
                 if let Some(action) = crate::tree::show(ui, &app.project, app.active_id, app.lang, &mut app.collapsed_nodes, app.reading_mode) {
                     match action {
@@ -200,7 +223,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     });
 
     // Effects footer: active mode chips and persistent canonical primary-option chips.
-    let primary_option_chips: Vec<(u64, u64, String, String)> = app
+    let primary_option_chips: Vec<PrimaryOptionChip> = app
         .project
         .nodes
         .iter()
@@ -383,21 +406,19 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                             if (has_mode_chip || has_audio_chip) && !primary_option_chips.is_empty() {
                                 ui.separator();
                             }
-                            for (choice_id, primary_id, label, hover_text) in &primary_option_chips {
-                                let kind = app.project.node(*primary_id).map(|node| node.kind).unwrap_or(crate::graph::NodeKind::Option);
-                                let fill = palette.node_color(kind);
-                                let text_color = palette.header_text_color(kind);
-                                let chip = ui
-                                    .add(
-                                        egui::Button::new(egui::RichText::new(label).color(text_color))
-                                            .fill(fill)
-                                            .stroke(egui::Stroke::new(1.0_f32, palette.border)),
-                                    )
-                                    .on_hover_text(hover_text);
-                                if chip.clicked() {
-                                    let target = if kind == crate::graph::NodeKind::Option { *primary_id } else { *choice_id };
-                                    app.select_and_center(target);
-                                }
+                            let (visible_chips, hidden_chips) = split_primary_option_chips(&primary_option_chips);
+                            for chip in visible_chips {
+                                show_primary_option_chip(ui, app, palette, chip);
+                            }
+                            if !hidden_chips.is_empty() {
+                                let more_tooltip = t(app.lang, "effects.more_canonical_options");
+                                let more = ui.menu_button(format!("+{}", hidden_chips.len()), |ui| {
+                                    ui.set_min_width(180.0);
+                                    for chip in hidden_chips {
+                                        show_primary_option_chip(ui, app, palette, chip);
+                                    }
+                                });
+                                more.response.on_hover_text(more_tooltip);
                             }
                         });
                     });
@@ -450,5 +471,18 @@ mod tests {
         assert_eq!(project_tab_name(&app), "My First Story");
         app.project_path = Some(std::path::PathBuf::from("/tmp/saved_story.lorecraft"));
         assert_eq!(project_tab_name(&app), "saved_story.lorecraft");
+    }
+
+    #[test]
+    fn effects_footer_keeps_three_option_chips_and_collapses_the_rest() {
+        let chips: Vec<PrimaryOptionChip> = (0..5).map(|id| (id, id + 10, format!("Option {id}"), String::new())).collect();
+        let (visible, hidden) = split_primary_option_chips(&chips);
+        assert_eq!(visible.len(), 3);
+        assert_eq!(hidden.len(), 2);
+        assert_eq!(visible.iter().map(|chip| chip.0).collect::<Vec<_>>(), vec![0, 1, 2]);
+        assert_eq!(hidden.iter().map(|chip| chip.0).collect::<Vec<_>>(), vec![3, 4]);
+        let (visible, hidden) = split_primary_option_chips(&chips[..2]);
+        assert_eq!(visible.len(), 2);
+        assert!(hidden.is_empty());
     }
 }

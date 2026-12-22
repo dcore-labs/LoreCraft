@@ -112,20 +112,23 @@ pub fn show_wing(
     };
     let mut header_rect = rect;
     let mut body_rect = rect;
+    let header_kind = if gameplay {
+        NodeKind::Quest
+    } else if lore {
+        NodeKind::Lore
+    } else {
+        NodeKind::TitlePage
+    };
+    let header_text_color = crate::theme::palette(ui.ctx()).header_text_color(header_kind);
     let response = ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
         egui::Frame::NONE.fill(body_color).stroke(egui::Stroke::NONE).show(ui, |ui| {
             ui.set_min_width(rect.width());
             ui.set_max_width(rect.width());
             let header = egui::Frame::NONE.fill(color).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
-                let mut label = egui::RichText::new(title)
-                    .font(egui::FontId::proportional(12.0 * RENDER_SCALE))
-                    .color(crate::theme::palette(ui.ctx()).header_text_color(NodeKind::TitlePage));
+                let label = egui::RichText::new(title).font(egui::FontId::proportional(12.0 * RENDER_SCALE)).color(header_text_color);
                 if gameplay || lore {
                     ui.set_min_width(rect.width() - 16.0);
                     ui.set_max_width(rect.width() - 16.0);
-                }
-                if gameplay {
-                    label = label.color(crate::theme::palette(ui.ctx()).text);
                 }
                 ui.add(egui::Label::new(label));
                 if gameplay {

@@ -3,6 +3,7 @@ use crate::characters::{Character, StateVar, ICON_SIZE};
 use eframe::egui;
 
 pub fn render_panel(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
+    let palette = crate::theme::palette(ui.ctx());
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         if ui.small_button(crate::i18n::t(app.lang, "characters.add")).clicked() {
             let id = app.project.add_character(Character {
@@ -27,9 +28,9 @@ pub fn render_panel(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                 let row_w = (ui.available_width() - 30.0).max(20.0);
                 let (row_rect, row_response) = ui.allocate_exact_size(egui::vec2(row_w, 22.0), egui::Sense::click());
                 if app.selected_character == Some(character.id) {
-                    ui.painter().rect_filled(row_rect, 3.0, egui::Color32::from_rgb(45, 98, 165));
+                    ui.painter().rect_filled(row_rect, 3.0, palette.selected);
                 } else if row_response.hovered() {
-                    ui.painter().rect_filled(row_rect, 3.0, egui::Color32::from_rgb(38, 43, 53));
+                    ui.painter().rect_filled(row_rect, 3.0, palette.hover);
                 }
                 let icon_rect = egui::Rect::from_min_size(row_rect.min + egui::vec2(1.0, 1.0), egui::vec2(20.0, 20.0));
                 if let Some(icon) = character.icon.as_deref().filter(|icon| !character.icon_hidden && icon_has_visible_pixels(icon)) {
@@ -42,8 +43,7 @@ pub fn render_panel(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     );
                 }
                 let name_rect = egui::Rect::from_min_max(egui::pos2(row_rect.left() + 25.0, row_rect.top()), row_rect.right_bottom());
-                let name_color =
-                    if app.selected_character == Some(character.id) { egui::Color32::WHITE } else { egui::Color32::from_rgb(205, 211, 222) };
+                let name_color = palette.text;
                 ui.painter().with_clip_rect(name_rect).text(
                     name_rect.left_center(),
                     egui::Align2::LEFT_CENTER,

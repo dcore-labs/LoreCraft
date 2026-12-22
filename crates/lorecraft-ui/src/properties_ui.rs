@@ -122,7 +122,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         ui.heading(t(app.lang, "props.title"));
         ui.separator();
         ui.label(t(app.lang, "props.no_document"));
-        ui.label(egui::RichText::new(t(app.lang, "props.create_open")).small().weak());
+        ui.label(egui::RichText::new(t(app.lang, "props.create_open")).small().color(theme::palette(ui.ctx()).muted));
         return;
     }
     ui.heading(t(app.lang, "props.title"));

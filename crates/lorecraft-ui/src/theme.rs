@@ -25,6 +25,7 @@ pub struct Palette {
     pub muted: Color32,
     pub grid: Color32,
     pub accent: Color32,
+    pub on_accent: Color32,
     pub selected: Color32,
     pub chapter_row: Color32,
     pub hover: Color32,
@@ -49,6 +50,7 @@ impl Palette {
                 muted: Color32::from_rgb(170, 178, 192),
                 grid: Color32::from_rgb(38, 41, 49),
                 accent: ACCENT,
+                on_accent: Color32::WHITE,
                 selected: Color32::from_rgb(45, 56, 75),
                 chapter_row: Color32::from_rgb(36, 42, 62),
                 hover: Color32::from_rgb(35, 39, 48),
@@ -69,6 +71,7 @@ impl Palette {
                 muted: Color32::from_rgb(94, 87, 76),
                 grid: Color32::from_rgb(226, 219, 207),
                 accent: Color32::from_rgb(36, 93, 158),
+                on_accent: Color32::WHITE,
                 selected: Color32::from_rgb(218, 229, 241),
                 chapter_row: Color32::from_rgb(232, 225, 209),
                 hover: Color32::from_rgb(237, 231, 219),
@@ -121,20 +124,22 @@ pub fn palette(ctx: &egui::Context) -> Palette {
 pub fn configure_theme(ctx: &egui::Context, mode: ThemeMode) {
     let p = Palette::for_mode(mode);
     let mut visuals = if p.paper { egui::Visuals::light() } else { egui::Visuals::dark() };
+    visuals.override_text_color = Some(p.text);
     visuals.panel_fill = p.panel;
     visuals.window_fill = p.panel;
     visuals.faint_bg_color = p.panel;
     visuals.extreme_bg_color = p.canvas;
-    if p.paper {
-        visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
-        visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
-        visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
-        visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, Color32::WHITE);
-    }
-    visuals.selection.bg_fill = p.accent;
-    visuals.selection.stroke = egui::Stroke::new(1.0_f32, egui::Color32::WHITE);
+    visuals.widgets.noninteractive.weak_bg_fill = p.panel;
+    visuals.widgets.noninteractive.bg_fill = p.panel;
+    visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
+    visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
+    visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
+    visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, p.text);
+    visuals.selection.bg_fill = p.selected;
+    visuals.selection.stroke = egui::Stroke::new(1.0_f32, p.accent);
     visuals.hyperlink_color = p.accent;
-    visuals.widgets.active.bg_fill = p.accent;
+    visuals.widgets.active.bg_fill = p.selected;
+    visuals.widgets.active.weak_bg_fill = p.selected;
     visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, p.accent);
     visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, p.border);
     ctx.set_visuals(visuals);
@@ -232,6 +237,34 @@ mod tests {
             let light = luminance(palette.header_text_color(kind));
             let dark = luminance(palette.node_color(kind));
             assert!((light + 0.05) / (dark + 0.05) >= 4.5, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn both_themes_keep_text_readable_on_surfaces() {
+        for mode in [ThemeMode::Dark, ThemeMode::Paper] {
+            let palette = Palette::for_mode(mode);
+            for surface in [palette.panel, palette.card, palette.canvas, palette.selected] {
+                for color in [palette.text, palette.muted] {
+                    let bg = luminance(surface);
+                    let fg = luminance(color);
+                    let ratio = (bg.max(fg) + 0.05) / (bg.min(fg) + 0.05);
+                    assert!(ratio >= 4.5, "{mode:?} text contrast {ratio}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn app_theme_exposes_strong_text_using_palette_text() {
+        for mode in [ThemeMode::Dark, ThemeMode::Paper] {
+            let palette = Palette::for_mode(mode);
+            let ctx = egui::Context::default();
+            configure_theme(&ctx, mode);
+            let visuals = ctx.style().visuals.clone();
+            assert_eq!(visuals.text_color(), palette.text, "{mode:?}");
+            assert_eq!(visuals.strong_text_color(), palette.text, "{mode:?}");
+            assert_eq!(visuals.widgets.active.text_color(), palette.text, "{mode:?}");
         }
     }
 }

@@ -297,7 +297,8 @@ pub fn show(app: &mut LoreCraftApp, ctx: &egui::Context) {
                             );
                             ui.add_sized([width, 18.0], egui::Label::new(&entry.snippet).truncate());
                             if let Some(meta) = &meta {
-                                ui.add_sized([width, 14.0], egui::Label::new(egui::RichText::new(meta).small().weak()).truncate());
+                                let muted = crate::theme::palette(ui.ctx()).muted;
+                                ui.add_sized([width, 14.0], egui::Label::new(egui::RichText::new(meta).small().color(muted)).truncate());
                             }
                             title
                         })

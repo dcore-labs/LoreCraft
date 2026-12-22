@@ -12,6 +12,7 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     let mut open_clicked = false;
     let mut open_recent: Option<PathBuf> = None;
     let mut preset_clicked: Option<Preset> = None;
+    let palette = theme::palette(ui.ctx());
 
     ui.vertical_centered(|ui| {
         ui.add_space(20.0);
@@ -19,8 +20,8 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
             ui.add(egui::Image::new(tex).max_size(egui::vec2(80.0, 80.0)).corner_radius(14.0));
             ui.add_space(8.0);
         }
-        ui.heading(egui::RichText::new(t(app.lang, "welcome.title")).size(22.0));
-        ui.label(t(app.lang, "welcome.subtitle"));
+        ui.heading(egui::RichText::new(t(app.lang, "welcome.title")).size(22.0).strong().color(palette.text));
+        ui.label(egui::RichText::new(t(app.lang, "welcome.subtitle")).color(palette.muted));
         ui.add_space(12.0);
 
         let main_width = 640.0_f32.min(ui.available_width());
@@ -30,13 +31,14 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                 // Центрирование кнопок "Новый файл" и "Открыть"
                 ui.horizontal(|ui| {
                     ui.add_space(((ui.available_width() - 260.0) * 0.5).max(0.0));
-                    let create_btn = egui::Button::new(egui::RichText::new(t(app.lang, "welcome.new")).color(egui::Color32::WHITE))
-                        .fill(theme::palette(ui.ctx()).accent)
+                    let create_btn = egui::Button::new(egui::RichText::new(t(app.lang, "welcome.new")).color(palette.on_accent))
+                        .fill(palette.accent)
                         .min_size(egui::vec2(150.0, 34.0));
                     if ui.add(create_btn).clicked() {
                         create_clicked = true;
                     }
-                    let open_btn = egui::Button::new(t(app.lang, "welcome.open")).min_size(egui::vec2(150.0, 34.0));
+                    let open_btn =
+                        egui::Button::new(egui::RichText::new(t(app.lang, "welcome.open")).color(palette.text)).min_size(egui::vec2(150.0, 34.0));
                     if ui.add(open_btn).clicked() {
                         open_clicked = true;
                     }
@@ -44,28 +46,30 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
 
                 if !app.recent_files.is_empty() {
                     ui.add_space(16.0);
-                    ui.label(egui::RichText::new(t(app.lang, "welcome.recent")).strong());
+                    ui.label(egui::RichText::new(t(app.lang, "welcome.recent")).strong().color(palette.text));
                     ui.add_space(4.0);
                     for path in app.recent_files.clone() {
                         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("project.lorecraft").to_string();
-                        if ui.button(&name).clicked() {
+                        let recent_btn = egui::Button::new(egui::RichText::new(&name).color(palette.text)).fill(palette.card);
+                        if ui.add(recent_btn).clicked() {
                             open_recent = Some(path.clone());
                         }
-                        ui.label(egui::RichText::new(path.display().to_string()).small().weak());
+                        ui.label(egui::RichText::new(path.display().to_string()).small().color(palette.muted));
                         ui.add_space(6.0);
                     }
                 }
 
                 ui.add_space(16.0);
-                ui.label(egui::RichText::new(t(app.lang, "welcome.quickstart")).strong());
+                ui.label(egui::RichText::new(t(app.lang, "welcome.quickstart")).strong().color(palette.text));
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     let presets = [(Preset::Chronicle, t(app.lang, "welcome.chronicle"))];
                     for (preset, label) in presets {
                         egui::Frame::group(ui.style()).show(ui, |ui| {
-                            let btn = egui::Button::new(format!("{}\n{}", label, t(app.lang, "welcome.template")))
-                                .fill(theme::palette(ui.ctx()).panel)
-                                .min_size(egui::vec2(130.0, 52.0));
+                            let btn =
+                                egui::Button::new(egui::RichText::new(format!("{}\n{}", label, t(app.lang, "welcome.template"))).color(palette.text))
+                                    .fill(palette.card)
+                                    .min_size(egui::vec2(130.0, 52.0));
                             if ui.add(btn).clicked() {
                                 preset_clicked = Some(preset);
                             }
@@ -85,8 +89,8 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         ] {
                             egui::Frame::group(ui.style()).show(ui, |ui| {
                                 ui.set_min_width(110.0);
-                                ui.label(egui::RichText::new(title).strong());
-                                ui.label(egui::RichText::new(text).small().weak());
+                                ui.label(egui::RichText::new(title).strong().color(palette.text));
+                                ui.label(egui::RichText::new(text).small().color(palette.muted));
                             });
                         }
                     });

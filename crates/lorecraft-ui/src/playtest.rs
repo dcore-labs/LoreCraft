@@ -132,9 +132,10 @@ pub fn show(ctx: &egui::Context, project: &LoreCraftProject, state: &mut Playtes
                 let timer = format!("⏱ {:02}:{:02}", elapsed.as_secs() / 60, elapsed.as_secs() % 60);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let step = ui.label(format!("{} {}", t(lang, "playtest.step"), state.history.len() + 1));
-                    let clock = ui.label(egui::RichText::new("⏱").weak());
+                    let palette = crate::theme::palette(ui.ctx());
+                    let clock = ui.label(egui::RichText::new("⏱").color(palette.muted));
                     if step.hovered() || clock.hovered() || ui.rect_contains_pointer(ui.min_rect()) {
-                        ui.label(egui::RichText::new(timer).weak());
+                        ui.label(egui::RichText::new(timer).color(palette.muted));
                     }
                 });
             });
