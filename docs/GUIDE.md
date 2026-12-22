@@ -9,6 +9,7 @@ LoreCraft is a pure-Rust, offline narrative editor for game writers and worldbui
 3. Build the main narrative in order: `TitlePage` -> `Chapter` -> `Scene` -> `Dialogue`, `Choice`, or `Quest`.
 4. Use `Choice` options to route the story, add side content when needed, and attach notes or media to any node.
 5. Save with `Ctrl+S`. Undo and redo with `Ctrl+Z` and `Ctrl+Y`.
+6. Press `Ctrl+K` (or `Cmd+K` on macOS) to open the Command Palette and jump to any node or core action.
 
 ## The 3-axis model
 
@@ -39,9 +40,15 @@ Toggle **Show Structure** to reveal the project's organization across the three 
 - Store assets in a sibling `<stem>_assets/` directory next to the project file (for example, `story_assets/` for `story.lorecraft`), and reference them with relative paths.
 - Audio materials can be played directly from the editor using the built-in player.
 
+## Canvas navigation
+
+- **Command Palette** (`Ctrl+K` / `Cmd+K`): jump to any node or run a core action; also linked from `Help`.
+- **Comment review**: use Next / Previous Comment from the `View` menu or Command Palette to step through comments with wrap-around.
+- **Minimap**: toggle `View -> Minimap` for a bottom-right interactive overview of the project graph. The minimap hides in Focus Mode.
+
 ## Effects footer
 
-The status footer shows active modes, the canonical route of the current node, and which audio material is currently playing.
+The status footer shows active modes, the canonical route of the current node, and which audio material is currently playing. It displays up to 3 canonical `Option` chips directly and collapses extras under a clickable `+N` menu.
 
 ## Playtest and Reading Mode
 
