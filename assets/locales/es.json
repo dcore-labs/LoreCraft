@@ -179,6 +179,7 @@
   "help.focus": "Modo de enfoque: F11",
   "help.reading": "Modo de lectura: Vista → Modo de lectura",
   "help.save": "Ctrl+S: guardar  |  Ctrl+Z: deshacer  |  Ctrl+Y: rehacer",
+  "help.command_palette": "Paleta de comandos [Ctrl+K]",
   "status.bar": "Espacio + clic izquierdo: mover lienzo  |  Rueda: zoom  |  Ctrl+S: guardar",
   "autosave.title": "Borrador sin guardar encontrado",
   "autosave.prompt": "Hay un borrador de recuperación disponible. ¿Restaurarlo?",

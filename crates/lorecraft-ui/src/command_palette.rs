@@ -165,6 +165,24 @@ pub fn run_action(app: &mut LoreCraftApp, action: PaletteAction, ctx: &egui::Con
     }
 }
 
+pub fn open(app: &mut LoreCraftApp, ctx: &egui::Context) {
+    app.command_palette_open = true;
+    app.command_palette_query.clear();
+    app.command_palette_selected = 0;
+    ctx.request_repaint();
+}
+
+pub fn toggle(app: &mut LoreCraftApp, ctx: &egui::Context) {
+    if app.command_palette_open {
+        app.command_palette_open = false;
+        app.command_palette_query.clear();
+        app.command_palette_selected = 0;
+        ctx.request_repaint();
+    } else {
+        open(app, ctx);
+    }
+}
+
 pub fn show(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if !app.command_palette_open {
         return;

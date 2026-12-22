@@ -179,6 +179,7 @@
   "help.focus": "Focus Mode: F11",
   "help.reading": "Reading Mode: View → Reading Mode",
   "help.save": "Ctrl+S: Save  |  Ctrl+Z: Undo  |  Ctrl+Y: Redo",
+  "help.command_palette": "Command Palette [Ctrl+K]",
   "status.bar": "Space + LMB: move canvas  |  Wheel: zoom  |  Ctrl+S: save",
   "autosave.title": "Unsaved Draft Found",
   "autosave.prompt": "A recovery draft is available. Restore it?",

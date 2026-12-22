@@ -172,11 +172,27 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 });
             });
             ui.menu_button(crate::i18n::t(app.lang, "menu.help"), |ui| {
+                let palette = theme::palette(ui.ctx());
+                let command_palette_label = crate::i18n::t(app.lang, "help.command_palette");
+                let command_palette_enabled = app.screen == Screen::Editor && app.has_open_project;
+                let command_palette_button = egui::Button::new(egui::RichText::new(command_palette_label).color(if command_palette_enabled {
+                    palette.text
+                } else {
+                    palette.muted
+                }))
+                .fill(palette.inset)
+                .stroke(egui::Stroke::new(1.0_f32, palette.border));
+                if ui.add_enabled(command_palette_enabled, command_palette_button).clicked() {
+                    crate::command_palette::open(app, ui.ctx());
+                    ui.close_menu();
+                }
+                ui.separator();
                 ui.label(crate::i18n::t(app.lang, "help.pan"));
                 ui.label(crate::i18n::t(app.lang, "help.zoom"));
                 ui.label(crate::i18n::t(app.lang, "help.edit"));
                 ui.label(crate::i18n::t(app.lang, "help.focus"));
                 ui.label(crate::i18n::t(app.lang, "help.reading"));
+                ui.label(crate::i18n::t(app.lang, "help.command_palette"));
                 ui.label(crate::i18n::t(app.lang, "help.save"));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

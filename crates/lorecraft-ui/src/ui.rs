@@ -90,10 +90,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
         }
     }
     if app.screen == Screen::Editor && app.has_open_project && cmd_k {
-        app.command_palette_open = !app.command_palette_open;
-        app.command_palette_query.clear();
-        app.command_palette_selected = 0;
-        ctx.request_repaint();
+        crate::command_palette::toggle(app, ctx);
     }
     if close_requested && app.is_dirty() && !app.allow_close {
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);

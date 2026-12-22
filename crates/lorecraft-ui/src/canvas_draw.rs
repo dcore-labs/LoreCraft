@@ -25,17 +25,26 @@ pub fn draw_grid(painter: &egui::Painter, rect: egui::Rect, scale: f32, origin: 
     }
 }
 
-/// Плавная вертикальная кривая Безье сверху вниз + стрелка у входа.
-pub fn draw_curve(painter: &egui::Painter, from: egui::Pos2, to: egui::Pos2, color: egui::Color32, thickness: f32) {
+/// Build the path for a node connector. Vertically aligned ports stay on a
+/// straight vertical spine link; ports on different horizontal lanes route as
+/// a crisp vertical-horizontal-vertical orthogonal elbow.
+pub fn orthogonal_edge_points(from: egui::Pos2, to: egui::Pos2) -> Vec<egui::Pos2> {
     if (to.x - from.x).abs() < 2.0 {
-        painter.line_segment([from, to], egui::Stroke::new(thickness, color));
-        draw_arrow(painter, to, color, thickness);
-        return;
+        return vec![from, to];
     }
-    let dy = ((to.y - from.y).abs() * 0.5).clamp(30.0, 160.0);
-    let pts = [from, egui::pos2(from.x, from.y + dy), egui::pos2(to.x, to.y - dy), to];
-    let shape = egui::epaint::CubicBezierShape::from_points_stroke(pts, false, egui::Color32::TRANSPARENT, egui::Stroke::new(thickness, color));
-    painter.add(shape);
+    let mid_y = (from.y + to.y) * 0.5;
+    vec![from, egui::pos2(from.x, mid_y), egui::pos2(to.x, mid_y), to]
+}
+
+/// Draw a vertical or orthogonal connector from source to target + arrow at the input.
+pub fn draw_curve(painter: &egui::Painter, from: egui::Pos2, to: egui::Pos2, color: egui::Color32, thickness: f32) {
+    let points = orthogonal_edge_points(from, to);
+    let stroke = egui::Stroke::new(thickness, color);
+    for segment in points.windows(2) {
+        if let [start, end] = segment {
+            painter.line_segment([*start, *end], stroke);
+        }
+    }
     draw_arrow(painter, to, color, thickness);
 }
 
@@ -85,4 +94,36 @@ fn draw_arrow_left(painter: &egui::Painter, tip: egui::Pos2, color: egui::Color3
     let right = tip + egui::vec2(-8.0 * arrow_scale, 5.0 * arrow_scale);
     painter.line_segment([tip, left], egui::Stroke::new(thickness, color));
     painter.line_segment([tip, right], egui::Stroke::new(thickness, color));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::orthogonal_edge_points;
+    use eframe::egui;
+
+    #[test]
+    fn aligned_vertical_edge_stays_straight() {
+        let from = egui::pos2(120.0, 80.0);
+        let to = egui::pos2(120.0, 260.0);
+        let points = orthogonal_edge_points(from, to);
+        assert_eq!(points, vec![from, to]);
+    }
+
+    #[test]
+    fn offset_converging_edge_routes_orthogonally() {
+        let from = egui::pos2(320.0, 180.0);
+        let to = egui::pos2(120.0, 360.0);
+        let points = orthogonal_edge_points(from, to);
+        assert_eq!(points.len(), 4);
+        assert_eq!(points.first(), Some(&from));
+        assert_eq!(points.last(), Some(&to));
+        let mid_y = (from.y + to.y) * 0.5;
+        assert_eq!(points[1], egui::pos2(from.x, mid_y));
+        assert_eq!(points[2], egui::pos2(to.x, mid_y));
+        for segment in points.windows(2) {
+            let dx = (segment[1].x - segment[0].x).abs();
+            let dy = (segment[1].y - segment[0].y).abs();
+            assert!(dx < 0.001 || dy < 0.001, "every segment must be axis-aligned");
+        }
+    }
 }
