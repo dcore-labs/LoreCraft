@@ -142,6 +142,7 @@
   "create.dialogue": "Разговор или последовательность выборов.",
   "create.end": "Финал, завершающий сюжет.",
   "tree.delete": "Удалить",
+  "delete.orphaned_warning": "Предупреждение: {count} последующих узлов остались без входящих связей.",
   "tree.already_above": "уже выше",
   "focus.mode.single": "Один",
   "focus.mode.flow": "Поток",

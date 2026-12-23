@@ -188,6 +188,7 @@ impl LoreCraftApp {
         if !self.project.can_delete_node(id) {
             return;
         }
+        let orphaned = self.project.orphaned_nodes_after_delete(id);
         self.history.record(&self.project, self.active_id);
         if !self.project.delete_node(id) {
             return;
@@ -202,6 +203,9 @@ impl LoreCraftApp {
         crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
         self.active_id = self.project.nodes.first().map(|n| n.id);
         self.history.record(&self.project, self.active_id);
+        if !orphaned.is_empty() {
+            self.status_msg = crate::i18n::t(self.lang, "delete.orphaned_warning").replace("{count}", &orphaned.len().to_string());
+        }
     }
 
     pub fn active_node(&self) -> Option<&GraphNode> {

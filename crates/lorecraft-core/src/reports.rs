@@ -57,6 +57,7 @@ impl fmt::Display for Diagnostic {
             DiagnosticKind::MissingJumpTarget => "Jump has no target",
             DiagnosticKind::DanglingJumpTarget => "Jump points to a missing node",
             DiagnosticKind::JumpHasOutputs => "Jump has outgoing ports",
+            DiagnosticKind::OrphanedNode => "Node has no incoming connection after deletion",
         };
         write!(formatter, "{message}")?;
         if let Some(id) = self.node_id {

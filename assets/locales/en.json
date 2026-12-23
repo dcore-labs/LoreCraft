@@ -142,6 +142,7 @@
   "create.dialogue": "A conversation or choice sequence.",
   "create.end": "A story ending that closes the plot.",
   "tree.delete": "Delete",
+  "delete.orphaned_warning": "Warning: {count} downstream node(s) are now orphaned with no incoming connection.",
   "tree.already_above": "already above",
   "focus.mode.single": "Single",
   "focus.mode.flow": "Flow",

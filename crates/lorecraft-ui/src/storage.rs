@@ -1,8 +1,11 @@
 use lorecraft_core::graph::{LoreCraftProject, MaterialKind};
 pub use lorecraft_core::storage::*;
+use std::ffi::OsStr;
 use std::fs;
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Snapshot of a project file's size and modification time on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,56 +59,196 @@ pub fn material_file_filters(kind: MaterialKind) -> Vec<MaterialFileFilter> {
 }
 
 const RECENT_FILE: &str = "lorecraft_recent.json";
-pub const AUTOSAVE_FILE: &str = "lorecraft_autosave.lorecraft";
-const AUTOSAVE_PATH_FILE: &str = "lorecraft_autosave.path";
 
-pub fn write_autosave(project: &LoreCraftProject, source_path: Option<&Path>) -> Result<(), String> {
-    let path = Path::new(AUTOSAVE_FILE);
-    let temporary = Path::new("lorecraft_autosave.tmp");
-    let backup = Path::new("lorecraft_autosave.bak");
-    let json = serde_json::to_string_pretty(project).map_err(|e| format!("Serialization failed: {e}"))?;
-    fs::write(temporary, json).map_err(|e| format!("Autosave write failed: {e}"))?;
-    if path.exists() {
-        if backup.exists() {
-            fs::remove_file(backup).map_err(|e| format!("Backup cleanup failed: {e}"))?;
-        }
-        fs::rename(path, backup).map_err(|e| format!("Autosave backup failed: {e}"))?;
+fn hash_path(value: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in value.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    if let Err(error) = fs::rename(temporary, path) {
-        if backup.exists() {
-            let _ = fs::rename(backup, path);
+    hash
+}
+
+fn canonical_path_key(path: &Path) -> String {
+    let resolved = path.canonicalize().unwrap_or_else(|_| {
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::env::current_dir().map(|cwd| cwd.join(path)).unwrap_or_else(|_| path.to_path_buf())
         }
-        return Err(format!("Autosave replacement failed: {error}"));
+    });
+    resolved.to_string_lossy().into_owned()
+}
+
+fn autosave_slot_name(source_path: Option<&Path>) -> String {
+    match source_path {
+        Some(path) => format!("autosave-{:016x}.lorecraft", hash_path(&canonical_path_key(path))),
+        None => "autosave-unsaved.lorecraft".to_string(),
     }
-    let _ = fs::remove_file(backup);
+}
+
+fn autosave_sidecar_path(project_path: &Path) -> PathBuf {
+    let name = project_path.file_name().map(|value| value.to_string_lossy().into_owned()).unwrap_or_default();
+    let base = name.strip_suffix(".bak").unwrap_or(&name);
+    let base = base.strip_suffix(".lorecraft").unwrap_or(base);
+    project_path.with_file_name(format!("{base}.path"))
+}
+
+fn resolve_autosave_dir(local_appdata: Option<&OsStr>, xdg_data_home: Option<&OsStr>, home: Option<&OsStr>, temp_dir: &Path) -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = (xdg_data_home, home);
+        if let Some(base) = local_appdata.filter(|value| !value.is_empty()) {
+            return PathBuf::from(base).join("LoreCraft").join("autosave");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (local_appdata, xdg_data_home);
+        if let Some(base) = home.filter(|value| !value.is_empty()) {
+            return PathBuf::from(base).join("Library").join("Application Support").join("LoreCraft").join("autosave");
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = (local_appdata, home);
+        if let Some(base) = xdg_data_home.filter(|value| !value.is_empty()) {
+            return PathBuf::from(base).join("lorecraft").join("autosave");
+        }
+        if let Some(base) = home.filter(|value| !value.is_empty()) {
+            return PathBuf::from(base).join(".local").join("share").join("lorecraft").join("autosave");
+        }
+    }
+    temp_dir.join("lorecraft").join("autosave")
+}
+
+/// Returns the dedicated user data directory used for autosave drafts.
+pub fn autosave_dir() -> PathBuf {
+    let local_appdata = std::env::var_os("LOCALAPPDATA");
+    let xdg_data_home = std::env::var_os("XDG_DATA_HOME");
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    resolve_autosave_dir(local_appdata.as_deref(), xdg_data_home.as_deref(), home.as_deref(), &std::env::temp_dir())
+}
+
+fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let Some(name) = path.file_name() else {
+        return Err("Autosave path has no file name".to_string());
+    };
+    let mut temp_name = name.to_os_string();
+    temp_name.push(format!(".tmp-{}-{}", std::process::id(), SEQUENCE.fetch_add(1, Ordering::Relaxed)));
+    let temporary = path.with_file_name(temp_name);
+    let mut backup_name = name.to_os_string();
+    backup_name.push(".bak");
+    let backup = path.with_file_name(backup_name);
+    let result = (|| {
+        let mut file = fs::File::create(&temporary).map_err(|e| format!("Autosave write failed: {e}"))?;
+        file.write_all(data).map_err(|e| format!("Autosave write failed: {e}"))?;
+        file.sync_all().map_err(|e| format!("Autosave sync failed: {e}"))?;
+        drop(file);
+        if path.exists() {
+            if backup.exists() {
+                fs::remove_file(&backup).map_err(|e| format!("Backup cleanup failed: {e}"))?;
+            }
+            fs::rename(path, &backup).map_err(|e| format!("Autosave backup failed: {e}"))?;
+        }
+        if let Err(error) = fs::rename(&temporary, path) {
+            if backup.exists() {
+                let _ = fs::rename(&backup, path);
+            }
+            return Err(format!("Autosave replacement failed: {error}"));
+        }
+        let _ = fs::remove_file(&backup);
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+fn write_autosave_in(directory: &Path, project: &LoreCraftProject, source_path: Option<&Path>) -> Result<(), String> {
+    fs::create_dir_all(directory).map_err(|e| format!("Autosave directory creation failed: {e}"))?;
+    let json = serde_json::to_vec_pretty(project).map_err(|e| format!("Serialization failed: {e}"))?;
+    let path = directory.join(autosave_slot_name(source_path));
+    write_atomic(&path, &json)?;
+    let sidecar = autosave_sidecar_path(&path);
     if let Some(source_path) = source_path {
-        fs::write(AUTOSAVE_PATH_FILE, source_path.to_string_lossy().as_ref()).map_err(|e| format!("Autosave path write failed: {e}"))?;
+        write_atomic(&sidecar, source_path.to_string_lossy().as_bytes()).map_err(|e| format!("Autosave path write failed: {e}"))?;
     } else {
-        let _ = fs::remove_file(AUTOSAVE_PATH_FILE);
+        let _ = fs::remove_file(&sidecar);
     }
     Ok(())
 }
 
-pub fn autosave_exists() -> bool {
-    Path::new(AUTOSAVE_FILE).is_file() || Path::new("lorecraft_autosave.bak").is_file()
+fn find_latest_autosave_in(directory: &Path) -> Option<PathBuf> {
+    let mut candidates: Vec<(SystemTime, PathBuf)> = Vec::new();
+    let entries = fs::read_dir(directory).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+            continue;
+        };
+        if !(name.ends_with(".lorecraft") || name.ends_with(".lorecraft.bak")) || !path.is_file() {
+            continue;
+        }
+        let modified = entry.metadata().and_then(|metadata| metadata.modified()).unwrap_or(UNIX_EPOCH);
+        candidates.push((modified, path));
+    }
+    candidates.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
+    candidates.first().map(|(_, path)| path.clone())
 }
 
-pub fn remove_autosave() {
-    let _ = fs::remove_file(AUTOSAVE_FILE);
-    let _ = fs::remove_file("lorecraft_autosave.tmp");
-    let _ = fs::remove_file("lorecraft_autosave.bak");
-    let _ = fs::remove_file(AUTOSAVE_PATH_FILE);
+fn autosave_exists_in(directory: &Path) -> bool {
+    find_latest_autosave_in(directory).is_some()
 }
 
-pub fn load_autosave_source_path() -> Option<PathBuf> {
-    let path = fs::read_to_string(AUTOSAVE_PATH_FILE).ok()?;
+fn remove_autosave_in(directory: &Path) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+            continue;
+        };
+        if name.starts_with("autosave-") && path.is_file() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+fn load_autosave_source_path_in(directory: &Path) -> Option<PathBuf> {
+    let project_path = find_latest_autosave_in(directory)?;
+    let sidecar = autosave_sidecar_path(&project_path);
+    let path = fs::read_to_string(sidecar).ok()?;
     let path = path.trim();
     (!path.is_empty()).then(|| PathBuf::from(path))
 }
 
+fn load_autosave_in(directory: &Path) -> Result<LoreCraftProject, String> {
+    let path = find_latest_autosave_in(directory).ok_or_else(|| "No autosave draft found".to_string())?;
+    load_project(&path)
+}
+
+pub fn write_autosave(project: &LoreCraftProject, source_path: Option<&Path>) -> Result<(), String> {
+    write_autosave_in(&autosave_dir(), project, source_path)
+}
+
+pub fn autosave_exists() -> bool {
+    autosave_exists_in(&autosave_dir())
+}
+
+pub fn remove_autosave() {
+    remove_autosave_in(&autosave_dir());
+}
+
+pub fn load_autosave_source_path() -> Option<PathBuf> {
+    load_autosave_source_path_in(&autosave_dir())
+}
+
 pub fn load_autosave() -> Result<LoreCraftProject, String> {
-    let path = if Path::new(AUTOSAVE_FILE).is_file() { Path::new(AUTOSAVE_FILE) } else { Path::new("lorecraft_autosave.bak") };
-    load_project(path)
+    load_autosave_in(&autosave_dir())
 }
 
 pub fn autosave_info() -> Option<(String, usize)> {
@@ -263,7 +406,6 @@ pub fn open_path_externally(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod asset_tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_dir(name: &str) -> PathBuf {
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|value| value.as_nanos()).unwrap_or(0);
@@ -391,6 +533,67 @@ mod asset_tests {
         let path = root.join("missing.lorecraft");
         let stamp = FileStamp { len: 0, modified: None };
         assert!(file_changed_on_disk(&path, &stamp));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn autosave_names_are_deterministic_per_project_path() {
+        let root = temp_dir("autosave_names");
+        let first = root.join("one").join("story.lorecraft");
+        let second = root.join("two").join("story.lorecraft");
+        let first_name = autosave_slot_name(Some(&first));
+        let second_name = autosave_slot_name(Some(&second));
+        assert_eq!(first_name, autosave_slot_name(Some(&first)));
+        assert_ne!(first_name, second_name);
+        assert_eq!(autosave_slot_name(None), "autosave-unsaved.lorecraft");
+        assert_ne!(autosave_slot_name(None), first_name);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn autosave_dir_uses_platform_user_data_and_temp_fallback() {
+        let local = OsStr::new("C:\\Users\\tester\\AppData\\Local");
+        let xdg = OsStr::new("/tmp/xdg-data");
+        let home = OsStr::new("/home/tester");
+        let temp = std::env::temp_dir();
+        let resolved = resolve_autosave_dir(Some(local), Some(xdg), Some(home), &temp);
+        #[cfg(target_os = "windows")]
+        assert_eq!(resolved, PathBuf::from(local).join("LoreCraft").join("autosave"));
+        #[cfg(target_os = "macos")]
+        assert_eq!(resolved, PathBuf::from(home).join("Library").join("Application Support").join("LoreCraft").join("autosave"));
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        assert_eq!(resolved, PathBuf::from(xdg).join("lorecraft").join("autosave"));
+        let fallback = resolve_autosave_dir(None, None, None, &temp);
+        assert_eq!(fallback, temp.join("lorecraft").join("autosave"));
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        {
+            let home_resolved = resolve_autosave_dir(None, None, Some(home), &temp);
+            assert_eq!(home_resolved, PathBuf::from(home).join(".local").join("share").join("lorecraft").join("autosave"));
+        }
+    }
+
+    #[test]
+    fn autosave_writes_atomically_replaces_and_cleans_up() {
+        let root = temp_dir("autosave_atomic");
+        let directory = root.join("autosave");
+        let source = root.join("project.lorecraft");
+        let mut project = LoreCraftProject::new_empty("Draft");
+        write_autosave_in(&directory, &project, Some(&source)).unwrap();
+        let slot = directory.join(autosave_slot_name(Some(&source)));
+        assert!(slot.is_file());
+        assert_eq!(load_autosave_in(&directory).unwrap().project_name, "Draft");
+        assert_eq!(load_autosave_source_path_in(&directory), Some(source.clone()));
+        assert!(autosave_exists_in(&directory));
+        assert!(!fs::read_dir(&directory).unwrap().flatten().any(|entry| entry.file_name().to_string_lossy().contains(".tmp-")));
+
+        project.project_name = "Updated".into();
+        write_autosave_in(&directory, &project, Some(&source)).unwrap();
+        assert_eq!(load_autosave_in(&directory).unwrap().project_name, "Updated");
+        assert!(!fs::read_dir(&directory).unwrap().flatten().any(|entry| entry.file_name().to_string_lossy().ends_with(".bak")));
+
+        remove_autosave_in(&directory);
+        assert!(!autosave_exists_in(&directory));
+        assert!(load_autosave_in(&directory).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 }
