@@ -85,7 +85,10 @@ impl LoreCraftApp {
                 self.recent_files = storage::load_recent();
                 self.project = project;
                 crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
-                self.project_path = Some(path);
+                self.project_path = Some(path.clone());
+                self.file_stamp = storage::file_stamp(&path);
+                self.last_file_check = std::time::Instant::now();
+                self.external_change_pending = false;
                 self.canvas = CanvasState::default();
                 self.canvas.prime_story_content(&self.project);
                 self.activate_first_node();
@@ -123,6 +126,15 @@ impl LoreCraftApp {
                 None => return false,
             },
         };
+        if !is_new && (self.external_change_pending || self.file_stamp.as_ref().is_some_and(|stamp| storage::file_changed_on_disk(&path, stamp))) {
+            self.external_change_pending = true;
+            self.status_msg = crate::i18n::t(self.lang, "external_change.status").to_string();
+            return false;
+        }
+        self.write_project_to_path(path, is_new)
+    }
+
+    fn write_project_to_path(&mut self, path: std::path::PathBuf, is_new: bool) -> bool {
         if is_new {
             self.project.project_name =
                 path.file_stem().and_then(|s| s.to_str()).unwrap_or_else(|| crate::i18n::t(self.lang, "tab.untitled")).to_string();
@@ -141,6 +153,9 @@ impl LoreCraftApp {
                     self.recent_files = storage::load_recent();
                     self.project_path = Some(path.clone());
                 }
+                self.file_stamp = storage::file_stamp(&path);
+                self.last_file_check = std::time::Instant::now();
+                self.external_change_pending = false;
                 let name = path.file_name().map(|s| s.to_string_lossy()).unwrap_or_else(|| path.to_string_lossy());
                 self.status_msg = format!("{}: {}", crate::i18n::t(self.lang, "status.saved"), name);
                 self.mark_saved_snapshot();
@@ -154,6 +169,44 @@ impl LoreCraftApp {
                 false
             }
         }
+    }
+
+    pub fn poll_external_file_change(&mut self) -> bool {
+        if !self.has_open_project || self.external_change_pending {
+            return self.external_change_pending;
+        }
+        let Some(path) = self.project_path.as_ref() else {
+            return false;
+        };
+        let Some(stamp) = self.file_stamp.as_ref() else {
+            return false;
+        };
+        if self.last_file_check.elapsed() < std::time::Duration::from_millis(1500) {
+            return false;
+        }
+        self.last_file_check = std::time::Instant::now();
+        if storage::file_changed_on_disk(path, stamp) {
+            self.external_change_pending = true;
+            self.status_msg = crate::i18n::t(self.lang, "external_change.status").to_string();
+            return true;
+        }
+        false
+    }
+
+    pub fn reload_external_change(&mut self) {
+        let Some(path) = self.project_path.clone() else {
+            self.external_change_pending = false;
+            return;
+        };
+        self.open_project_from_path(path);
+    }
+
+    pub fn overwrite_external_change(&mut self) {
+        let Some(path) = self.project_path.clone() else {
+            self.external_change_pending = false;
+            return;
+        };
+        self.write_project_to_path(path, false);
     }
 
     pub fn mark_saved_snapshot(&mut self) {
@@ -314,6 +367,40 @@ mod dirty_tests {
             edit(&mut app.project);
             assert!(app.is_dirty());
         }
+    }
+
+    #[test]
+    fn external_change_blocks_save_and_clears_after_overwrite_and_reload() {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|v| v.as_nanos()).unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("lorecraft_external_{}_{}", std::process::id(), stamp));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("story.lorecraft");
+        let mut app = LoreCraftApp {
+            project: LoreCraftProject::new_empty("test"),
+            project_path: Some(path.clone()),
+            has_open_project: true,
+            ..Default::default()
+        };
+        assert!(app.save_current_project());
+        let mut external = app.project.clone();
+        external.project_name = "External writer".into();
+        storage::save_project(&path, &external).unwrap();
+        let external_bytes = std::fs::read(&path).unwrap();
+        app.project.project_name = "Local edit".into();
+        assert!(!app.save_current_project());
+        assert!(app.external_change_pending);
+        assert_eq!(std::fs::read(&path).unwrap(), external_bytes);
+        app.overwrite_external_change();
+        assert!(!app.external_change_pending);
+        assert_eq!(app.file_stamp, storage::file_stamp(&path));
+        let mut external_two = app.project.clone();
+        external_two.project_name = "Second external writer".into();
+        storage::save_project(&path, &external_two).unwrap();
+        app.reload_external_change();
+        assert!(!app.external_change_pending);
+        assert_eq!(app.project.project_name, "Second external writer");
+        assert_eq!(app.file_stamp, storage::file_stamp(&path));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

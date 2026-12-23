@@ -1,7 +1,30 @@
 use lorecraft_core::graph::{LoreCraftProject, MaterialKind};
 pub use lorecraft_core::storage::*;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::time::SystemTime;
+
+/// Snapshot of a project file's size and modification time on disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileStamp {
+    pub len: u64,
+    pub modified: Option<SystemTime>,
+}
+
+/// Captures the current on-disk metadata for `path`.
+pub fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let metadata = fs::metadata(path).ok()?;
+    Some(FileStamp { len: metadata.len(), modified: metadata.modified().ok() })
+}
+
+/// Returns whether the file at `path` differs from the saved stamp.
+/// A missing or unreadable file is treated as changed.
+pub fn file_changed_on_disk(path: &Path, saved: &FileStamp) -> bool {
+    match fs::metadata(path) {
+        Ok(metadata) => metadata.len() != saved.len || metadata.modified().ok() != saved.modified,
+        Err(_) => true,
+    }
+}
 
 pub fn pick_new_project_path(suggested_name: &str) -> Option<PathBuf> {
     let safe: String =
@@ -175,6 +198,40 @@ pub fn relative_material_path(project_path: &Path, stored_path: &str) -> Option<
     copy_material_into_project(project_path, path).ok()
 }
 
+/// Resolves a stored material path inside the project's `<stem>_assets/` directory.
+/// Rejects absolute paths outside the assets folder, `..` traversal, and symlink escapes when canonicalization is possible.
+pub fn resolve_material_asset_path(project_path: &Path, stored_path: &str) -> Result<PathBuf, String> {
+    let assets_dir = project_assets_dir(project_path).ok_or_else(|| "Project path has no assets directory".to_string())?;
+    let trimmed = stored_path.trim();
+    if trimmed.is_empty() {
+        return Err("Material path is empty".to_string());
+    }
+    let stored = Path::new(trimmed);
+    for component in stored.components() {
+        if matches!(component, Component::ParentDir) {
+            return Err(format!("Material path escapes the project assets directory: {trimmed}"));
+        }
+    }
+    let candidate = if stored.is_absolute() {
+        stored.to_path_buf()
+    } else {
+        let parent = project_path.parent().unwrap_or_else(|| Path::new(""));
+        parent.join(stored)
+    };
+    if !candidate.starts_with(&assets_dir) {
+        return Err(format!("Material path escapes the project assets directory: {trimmed}"));
+    }
+    if let Ok(canonical_assets) = assets_dir.canonicalize() {
+        if let Ok(canonical_candidate) = candidate.canonicalize() {
+            if !canonical_candidate.starts_with(&canonical_assets) {
+                return Err(format!("Material path escapes the project assets directory: {trimmed}"));
+            }
+            return Ok(canonical_candidate);
+        }
+    }
+    Ok(candidate)
+}
+
 /// Resolves a stored material path against the project directory when needed.
 pub fn resolve_material_path(project_path: Option<&Path>, stored_path: &str) -> PathBuf {
     let path = Path::new(stored_path);
@@ -261,6 +318,79 @@ mod asset_tests {
         let assets_file = project_assets_dir(&project_path).unwrap().join("cover.png");
         let inside = relative_material_path(&project_path, &assets_file.to_string_lossy()).unwrap();
         assert_eq!(inside, "Story_assets/cover.png");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn material_asset_path_accepts_relative_paths_inside_assets() {
+        let root = temp_dir("asset_boundary_valid");
+        let project_path = root.join("Story.lorecraft");
+        let assets = project_assets_dir(&project_path).unwrap();
+        fs::create_dir_all(&assets).unwrap();
+        let file = assets.join("cover.png");
+        fs::write(&file, b"image").unwrap();
+        let resolved = resolve_material_asset_path(&project_path, "Story_assets/cover.png").unwrap();
+        assert_eq!(resolved, file.canonicalize().unwrap());
+        let nested = assets.join("nested");
+        fs::create_dir_all(&nested).unwrap();
+        let nested_file = nested.join("page.png");
+        fs::write(&nested_file, b"page").unwrap();
+        let resolved = resolve_material_asset_path(&project_path, "Story_assets/nested/page.png").unwrap();
+        assert_eq!(resolved, nested_file.canonicalize().unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn material_asset_path_rejects_traversal_escapes() {
+        let root = temp_dir("asset_boundary_invalid");
+        let project_path = root.join("Story.lorecraft");
+        let result = resolve_material_asset_path(&project_path, "../../etc/passwd");
+        assert!(result.is_err());
+        let error = result.err().unwrap();
+        assert!(error.contains("escapes"));
+        assert!(resolve_material_asset_path(&project_path, "Other_assets/cover.png").is_err());
+        assert!(resolve_material_asset_path(&project_path, "Story_assets/../Other_assets/cover.png").is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn file_stamp_detects_unchanged_file() {
+        let root = temp_dir("stamp_unchanged");
+        let path = root.join("project.lorecraft");
+        fs::write(&path, b"content").unwrap();
+        let stamp = file_stamp(&path).unwrap();
+        assert!(!file_changed_on_disk(&path, &stamp));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn file_stamp_detects_length_change() {
+        let root = temp_dir("stamp_length");
+        let path = root.join("project.lorecraft");
+        fs::write(&path, b"content").unwrap();
+        let stamp = file_stamp(&path).unwrap();
+        fs::write(&path, b"longer content").unwrap();
+        assert!(file_changed_on_disk(&path, &stamp));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn file_stamp_detects_timestamp_change() {
+        let root = temp_dir("stamp_time");
+        let path = root.join("project.lorecraft");
+        fs::write(&path, b"content").unwrap();
+        let mut stamp = file_stamp(&path).unwrap();
+        stamp.modified = Some(UNIX_EPOCH);
+        assert!(file_changed_on_disk(&path, &stamp));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn file_stamp_treats_missing_file_as_changed() {
+        let root = temp_dir("stamp_missing");
+        let path = root.join("missing.lorecraft");
+        let stamp = FileStamp { len: 0, modified: None };
+        assert!(file_changed_on_disk(&path, &stamp));
         fs::remove_dir_all(root).unwrap();
     }
 }

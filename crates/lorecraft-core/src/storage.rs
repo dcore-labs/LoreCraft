@@ -4,6 +4,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// Maximum project file size: 50 MiB.
+pub const MAX_PROJECT_FILE_BYTES: u64 = 50 * 1024 * 1024;
+
 pub fn save_project(path: &Path, project: &LoreCraftProject) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(project).map_err(|e| format!("Serialization failed: {e}"))?;
     atomic_write(path, &json)
@@ -38,12 +41,22 @@ fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
 }
 
 pub fn load_project(path: &Path) -> Result<LoreCraftProject, String> {
+    let metadata = fs::metadata(path).map_err(|e| format!("Project read failed: {e}"))?;
+    let size = metadata.len();
+    if size > MAX_PROJECT_FILE_BYTES {
+        return Err(format!("Project file exceeds the 50 MiB size limit ({} bytes). Split or reduce your project to continue.", size));
+    }
     let text = fs::read_to_string(path).map_err(|e| format!("Project read failed: {e}"))?;
     parse_project(&text)
 }
 
 /// Read and migrate a project without repairing it, so validation can report the original issues.
 pub fn read_project(path: &Path) -> Result<LoreCraftProject, String> {
+    let metadata = fs::metadata(path).map_err(|e| format!("Project read failed: {e}"))?;
+    let size = metadata.len();
+    if size > MAX_PROJECT_FILE_BYTES {
+        return Err(format!("Project file exceeds the 50 MiB size limit ({} bytes). Split or reduce your project to continue.", size));
+    }
     let text = fs::read_to_string(path).map_err(|e| format!("Project read failed: {e}"))?;
     decode_project(&text)
 }
@@ -223,6 +236,22 @@ mod tests {
             let saved: LoreCraftProject = serde_json::from_str(&saved).map_err(|e| e.to_string())?;
             assert!(saved == project);
             assert!(!sibling_path(&path, ".tmp")?.exists());
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(directory);
+        result
+    }
+
+    #[test]
+    fn rejects_oversized_project_file() -> Result<(), String> {
+        let directory = test_directory()?;
+        let path = directory.join("lorecraft.lorecraft");
+        let result = (|| {
+            let file = fs::File::create(&path).map_err(|e| e.to_string())?;
+            file.set_len(MAX_PROJECT_FILE_BYTES + 1).map_err(|e| e.to_string())?;
+            drop(file);
+            let error = load_project(&path).err().ok_or("Oversized file was accepted")?;
+            assert!(error.contains("50 MiB size limit"));
             Ok(())
         })();
         let _ = fs::remove_dir_all(directory);

@@ -345,5 +345,10 @@
   "about.author": "Автор",
   "about.license": "Лицензия",
   "about.built_with": "Движок",
-  "about.github": "GitHub: dcore-labs/LoreCraft"
+  "about.github": "GitHub: dcore-labs/LoreCraft",
+  "external_change.body": "Проектный файл изменен на диске",
+  "external_change.overwrite": "Перезаписать",
+  "external_change.reload": "Перезагрузить с диска",
+  "external_change.status": "Проект изменен на диске",
+  "external_change.title": "Изменение файла снаружи"
 }
