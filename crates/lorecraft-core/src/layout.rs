@@ -129,7 +129,26 @@ enum LinkKind {
     Attached,
 }
 
-// Claim each spine once before visiting its side branches. Shared merges have one owner.
+fn collect_spine_targets(child: usize, spine_subtree: &HashSet<usize>, nodes: &[LayoutNode]) -> Vec<usize> {
+    let mut visited = HashSet::new();
+    let mut targets = Vec::new();
+    let mut stack = vec![child];
+    while let Some(curr) = stack.pop() {
+        if spine_subtree.contains(&curr) {
+            targets.push(curr);
+            continue;
+        }
+        if visited.insert(curr) {
+            if let Some(s) = nodes[curr].spine {
+                stack.push(s);
+            }
+            stack.extend(&nodes[curr].sides);
+            stack.extend(&nodes[curr].parallel);
+            stack.extend(&nodes[curr].attached);
+        }
+    }
+    targets
+}
 fn layout_forest(nodes: &[LayoutNode], visible: &[bool]) -> (Vec<usize>, Vec<LayoutEdges>) {
     let mut incoming = vec![false; nodes.len()];
     for (_, node) in nodes.iter().enumerate().filter(|(i, _)| visible[*i]) {
@@ -178,9 +197,11 @@ struct PlaceFrame {
     node: usize,
     x: f32,
     side_x: f32,
-    bottom: f32,
+    spine_bottom: f32,
+    total_bottom: f32,
     child_y: f32,
     next_side: usize,
+    spine_subtree: HashSet<usize>,
 }
 
 enum PlaceTask {
@@ -205,9 +226,11 @@ struct ParallelFrame {
 fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], widths: &[f32], positions: &mut [Option<[f32; 2]>]) {
     let mut tasks = vec![PlaceTask::Enter(root, x, 0.0)];
     let mut bottom: f32 = 0.0;
+    let mut min_y = vec![f32::NEG_INFINITY; nodes.len()];
     while let Some(task) = tasks.pop() {
         match task {
             PlaceTask::Enter(i, x, y) => {
+                let y = y.max(min_y[i]);
                 if !edges[i].parallel.is_empty() {
                     let card_x = x + nodes[i].left;
                     positions[i] = Some([card_x, y]);
@@ -231,13 +254,32 @@ fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], width
                 let attached_bottom = edges[i].attached.iter().map(|&child| y + nodes[child].height).fold(parent_bottom, f32::max);
                 // Keep spine children below tall attached cards too, so they never overlap.
                 let subtree_bottom = parent_bottom.max(attached_bottom);
+                let spine_subtree = if let Some(spine_idx) = edges[i].spine {
+                    let mut set = HashSet::new();
+                    let mut stack = vec![spine_idx];
+                    while let Some(curr) = stack.pop() {
+                        if set.insert(curr) {
+                            if let Some(s) = edges[curr].spine {
+                                stack.push(s);
+                            }
+                            stack.extend(&edges[curr].sides);
+                            stack.extend(&edges[curr].parallel);
+                            stack.extend(&edges[curr].attached);
+                        }
+                    }
+                    set
+                } else {
+                    HashSet::new()
+                };
                 tasks.push(PlaceTask::Sides(PlaceFrame {
                     node: i,
                     x,
                     side_x: x + nodes[i].width + nodes[i].right + H_GAP,
-                    bottom: subtree_bottom,
+                    spine_bottom: subtree_bottom,
+                    total_bottom: subtree_bottom,
                     child_y: attached_bottom + 40.0,
                     next_side: 0,
+                    spine_subtree,
                 }));
                 if !edges[i].attached.is_empty() {
                     let mut attached_x = x + nodes[i].width + nodes[i].right + H_GAP;
@@ -263,15 +305,21 @@ fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], width
                     tasks.push(PlaceTask::Enter(child, x, y));
                 } else if let Some(child) = edges[i].spine {
                     let x = frame.x + (nodes[i].width - nodes[child].width) * 0.5;
-                    let y = frame.bottom + V_GAP;
-                    tasks.push(PlaceTask::AfterSpine(frame.bottom));
+                    let y = frame.spine_bottom + V_GAP;
+                    tasks.push(PlaceTask::AfterSpine(frame.total_bottom));
                     tasks.push(PlaceTask::Enter(child, x, y));
                 } else {
-                    bottom = frame.bottom;
+                    bottom = frame.total_bottom;
                 }
             }
             PlaceTask::AfterSide(mut frame) => {
-                frame.bottom = frame.bottom.max(bottom);
+                let side_child = edges[frame.node].sides[frame.next_side - 1];
+                let targets = collect_spine_targets(side_child, &frame.spine_subtree, nodes);
+                let required_y = bottom + V_GAP;
+                for target in targets {
+                    min_y[target] = min_y[target].max(required_y);
+                }
+                frame.total_bottom = frame.total_bottom.max(bottom);
                 tasks.push(PlaceTask::Sides(frame));
             }
             PlaceTask::AfterSpine(previous) => bottom = bottom.max(previous),
@@ -634,7 +682,7 @@ mod tests {
     }
 
     #[test]
-    fn next_scene_is_below_the_full_side_subtree() {
+    fn next_scene_stays_compact_beside_non_converging_side_subtree() {
         let mut project = LoreCraftProject::new_empty("test");
         let scene1 = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
         let scene2 = project.add_node(NodeKind::Scene, "scene 2", [0.0, 0.0]);
@@ -653,7 +701,76 @@ mod tests {
         assert_eq!(p1[0], 0.0);
         assert_eq!(p2[0], 0.0);
         assert_eq!(p3[0], 0.0);
-        assert!(p3[1] >= child_pos[1] + DEFAULT_CARD_H + V_GAP);
+        assert_eq!(p3[1], p2[1] + DEFAULT_CARD_H + V_GAP);
+        assert!(child_pos[0] > p2[0] + node_width(&project, scene2));
+    }
+
+    #[test]
+    fn spine_child_stays_compact_beside_tall_side_branches() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let comment = project.add_node(NodeKind::Comment, "Comment", [0.0, 0.0]);
+        let quest = project.add_node(NodeKind::Quest, "Quest", [0.0, 0.0]);
+        let quest_end = project.add_node(NodeKind::End, "Quest End", [0.0, 0.0]);
+        let todo = project.add_node(NodeKind::Todo, "TODO", [0.0, 0.0]);
+        let todo_end = project.add_node(NodeKind::End, "TODO End", [0.0, 0.0]);
+        let next = project.add_node(NodeKind::Scene, "Next", [0.0, 0.0]);
+        connect(&mut project, scene, comment);
+        connect(&mut project, scene, quest);
+        connect(&mut project, quest, quest_end);
+        connect(&mut project, scene, todo);
+        connect(&mut project, todo, todo_end);
+        connect(&mut project, scene, next);
+        let mut heights = HashMap::new();
+        for id in [quest, quest_end, todo, todo_end] {
+            heights.insert(id, 400.0);
+        }
+        auto_layout_with_heights(&mut project, &heights, false, METRICS);
+        let scene_node = project.node(scene).unwrap();
+        let comment_node = project.node(comment).unwrap();
+        let next_node = project.node(next).unwrap();
+        let attached_bottom = (scene_node.pos[1] + DEFAULT_CARD_H).max(comment_node.pos[1] + DEFAULT_CARD_H);
+        assert_eq!(next_node.pos[1], attached_bottom + V_GAP);
+        let boxes: Vec<(&crate::graph::GraphNode, f32, f32)> = [scene, comment, quest, quest_end, todo, todo_end, next]
+            .into_iter()
+            .map(|id| {
+                let node = project.node(id).unwrap();
+                let height = heights.get(&id).copied().unwrap_or(DEFAULT_CARD_H).max(DEFAULT_CARD_H);
+                (node, card_width(node), height)
+            })
+            .collect();
+        for i in 0..boxes.len() {
+            for j in i + 1..boxes.len() {
+                let (a, aw, ah) = boxes[i];
+                let (b, bw, bh) = boxes[j];
+                let overlaps = a.pos[0] < b.pos[0] + bw && b.pos[0] < a.pos[0] + aw && a.pos[1] < b.pos[1] + bh && b.pos[1] < a.pos[1] + ah;
+                assert!(!overlaps, "nodes {} and {} overlap", a.title, b.title);
+            }
+        }
+    }
+
+    #[test]
+    fn converging_option_branch_keeps_merge_target_below_both_predecessors() {
+        let mut project = LoreCraftProject::new_empty("test");
+        let choice = project.add_node(NodeKind::Choice, "Choice", [0.0, 0.0]);
+        let left = project.add_node(NodeKind::Option, "Left", [0.0, 0.0]);
+        let right = project.add_node(NodeKind::Option, "Right", [0.0, 0.0]);
+        let merge = project.add_node(NodeKind::Scene, "Merge", [0.0, 0.0]);
+        connect(&mut project, choice, left);
+        connect(&mut project, choice, right);
+        connect(&mut project, left, merge);
+        connect(&mut project, right, merge);
+        let mut heights = HashMap::new();
+        heights.insert(right, 400.0);
+        auto_layout_with_heights(&mut project, &heights, false, METRICS);
+        let choice_node = project.node(choice).unwrap();
+        let left_node = project.node(left).unwrap();
+        let right_node = project.node(right).unwrap();
+        let merge_node = project.node(merge).unwrap();
+        assert_eq!(left_node.pos[1], choice_node.pos[1] + DEFAULT_CARD_H + V_GAP);
+        assert_eq!(right_node.pos[1], choice_node.pos[1] + DEFAULT_CARD_H + 40.0);
+        assert!(merge_node.pos[1] >= left_node.pos[1] + DEFAULT_CARD_H);
+        assert!(merge_node.pos[1] >= right_node.pos[1] + 400.0);
     }
 
     #[test]
