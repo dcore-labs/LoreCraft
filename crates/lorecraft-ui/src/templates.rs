@@ -113,6 +113,7 @@ mod preset_tests {
 
     #[test]
     fn all_starter_presets_validate_with_zero_diagnostics() {
+        crate::i18n::_init_maps();
         let mut app = LoreCraftApp::default();
         app.create_preset_project(Preset::Chronicle);
         assert!(app.project.validate().is_empty(), "preset Chronicle must validate without diagnostics");
@@ -120,6 +121,7 @@ mod preset_tests {
 
     #[test]
     fn chronicle_preset_has_comment_state_and_no_dead_end_branches() {
+        crate::i18n::_init_maps();
         let mut app = LoreCraftApp::default();
         app.create_preset_project(Preset::Chronicle);
         let project = &app.project;
@@ -169,6 +171,7 @@ mod preset_tests {
 
     #[test]
     fn starter_story_keeps_spine_compact_beside_quest_and_todo() {
+        crate::i18n::_init_maps();
         let mut app = LoreCraftApp::default();
         app.create_preset_project(Preset::Chronicle);
         let heights = app.canvas.layout_heights(&app.project, false);
