@@ -1397,8 +1397,9 @@ mod structure_tests {
         let side_node = project.node(side).unwrap();
         let attached_bottom = (globe_node.pos[1] + painted_extent).max(comment_node.pos[1] + heights[&comment]);
         assert_eq!(next_node.pos[1], attached_bottom + 64.0);
-        assert_eq!(side_node.pos[1], globe_node.pos[1]);
-        let comment_width = comment_node.width.clamp(160.0, 720.0);
-        assert!(side_node.pos[0] > comment_node.pos[0] + comment_width, "side branch must start to the right of attached cards");
+        assert_eq!(side_node.pos[1], attached_bottom + 40.0);
+        let globe_width = globe_node.width.clamp(160.0, 720.0);
+        assert!(side_node.pos[0] > globe_node.pos[0] + globe_width, "side branch must start to the right of the spine");
+        assert_eq!(side_node.pos[0], comment_node.pos[0], "side branch shares the attached row x offset");
     }
 }
