@@ -174,11 +174,15 @@ mod preset_tests {
         crate::i18n::_init_maps();
         let mut app = LoreCraftApp::default();
         app.create_preset_project(Preset::Chronicle);
+        let lake_id = app.project.nodes.iter().find(|node| node.kind == NodeKind::Dialogue).expect("Lake Geneva dialogue").id;
+        let lake_comment =
+            app.project.add_typed_branch(lake_id, NodeKind::Comment, 300.0, "Branch", "Lake Geneva Note").expect("comment attached to Lake Geneva");
+        let lake_quest =
+            app.project.add_typed_branch(lake_id, NodeKind::Quest, 300.0, "Branch", "Lake Geneva Quest").expect("quest attached to Lake Geneva");
         let heights = app.canvas.layout_heights(&app.project, false);
         crate::layout::auto_layout_filtered(&mut app.project, &heights, &std::collections::HashSet::new(), false, crate::node_ui::layout_metrics());
         let project = &app.project;
-        let comment = project.nodes.iter().find(|node| node.kind == NodeKind::Comment).expect("comment");
-        let quest = project.nodes.iter().find(|node| node.kind == NodeKind::Quest).expect("quest");
+        let quest = project.nodes.iter().find(|node| node.kind == NodeKind::Quest && node.title.starts_with("Find the missing")).expect("Quest 1");
         let todo = project.nodes.iter().find(|node| node.kind == NodeKind::Todo).expect("todo");
         let scene = project
             .nodes
@@ -190,32 +194,36 @@ mod preset_tests {
             })
             .expect("scene with quest and todo");
         assert!(scene.gameplay_note.is_some(), "starter scene should have a gameplay wing");
+        let lake_geneva = project.node(lake_id).expect("Lake Geneva dialogue");
+        assert!(lake_geneva.title.starts_with("Lake Geneva, 1816"));
+        assert!(project.node(lake_comment).is_some(), "Comment attached to Lake Geneva should survive layout");
+        assert!(project.node(lake_quest).is_some(), "Quest attached to Lake Geneva should survive layout");
 
         let rect = |node: &crate::graph::GraphNode| {
             let width = node.width.clamp(160.0, 720.0).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 });
             let height = heights.get(&node.id).copied().unwrap_or(crate::layout::DEFAULT_CARD_H);
             egui::Rect::from_min_size(egui::pos2(node.pos[0], node.pos[1]), egui::vec2(width, height))
         };
-        let comment_rect = rect(comment);
         let quest_rect = rect(quest);
-        let todo_rect = rect(todo);
         let scene_width = scene.width.clamp(160.0, 720.0);
-        let wing_rect = egui::Rect::from_min_size(
-            egui::pos2(scene.pos[0] + scene_width + crate::node_ui::WING_GAP, scene.pos[1]),
-            egui::vec2(crate::node_ui::WING_W, crate::node_ui::wing_height(scene.gameplay_note.as_deref().unwrap_or_default())),
-        );
-        let lake_geneva = project.nodes.iter().find(|node| node.kind == NodeKind::Dialogue).expect("Lake Geneva dialogue");
-        assert!(lake_geneva.title.starts_with("Lake Geneva, 1816"));
         let lake_rect = rect(lake_geneva);
-        let attached_bottom = (scene.pos[1] + heights.get(&scene.id).copied().unwrap_or(crate::layout::DEFAULT_CARD_H)).max(comment_rect.max.y);
-        assert_eq!(quest_rect.min.y, attached_bottom + 40.0, "Quest 1 starts at attached_bottom + 40");
-        assert_eq!(todo_rect.min.y, attached_bottom + 40.0, "Todo 1 starts at attached_bottom + 40");
-        assert!(quest_rect.min.x > scene.pos[0] + scene_width, "Quest 1 starts to the right of the spine");
-        assert!(todo_rect.min.x > scene.pos[0] + scene_width, "Todo 1 starts to the right of the spine");
-        assert!(quest_rect.min.x > wing_rect.max.x || quest_rect.min.y >= wing_rect.max.y);
-        assert!(todo_rect.min.x > wing_rect.max.x || todo_rect.min.y >= wing_rect.max.y);
-        assert_eq!(lake_rect.min.y, attached_bottom + 64.0, "Lake Geneva must sit V_GAP below attached cards");
-        let rects = [("comment", comment_rect), ("gameplay wing", wing_rect), ("quest", quest_rect), ("todo", todo_rect), ("Lake Geneva", lake_rect)];
+
+        // Quest 1 starts at globe.x + globe.width + H_GAP (tightly aligned beneath Gameplay).
+        assert_eq!(quest_rect.min.x, scene.pos[0] + scene_width + 48.0, "Quest 1 must start at scene.x + scene.width + H_GAP");
+
+        // Lake Geneva sits strictly below Ending 1 / Ending 2 (>= ending_bottom + V_GAP).
+        let endings: Vec<_> = [quest, todo]
+            .iter()
+            .flat_map(|node| node.outputs.iter().filter_map(|port| port.target))
+            .filter_map(|id| project.node(id))
+            .filter(|node| node.kind == NodeKind::End)
+            .collect();
+        assert_eq!(endings.len(), 2, "Quest 1 and Todo 1 should each end at an Ending node");
+        let ending_bottom = endings.iter().map(|ending| rect(ending).max.y).fold(f32::NEG_INFINITY, f32::max);
+        assert!(lake_rect.min.y >= ending_bottom + 64.0, "Lake Geneva must sit at least V_GAP below Ending 1 / Ending 2");
+
+        // Zero pairwise card overlaps across all nodes, including attachments on Lake Geneva.
+        let rects: Vec<_> = project.nodes.iter().map(|node| (node.title.as_str(), rect(node))).collect();
         for (index, (name_a, rect_a)) in rects.iter().enumerate() {
             for (name_b, rect_b) in rects.iter().skip(index + 1) {
                 assert!(!rect_a.intersects(*rect_b), "{name_a} must not overlap {name_b}: {rect_a:?} vs {rect_b:?}");

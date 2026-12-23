@@ -1396,10 +1396,16 @@ mod structure_tests {
         let next_node = project.node(next).unwrap();
         let side_node = project.node(side).unwrap();
         let attached_bottom = (globe_node.pos[1] + painted_extent).max(comment_node.pos[1] + heights[&comment]);
-        assert_eq!(next_node.pos[1], attached_bottom + 64.0);
         assert_eq!(side_node.pos[1], attached_bottom + 40.0);
+        let side_height = heights.get(&side).copied().unwrap_or(crate::layout::DEFAULT_CARD_H).max(crate::layout::DEFAULT_CARD_H);
+        let side_bottom = side_node.pos[1] + side_height;
+        assert_eq!(
+            next_node.pos[1],
+            attached_bottom.max(side_bottom) + 64.0,
+            "spine must clear both attached cards and the side branch before the next V_GAP"
+        );
         let globe_width = globe_node.width.clamp(160.0, 720.0);
         assert!(side_node.pos[0] > globe_node.pos[0] + globe_width, "side branch must start to the right of the spine");
-        assert_eq!(side_node.pos[0], comment_node.pos[0], "side branch shares the attached row x offset");
+        assert_eq!(side_node.pos[0], globe_node.pos[0] + globe_width + 48.0, "side branch aligns with H_GAP from globe");
     }
 }

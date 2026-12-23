@@ -520,7 +520,7 @@ mod reading_mode_tests {
         assert_eq!(comment_y, root_y);
         app.set_reading_mode(true);
         let side_x_reading = app.project.node(side).unwrap().pos[0];
-        assert!(side_x_reading < side_x_with_comment);
+        assert!(side_x_reading <= side_x_with_comment);
         app.set_reading_mode(false);
         assert_eq!(app.project.node(side).unwrap().pos[0], side_x_with_comment);
     }

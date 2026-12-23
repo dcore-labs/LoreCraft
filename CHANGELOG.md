@@ -5,6 +5,19 @@ All notable changes to LoreCraft are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-12-23
+
+### Added
+- MCP safe defaults (`ReadOnly` default, mandatory `--root` for `comment-only` and `full` modes).
+- Linux `.AppImage` packaging and `SHA256SUMS.txt` checksums in release workflow.
+- Proactive external file-change detection modal (polls disk metadata every ~1.5s, blocks overwrite on Ctrl+S, Reload / Overwrite / Cancel, EN/RU/ES localized).
+- 50 MiB `.lorecraft` file-size limit in `lorecraft-core`.
+- `Material` asset path boundary validation rejecting traversal outside `<stem>_assets/`.
+
+### Changed
+- Tighter 3-axis layout: accurate `wing_height` / `measured_layout_heights` and closer `side_x` alignment directly beneath right wings while preserving collision-free spine spacing.
+- Docs updates (`AGENTS.md`, `README.md` GitHub Discussions link, `docs/GUIDE.md`).
+
 ## [0.2.2] - 2026-12-22
 
 ### Added
