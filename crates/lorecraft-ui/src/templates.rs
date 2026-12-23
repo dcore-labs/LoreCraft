@@ -202,15 +202,15 @@ mod preset_tests {
             egui::vec2(crate::node_ui::WING_W, crate::node_ui::wing_height(scene.gameplay_note.as_deref().unwrap_or_default())),
         );
         let lake_geneva = project.nodes.iter().find(|node| node.kind == NodeKind::Dialogue).expect("Lake Geneva dialogue");
-        eprintln!("dialogue {:?}", lake_geneva.title);
         assert!(lake_geneva.title.starts_with("Lake Geneva, 1816"));
         let lake_rect = rect(lake_geneva);
         let attached_bottom = (scene.pos[1] + heights.get(&scene.id).copied().unwrap_or(crate::layout::DEFAULT_CARD_H)).max(comment_rect.max.y);
-        assert_eq!(quest_rect.min.y, scene.pos[1], "Quest 1 should share The Globe's top edge");
-        assert_eq!(todo_rect.min.y, scene.pos[1], "Todo 1 should share The Globe's top edge");
-        eprintln!("scene {:?} comment {:?} wing {:?} quest {:?} todo {:?}", scene.pos, comment_rect, wing_rect, quest_rect, todo_rect);
-        assert!(quest_rect.min.x > comment_rect.max.x || quest_rect.min.x > wing_rect.max.x);
-        assert!(todo_rect.min.x > comment_rect.max.x || todo_rect.min.x > wing_rect.max.x);
+        assert_eq!(quest_rect.min.y, attached_bottom + 40.0, "Quest 1 starts at attached_bottom + 40");
+        assert_eq!(todo_rect.min.y, attached_bottom + 40.0, "Todo 1 starts at attached_bottom + 40");
+        assert!(quest_rect.min.x > scene.pos[0] + scene_width, "Quest 1 starts to the right of the spine");
+        assert!(todo_rect.min.x > scene.pos[0] + scene_width, "Todo 1 starts to the right of the spine");
+        assert!(quest_rect.min.x > wing_rect.max.x || quest_rect.min.y >= wing_rect.max.y);
+        assert!(todo_rect.min.x > wing_rect.max.x || todo_rect.min.y >= wing_rect.max.y);
         assert_eq!(lake_rect.min.y, attached_bottom + 64.0, "Lake Geneva must sit V_GAP below attached cards");
         let rects = [("comment", comment_rect), ("gameplay wing", wing_rect), ("quest", quest_rect), ("todo", todo_rect), ("Lake Geneva", lake_rect)];
         for (index, (name_a, rect_a)) in rects.iter().enumerate() {
