@@ -613,6 +613,46 @@ pub fn render_new_project_dialog(app: &mut LoreCraftApp, ctx: &egui::Context) {
     }
 }
 
+pub fn render_external_change(app: &mut LoreCraftApp, ctx: &egui::Context) {
+    if !app.external_change_pending {
+        return;
+    }
+    let lang = app.lang;
+    let palette = theme::palette(ctx);
+    egui::Window::new(t(lang, "external_change.title"))
+        .id(egui::Id::new("external_change_modal"))
+        .order(egui::Order::Foreground)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .show(ctx, |ui| {
+            ui.set_width(360.0);
+            egui::Frame::new()
+                .fill(palette.panel)
+                .stroke(egui::Stroke::new(1.0_f32, palette.border))
+                .corner_radius(egui::CornerRadius::same(6))
+                .inner_margin(egui::Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.label(egui::RichText::new(t(lang, "external_change.body")).color(palette.text));
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(t(lang, "external_change.reload")).clicked() {
+                            app.reload_external_change();
+                        }
+                        ui.add_space(4.0);
+                        if ui.button(t(lang, "external_change.overwrite")).clicked() {
+                            app.overwrite_external_change();
+                        }
+                        ui.add_space(4.0);
+                        if ui.button(t(lang, "modal.cancel")).clicked() {
+                            app.external_change_pending = false;
+                            app.last_file_check = std::time::Instant::now();
+                        }
+                    });
+                });
+        });
+}
+
 pub fn render_create_node(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if !app.create_node_open {
         return;

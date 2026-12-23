@@ -262,7 +262,16 @@ fn show_material_content(
     };
     let kind = node.material_kind.unwrap_or_else(|| crate::graph::infer_material_kind(path));
     if matches!(kind, crate::graph::MaterialKind::Image | crate::graph::MaterialKind::Storyboard) {
-        let resolved = crate::storage::resolve_material_path(project_path, path);
+        let resolved = match project_path {
+            Some(project_path) => match crate::storage::resolve_material_asset_path(project_path, path) {
+                Ok(resolved) => resolved,
+                Err(_) => {
+                    ui.add(egui::Label::new(egui::RichText::new(t(lang, "material.missing")).size(11.0 * RENDER_SCALE).color(palette.muted)).wrap());
+                    return;
+                }
+            },
+            None => crate::storage::resolve_material_path(None, path),
+        };
         if !resolved.is_file() {
             ui.add(egui::Label::new(egui::RichText::new(t(lang, "material.missing")).size(11.0 * RENDER_SCALE).color(palette.muted)).wrap());
             return;

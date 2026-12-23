@@ -100,6 +100,9 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if app.screen == Screen::Editor && save {
         app.save_current_project();
     }
+    if app.poll_external_file_change() {
+        ctx.request_repaint();
+    }
     if app.screen == Screen::Editor && !wants_keyboard_input {
         if undo && app.history.can_undo() {
             app.undo();
@@ -450,6 +453,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     crate::properties_ui::render_create_node(app, ctx);
     crate::properties_ui::render_autosave_recovery(app, ctx);
     crate::properties_ui::render_new_project_dialog(app, ctx);
+    crate::properties_ui::render_external_change(app, ctx);
     render_about(app, ctx);
     crate::story_bible::show(app, ctx);
 
@@ -467,7 +471,11 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     app.autosave_if_due(now);
     if app.has_open_project {
         let until_autosave = Duration::from_secs(30).saturating_sub(now.duration_since(app.last_autosave));
-        let next_tick = if app.history.has_debounced_change() { until_autosave.min(Duration::from_millis(500)) } else { until_autosave };
+        let mut next_tick = if app.history.has_debounced_change() { until_autosave.min(Duration::from_millis(500)) } else { until_autosave };
+        if app.project_path.is_some() && app.file_stamp.is_some() && !app.external_change_pending {
+            let until_check = Duration::from_millis(1500).saturating_sub(app.last_file_check.elapsed());
+            next_tick = next_tick.min(until_check);
+        }
         ctx.request_repaint_after(next_tick);
     }
 }

@@ -102,6 +102,9 @@ pub struct LoreCraftApp {
     pub new_project_profile: crate::graph::WorkspaceProfile,
     pub new_project_title: String,
     pub new_project_author: String,
+    pub file_stamp: Option<storage::FileStamp>,
+    pub last_file_check: Instant,
+    pub external_change_pending: bool,
 }
 
 impl Default for LoreCraftApp {
@@ -163,6 +166,9 @@ impl Default for LoreCraftApp {
             new_project_profile: crate::graph::WorkspaceProfile::default(),
             new_project_title: String::new(),
             new_project_author: String::new(),
+            file_stamp: None,
+            last_file_check: Instant::now(),
+            external_change_pending: false,
         }
     }
 }

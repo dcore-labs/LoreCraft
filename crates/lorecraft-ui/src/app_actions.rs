@@ -136,6 +136,8 @@ impl LoreCraftApp {
         self.audio.stop();
         self.pending_action = None;
         self.project_path = None;
+        self.file_stamp = None;
+        self.external_change_pending = false;
         self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "node.scene"));
         if !self.show_recovery_prompt {
             storage::remove_autosave();
@@ -232,7 +234,16 @@ impl LoreCraftApp {
         };
         let title = node.title.clone();
         let fallback = crate::i18n::node_label(NodeKind::Material, self.lang).to_string();
-        let resolved = storage::resolve_material_path(self.project_path.as_deref(), &stored_path);
+        let resolved = match self.project_path.as_deref() {
+            Some(project_path) => match storage::resolve_material_asset_path(project_path, &stored_path) {
+                Ok(resolved) => resolved,
+                Err(error) => {
+                    self.status_msg = error;
+                    return;
+                }
+            },
+            None => storage::resolve_material_path(None, &stored_path),
+        };
         let label = crate::audio::material_audio_label(&title, &stored_path, &fallback);
         if let Err(error) = self.audio.play(node_id, label, &resolved) {
             self.status_msg = self.audio_error_message(&error);
@@ -255,7 +266,16 @@ impl LoreCraftApp {
         let Some(stored_path) = self.project.node(node_id).and_then(|node| node.material_path.clone()) else {
             return;
         };
-        let resolved = storage::resolve_material_path(self.project_path.as_deref(), &stored_path);
+        let resolved = match self.project_path.as_deref() {
+            Some(project_path) => match storage::resolve_material_asset_path(project_path, &stored_path) {
+                Ok(resolved) => resolved,
+                Err(error) => {
+                    self.status_msg = error;
+                    return;
+                }
+            },
+            None => storage::resolve_material_path(None, &stored_path),
+        };
         if !resolved.is_file() {
             self.status_msg = crate::i18n::t(self.lang, "material.missing").to_string();
             return;
@@ -290,6 +310,8 @@ impl LoreCraftApp {
         self.project = project;
         crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
         self.project_path = None;
+        self.file_stamp = None;
+        self.external_change_pending = false;
         self.canvas = CanvasState::default();
         self.canvas.prime_story_content(&self.project);
         self.activate_first_node();
@@ -449,6 +471,8 @@ impl LoreCraftApp {
         self.project = project;
         crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
         self.project_path = None;
+        self.file_stamp = None;
+        self.external_change_pending = false;
         self.canvas = CanvasState::default();
         self.canvas.prime_story_content(&self.project);
         self.activate_first_node();
