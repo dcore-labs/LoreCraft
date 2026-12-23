@@ -339,5 +339,9 @@
   "external_change.overwrite": "Sobrescribir",
   "external_change.reload": "Recargar desde el disco",
   "external_change.status": "Proyecto modificado en el disco",
-  "external_change.title": "Cambio externo"
+  "external_change.title": "Cambio externo",
+  "window.minimize": "Minimizar",
+  "window.maximize": "Maximizar",
+  "window.restore": "Restaurar",
+  "window.close": "Cerrar"
 }

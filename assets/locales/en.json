@@ -339,5 +339,9 @@
   "external_change.body": "The project file has been modified on disk by another application or MCP server.",
   "external_change.reload": "Reload from Disk",
   "external_change.overwrite": "Overwrite",
-  "external_change.status": "Project modified externally on disk"
+  "external_change.status": "Project modified externally on disk",
+  "window.minimize": "Minimize",
+  "window.maximize": "Maximize",
+  "window.restore": "Restore",
+  "window.close": "Close"
 }
