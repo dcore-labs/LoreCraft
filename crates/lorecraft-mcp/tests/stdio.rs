@@ -78,7 +78,7 @@ fn initializes_lists_and_calls_all_tools() {
     for (index, format) in ["fountain", "json", "engine-json", "markdown", "txt"].iter().enumerate() {
         requests.push(request(5 + index, "tools/call", json!({"name": "lorecraft_export", "arguments": {"path": path, "format": format}})));
     }
-    let responses = exchange(&requests);
+    let responses = exchange_with_mode(&requests, &["--mode", "full", "--root", fixture.0.parent().expect("root").to_str().expect("UTF-8 root")]);
     assert_eq!(responses.len(), requests.len() - 1);
     assert_eq!(responses[0]["result"]["protocolVersion"], "2025-06-18");
     let tools = responses[1]["result"]["tools"].as_array().expect("tools");
@@ -137,33 +137,39 @@ fn creates_lists_gets_updates_and_deletes_a_node() {
     let fixture = Fixture::new();
     let path = fixture.0.to_str().expect("UTF-8 path");
     // Create a new scene as child of the initial scene (id 2)
-    let create_resp = exchange(&[request(
-        1,
-        "tools/call",
-        json!({
-            "name": "lorecraft_create_node",
-            "arguments": {"path": path, "kind": "Scene", "title": "New Scene", "body": "Hello world", "parent_id": 2}
-        }),
-    )])[0]
-        .clone();
+    let create_resp = exchange_with_mode(
+        &[request(
+            1,
+            "tools/call",
+            json!({
+                "name": "lorecraft_create_node",
+                "arguments": {"path": path, "kind": "Scene", "title": "New Scene", "body": "Hello world", "parent_id": 2}
+            }),
+        )],
+        &["--mode", "full", "--root", fixture.0.parent().expect("root").to_str().expect("UTF-8 root")],
+    )[0]
+    .clone();
     assert_eq!(create_resp["result"]["isError"], false, "{create_resp}");
     let node_id = content(&create_resp)["node_id"].as_u64().expect("node_id is u64");
 
-    let responses = exchange(&[
-        request(2, "tools/call", json!({"name": "lorecraft_list_nodes", "arguments": {"path": path}})),
-        request(3, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": node_id}})),
-        request(
-            4,
-            "tools/call",
-            json!({
-                "name": "lorecraft_update_node",
-                "arguments": {"path": path, "node_id": node_id, "title": "Renamed Scene", "body": "Updated body"}
-            }),
-        ),
-        request(5, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": node_id}})),
-        request(6, "tools/call", json!({"name": "lorecraft_delete_node", "arguments": {"path": path, "node_id": node_id}})),
-        request(7, "tools/call", json!({"name": "lorecraft_list_nodes", "arguments": {"path": path}})),
-    ]);
+    let responses = exchange_with_mode(
+        &[
+            request(2, "tools/call", json!({"name": "lorecraft_list_nodes", "arguments": {"path": path}})),
+            request(3, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": node_id}})),
+            request(
+                4,
+                "tools/call",
+                json!({
+                    "name": "lorecraft_update_node",
+                    "arguments": {"path": path, "node_id": node_id, "title": "Renamed Scene", "body": "Updated body"}
+                }),
+            ),
+            request(5, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": node_id}})),
+            request(6, "tools/call", json!({"name": "lorecraft_delete_node", "arguments": {"path": path, "node_id": node_id}})),
+            request(7, "tools/call", json!({"name": "lorecraft_list_nodes", "arguments": {"path": path}})),
+        ],
+        &["--mode", "full", "--root", fixture.0.parent().expect("root").to_str().expect("UTF-8 root")],
+    );
     for response in &responses {
         assert_eq!(response["result"]["isError"], false, "{response}");
     }
@@ -185,12 +191,15 @@ fn creates_lists_gets_updates_and_deletes_a_node() {
 fn reports_clean_tool_errors_for_invalid_requests() {
     let fixture = Fixture::new();
     let path = fixture.0.to_str().expect("UTF-8 path");
-    let responses = exchange(&[
-        request(1, "tools/call", json!({"name": "lorecraft_list_nodes", "arguments": {"path": "missing-file.lorecraft"}})),
-        request(2, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": 999}})),
-        request(3, "tools/call", json!({"name": "lorecraft_create_node", "arguments": {"path": path, "kind": "Bogus", "title": "Bad"}})),
-        request(4, "tools/call", json!({"name": "lorecraft_delete_node", "arguments": {"path": path, "node_id": 999}})),
-    ]);
+    let responses = exchange_with_mode(
+        &[
+            request(1, "tools/call", json!({"name": "lorecraft_list_nodes", "arguments": {"path": "missing-file.lorecraft"}})),
+            request(2, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": 999}})),
+            request(3, "tools/call", json!({"name": "lorecraft_create_node", "arguments": {"path": path, "kind": "Bogus", "title": "Bad"}})),
+            request(4, "tools/call", json!({"name": "lorecraft_delete_node", "arguments": {"path": path, "node_id": 999}})),
+        ],
+        &["--mode", "full", "--root", fixture.0.parent().expect("root").to_str().expect("UTF-8 root")],
+    );
     for response in &responses {
         assert_eq!(response["result"]["isError"], true, "{response}");
         assert!(!response["result"]["content"][0]["text"].as_str().expect("error text").is_empty());
@@ -243,7 +252,7 @@ fn comment_only_mode_adds_persisted_comment_and_rejects_mutations() {
             request(3, "tools/call", json!({"name": "lorecraft_update_node", "arguments": {"path": path, "node_id": 2, "title": "Nope"}})),
             request(4, "tools/call", json!({"name": "lorecraft_delete_node", "arguments": {"path": path, "node_id": 2}})),
         ],
-        &["--mode", "comment-only"],
+        &["--mode", "comment-only", "--root", fixture.0.parent().expect("root").to_str().expect("UTF-8 root")],
     );
     let names = tool_names(&responses[0]);
     assert_eq!(names.len(), 7);
@@ -274,15 +283,18 @@ fn comment_only_mode_adds_persisted_comment_and_rejects_mutations() {
 fn add_comment_reports_missing_file_and_parent_errors() {
     let fixture = Fixture::new();
     let path = fixture.0.to_str().expect("UTF-8 path");
-    let responses = exchange(&[
-        request(1, "tools/call", json!({"name": "lorecraft_add_comment", "arguments": {"parent_id": 2, "body": "Note"}})),
-        request(
-            2,
-            "tools/call",
-            json!({"name": "lorecraft_add_comment", "arguments": {"file": "missing.lorecraft", "parent_id": 2, "body": "Note"}}),
-        ),
-        request(3, "tools/call", json!({"name": "lorecraft_add_comment", "arguments": {"file": path, "parent_id": 999, "body": "Note"}})),
-    ]);
+    let responses = exchange_with_mode(
+        &[
+            request(1, "tools/call", json!({"name": "lorecraft_add_comment", "arguments": {"parent_id": 2, "body": "Note"}})),
+            request(
+                2,
+                "tools/call",
+                json!({"name": "lorecraft_add_comment", "arguments": {"file": "missing.lorecraft", "parent_id": 2, "body": "Note"}}),
+            ),
+            request(3, "tools/call", json!({"name": "lorecraft_add_comment", "arguments": {"file": path, "parent_id": 999, "body": "Note"}})),
+        ],
+        &["--mode", "full", "--root", fixture.0.parent().expect("root").to_str().expect("UTF-8 root")],
+    );
     for response in &responses {
         assert_eq!(response["result"]["isError"], true, "{response}");
     }
@@ -297,11 +309,18 @@ fn add_comment_reports_missing_file_and_parent_errors() {
 fn add_comment_accepts_path_and_legacy_file_fallback() {
     let fixture = Fixture::new();
     let path = fixture.0.to_str().expect("UTF-8 path");
-    let responses = exchange(&[
-        request(1, "tools/call", json!({"name": "lorecraft_add_comment", "arguments": {"path": path, "parent_id": 2, "body": "Via path"}})),
-        request(2, "tools/call", json!({"name": "lorecraft_add_comment", "arguments": {"file": path, "parent_id": 2, "body": "Via legacy file"}})),
-        request(3, "tools/list", json!({})),
-    ]);
+    let responses = exchange_with_mode(
+        &[
+            request(1, "tools/call", json!({"name": "lorecraft_add_comment", "arguments": {"path": path, "parent_id": 2, "body": "Via path"}})),
+            request(
+                2,
+                "tools/call",
+                json!({"name": "lorecraft_add_comment", "arguments": {"file": path, "parent_id": 2, "body": "Via legacy file"}}),
+            ),
+            request(3, "tools/list", json!({})),
+        ],
+        &["--mode", "full", "--root", fixture.0.parent().expect("root").to_str().expect("UTF-8 root")],
+    );
     for response in &responses[..2] {
         assert_eq!(response["result"]["isError"], false, "{response}");
     }
@@ -336,30 +355,33 @@ fn update_dialogue_node_replaces_lines_and_updates_text_in_place() {
     }
     storage::save_project(&fixture.0, &project).expect("save fixture");
     let path = fixture.0.to_str().expect("UTF-8 path");
-    let responses = exchange(&[
-        request(
-            1,
-            "tools/call",
-            json!({
-                "name": "lorecraft_update_node",
-                "arguments": {
-                    "path": path,
-                    "node_id": dialogue_id,
-                    "dialogue_lines": [
-                        {"speaker_id": character_id, "text": "Line one"},
-                        {"speaker_id": null, "text": "Line two"}
-                    ]
-                }
-            }),
-        ),
-        request(2, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": dialogue_id}})),
-        request(
-            3,
-            "tools/call",
-            json!({"name": "lorecraft_update_node", "arguments": {"path": path, "node_id": dialogue_id, "body": "Revised last line"}}),
-        ),
-        request(4, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": dialogue_id}})),
-    ]);
+    let responses = exchange_with_mode(
+        &[
+            request(
+                1,
+                "tools/call",
+                json!({
+                    "name": "lorecraft_update_node",
+                    "arguments": {
+                        "path": path,
+                        "node_id": dialogue_id,
+                        "dialogue_lines": [
+                            {"speaker_id": character_id, "text": "Line one"},
+                            {"speaker_id": null, "text": "Line two"}
+                        ]
+                    }
+                }),
+            ),
+            request(2, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": dialogue_id}})),
+            request(
+                3,
+                "tools/call",
+                json!({"name": "lorecraft_update_node", "arguments": {"path": path, "node_id": dialogue_id, "body": "Revised last line"}}),
+            ),
+            request(4, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": dialogue_id}})),
+        ],
+        &["--mode", "full", "--root", fixture.0.parent().expect("root").to_str().expect("UTF-8 root")],
+    );
     for response in &responses {
         assert_eq!(response["result"]["isError"], false, "{response}");
     }
@@ -383,10 +405,17 @@ fn update_dialogue_node_replaces_lines_and_updates_text_in_place() {
     let legacy_id = project.add_node(NodeKind::Dialogue, "Legacy", [0.0, 0.0]);
     project.node_mut(legacy_id).expect("legacy node").speaker_id = Some(character_id);
     storage::save_project(&fixture.0, &project).expect("save legacy fixture");
-    let responses = exchange(&[
-        request(1, "tools/call", json!({"name": "lorecraft_update_node", "arguments": {"path": path, "node_id": legacy_id, "body": "Fresh line"}})),
-        request(2, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": legacy_id}})),
-    ]);
+    let responses = exchange_with_mode(
+        &[
+            request(
+                1,
+                "tools/call",
+                json!({"name": "lorecraft_update_node", "arguments": {"path": path, "node_id": legacy_id, "body": "Fresh line"}}),
+            ),
+            request(2, "tools/call", json!({"name": "lorecraft_get_node", "arguments": {"path": path, "node_id": legacy_id}})),
+        ],
+        &["--mode", "full", "--root", fixture.0.parent().expect("root").to_str().expect("UTF-8 root")],
+    );
     for response in &responses {
         assert_eq!(response["result"]["isError"], false, "{response}");
     }
@@ -495,7 +524,7 @@ fn root_flag_allows_inside_and_rejects_outside_paths() {
                 json!({"name": "lorecraft_add_comment", "arguments": {"file": "inside.lorecraft", "parent_id": 2, "body": "Note"}}),
             ),
         ],
-        &["--root", root_arg],
+        &["--mode", "comment-only", "--root", root_arg],
     );
     assert_eq!(responses[0]["result"]["isError"], false, "{}", responses[0]);
     assert_eq!(responses[1]["result"]["isError"], false, "{}", responses[1]);
@@ -519,4 +548,62 @@ fn root_flag_allows_inside_and_rejects_outside_paths() {
     let _ = std::fs::remove_file(&outside_path);
     let _ = std::fs::remove_dir(&temp_dir);
     let _ = std::fs::remove_dir(&outside_dir);
+}
+
+#[test]
+fn default_mode_is_read_only_without_root() {
+    let fixture = Fixture::new();
+    let path = fixture.0.to_str().expect("UTF-8 path");
+    let responses = exchange(&[
+        request(1, "tools/list", json!({})),
+        request(2, "tools/call", json!({"name": "lorecraft_validate", "arguments": {"path": path}})),
+        request(3, "tools/call", json!({"name": "lorecraft_create_node", "arguments": {"path": path, "kind": "Scene", "title": "Blocked"}})),
+    ]);
+    let names = tool_names(&responses[0]);
+    assert_eq!(names.len(), 6);
+    assert!(!names.contains(&"lorecraft_add_comment".to_string()));
+    assert!(!names.contains(&"lorecraft_create_node".to_string()));
+    assert_eq!(responses[1]["result"]["isError"], false, "{}", responses[1]);
+    assert_eq!(responses[2]["error"]["code"], -32602);
+    let message = responses[2]["error"]["message"].as_str().expect("mode error");
+    assert!(message.contains("read-only"), "{message}");
+}
+
+#[test]
+fn mutating_modes_fail_without_root() {
+    for mode in ["comment-only", "full"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_lorecraft-mcp"))
+            .args(["--mode", mode])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .expect("run server");
+        assert!(!output.status.success(), "mode {mode} should reject missing --root");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("--root"), "{stderr}");
+    }
+}
+
+#[test]
+fn mutating_modes_succeed_with_root() {
+    for (mode, expected_tools, tool) in [
+        (
+            "comment-only",
+            7,
+            json!({"name": "lorecraft_add_comment", "arguments": {"path": "story.lorecraft", "parent_id": 2, "body": "Review note"}}),
+        ),
+        ("full", 10, json!({"name": "lorecraft_create_node", "arguments": {"path": "story.lorecraft", "kind": "Scene", "title": "Rooted Scene"}})),
+    ] {
+        let root = std::env::temp_dir().join(format!("lorecraft-mcp-root-{}-{mode}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("create root");
+        storage::save_project(&root.join("story.lorecraft"), &LoreCraftProject::new_empty("Rooted")).expect("save fixture");
+        let root_arg = root.to_str().expect("UTF-8 root");
+        let responses =
+            exchange_with_mode(&[request(1, "tools/list", json!({})), request(2, "tools/call", tool)], &["--mode", mode, "--root", root_arg]);
+        assert_eq!(tool_names(&responses[0]).len(), expected_tools);
+        assert_eq!(responses[1]["result"]["isError"], false, "{}", responses[1]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

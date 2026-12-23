@@ -13,7 +13,7 @@
   - `crates/lorecraft-core` — pure Rust domain logic, layout, validation, reports, storage, and export. It MUST NOT depend on `egui`, `eframe`, or `rfd`.
   - `crates/lorecraft-ui` — native `eframe`/`egui` desktop app (default binary `lorecraft`), depending on `lorecraft-core`.
   - `crates/lorecraft-cli` — command-line `validate`, `stats`, and `export`.
-  - `crates/lorecraft-mcp` — read-only stdio MCP server exposing `lorecraft_validate`, `lorecraft_stats`, and `lorecraft_export`.
+  - `crates/lorecraft-mcp` — stdio MCP server exposing 10 tools across three access modes: `--mode read-only` (6 read-only tools: `lorecraft_validate`, `lorecraft_stats`, `lorecraft_export`, `lorecraft_list_nodes`, `lorecraft_get_node`, `lorecraft_list_characters`), `--mode comment-only` (7 tools: read-only set plus `lorecraft_add_comment`; requires `--root`), and `--mode full` (10 tools: comment-only set plus `lorecraft_create_node`, `lorecraft_update_node`, `lorecraft_delete_node`; requires `--root`). The default mode is `ReadOnly`, and mutating modes MUST be launched with an explicit `--root <dir>`.
 - New domain logic SHOULD live in `lorecraft-core` so it stays independent of UI frameworks and reusable by the CLI, MCP server, and future WASM targets.
 
 ## Code quality & lints
@@ -38,6 +38,13 @@
 ## Future automation entry points
 
 - Any automation entry point that accepts filesystem roots MUST refuse to operate outside its configured read/write roots.
+
+## MCP server defaults
+
+- `lorecraft-mcp` MUST default to `AccessMode::ReadOnly`.
+- Mutating modes (`comment-only` and `full`) MUST require an explicit `--root <dir>` flag; the server MUST exit with a clear error when `--root` is missing.
+- `read-only` mode MUST work both with and without `--root`.
+- The server exposes all 10 tools under `full`, 7 under `comment-only`, and 6 under `read-only`.
 
 ## Verification
 

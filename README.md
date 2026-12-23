@@ -22,7 +22,7 @@ LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. It com
 - **`Focus v2` (`F11`)** — Distraction-free `Single` & centered `Flow` chapter editing, dedicated `TitlePage` view, quick `+ Scene` / `+ Dialogue`, and Unicode/Cyrillic `Ctrl` word editing.
 - **Project editing** — Undo and redo with `Ctrl+Z` and `Ctrl+Y`. Atomic saves, `.bak` backups, and crash recovery protect project files. Orthogonal routing keeps converging branch edges clean.
 - **Appearance** — Choose Dark or Paper light themes and English or Russian UI localization.
-- **Read/write `lorecraft-mcp` & `lorecraft-cli`** — 10 MCP tools (`validate`, `stats`, `export`, plus `list_nodes`, `get_node`, `list_characters`, `add_comment`, `create_node`, `update_node`, `delete_node`) and a robust CLI for automation and validation.
+- **Read/write `lorecraft-mcp` & `lorecraft-cli`** — 10 MCP tools (`validate`, `stats`, `export`, plus `list_nodes`, `get_node`, `list_characters`, `add_comment`, `create_node`, `update_node`, `delete_node`) and a robust CLI for automation and validation. `lorecraft-mcp` defaults to safe `read-only` mode; mutating modes (`comment-only`, `full`) require an explicit `--root <dir>`.
 - **Exports** — Generate clean Fountain, lossless project JSON, typed engine JSON, Markdown, or plain text.
 
 <p align="center">
@@ -51,6 +51,18 @@ LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. It com
 | `crates/lorecraft-cli` | Command-line validation, statistics, and export |
 | `crates/lorecraft-mcp` | Read/write stdio MCP server exposing 10 tools for inspection and editing |
 
+## Downloads and releases
+
+Release builds are published on the [GitHub Releases page](https://github.com/dcore-labs/LoreCraft/releases).
+
+- **Linux**: download the portable `LoreCraft-<version>-x86_64.AppImage` (includes `lorecraft`, `lorecraft-cli`, and `lorecraft-mcp`) or the `.tar.gz` archive.
+- **Windows**: download the `.zip` archive.
+- Verify every download against the published `SHA256SUMS.txt`.
+
+## Community
+
+Questions, ideas, and feedback are welcome in [GitHub Discussions](https://github.com/dcore-labs/LoreCraft/discussions).
+
 ## Quick Start
 
 Install [Rust](https://www.rust-lang.org/tools/install), then run these commands from the workspace root.
@@ -70,10 +82,13 @@ cargo run -p lorecraft-cli -- stats story.lorecraft --json
 cargo run -p lorecraft-cli -- export story.lorecraft --format markdown --output story.md
 ```
 
-Launch the MCP server as a stdio process from an MCP client.
+Launch the MCP server as a stdio process from an MCP client. It defaults to safe `read-only` mode; mutating modes require an explicit `--root <dir>`.
 
 ```powershell
 cargo run -q -p lorecraft-mcp
+cargo run -q -p lorecraft-mcp -- --mode read-only --root .
+cargo run -q -p lorecraft-mcp -- --mode comment-only --root .
+cargo run -q -p lorecraft-mcp -- --mode full --root .
 ```
 
 ## License

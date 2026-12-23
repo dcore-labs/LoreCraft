@@ -2,6 +2,14 @@
 
 LoreCraft is a pure-Rust, offline narrative editor for game writers and worldbuilders. Projects are stored as readable `.lorecraft` JSON files.
 
+## Downloading release builds
+
+Prebuilt archives are available on the [GitHub Releases page](https://github.com/dcore-labs/LoreCraft/releases).
+
+- **Linux**: download `LoreCraft-<version>-x86_64.AppImage` (a portable AppImage bundling `lorecraft`, `lorecraft-cli`, and `lorecraft-mcp`) or the `.tar.gz` archive.
+- **Windows**: download the `.zip` archive.
+- Verify downloads against `SHA256SUMS.txt`.
+
 ## Quick start and core workflow
 
 1. Install [Rust](https://www.rust-lang.org/tools/install) and run `cargo run` from the workspace root.
@@ -79,13 +87,15 @@ cargo run -q -p lorecraft-mcp -- [--mode read-only|comment-only|full] [--root <d
 
 ### Access Modes (`--mode`)
 
-- `full` (default): Exposes all 10 tools (reading, commenting, and node creation/updates/deletion).
-- `comment-only`: Exposes 7 tools (reading tools plus `lorecraft_add_comment`), restricting structural mutations.
-- `read-only`: Exposes 6 read-only inspection and export tools.
+- `read-only` (default): Exposes 6 read-only inspection and export tools. Works with or without `--root`.
+- `comment-only`: Exposes 7 tools (reading tools plus `lorecraft_add_comment`), restricting structural mutations. Requires an explicit `--root <dir>`.
+- `full`: Exposes all 10 tools (reading, commenting, and node creation/updates/deletion). Requires an explicit `--root <dir>`.
+
+Mutating modes (`comment-only` and `full`) refuse to start without `--root <dir>` and exit with a clear error message.
 
 ### Root Directory Restrictions (`--root`)
 
-When launching with `--root <dir>`, all file paths provided to tools are validated against the specified root directory. Relative paths are resolved within the root, and attempts to access files outside the root directory (via traversal like `..` or absolute paths) are rejected with a clean JSON-RPC error.
+All file paths provided to tools are validated against the configured root directory when `--root <dir>` is present. Relative paths are resolved within the root, and attempts to access files outside the root directory (via traversal like `..` or absolute paths) are rejected with a clean JSON-RPC error.
 
 ### Exposed Tools
 

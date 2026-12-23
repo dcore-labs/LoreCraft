@@ -47,6 +47,9 @@ fn parse_args() -> Result<(AccessMode, Option<PathBuf>), String> {
             return Err(format!("Unknown argument: {arg}"));
         }
     }
+    if mode != AccessMode::ReadOnly && root_dir.is_none() {
+        return Err(format!("Mode '{}' requires an explicit --root <dir> because it can modify project files", mode.as_str()));
+    }
     Ok((mode, root_dir))
 }
 

@@ -8,9 +8,9 @@ const FORMATS: [&str; 5] = ["fountain", "json", "engine-json", "markdown", "txt"
 /// Permission mode restricting which MCP tools are exposed and callable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AccessMode {
+    #[default]
     ReadOnly,
     CommentOnly,
-    #[default]
     Full,
 }
 
@@ -609,7 +609,7 @@ pub fn handle_message_with_mode(request: Value, mode: AccessMode) -> Option<Valu
     handle_message_with_config(request, mode, None)
 }
 
-/// Handle one JSON-RPC message using the default `Full` access mode.
+/// Handle one JSON-RPC message using the default `ReadOnly` access mode.
 pub fn handle_message(request: Value) -> Option<Value> {
     handle_message_with_mode(request, AccessMode::default())
 }
@@ -624,7 +624,7 @@ pub fn handle_line_with_mode(line: &str, mode: AccessMode) -> Option<Value> {
     handle_line_with_config(line, mode, None)
 }
 
-/// Parse and handle a single newline-delimited message using the default `Full` access mode.
+/// Parse and handle a single newline-delimited message using the default `ReadOnly` access mode.
 pub fn handle_line(line: &str) -> Option<Value> {
     handle_line_with_mode(line, AccessMode::default())
 }
@@ -649,6 +649,20 @@ mod tests {
         .expect("initialize response");
         assert_eq!(response["id"], "init");
         assert_eq!(response["result"]["protocolVersion"], "2025-06-18");
+    }
+
+    #[test]
+    fn defaults_to_read_only_mode() {
+        assert_eq!(AccessMode::default(), AccessMode::ReadOnly);
+        let response = handle_message(json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "lorecraft_create_node", "arguments": {"path": "unused.lorecraft", "kind": "Scene", "title": "Blocked"}}
+        }))
+        .expect("tool call response");
+        assert_eq!(response["error"]["code"], -32602);
+        assert!(response["error"]["message"].as_str().is_some_and(|message| message.contains("read-only")));
     }
 
     #[test]
