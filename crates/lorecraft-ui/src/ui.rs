@@ -124,8 +124,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
         ctx.request_repaint();
     }
 
-    crate::menu_ui::render(app, ctx);
-
+    render_titlebar(app, ctx);
     crate::properties_ui::render_preferences(app, ctx);
 
     egui::TopBottomPanel::top("tabs_bar").show(ctx, |ui| {
@@ -456,6 +455,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     crate::properties_ui::render_external_change(app, ctx);
     render_about(app, ctx);
     crate::story_bible::show(app, ctx);
+    render_resize_borders(ctx);
 
     if app.active_id != active_before {
         ctx.memory_mut(|m| {
@@ -478,6 +478,224 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
         }
         ctx.request_repaint_after(next_tick);
     }
+}
+
+const TITLEBAR_HEIGHT: f32 = 32.0;
+const TITLEBAR_ICON_SIZE: f32 = 18.0;
+const RESIZE_BORDER_THICKNESS: f32 = 6.0;
+const RESIZE_CORNER_SIZE: f32 = 12.0;
+
+#[derive(Clone, Copy)]
+enum WindowControl {
+    Minimize,
+    MaximizeOrRestore(bool),
+    Close,
+}
+
+fn render_titlebar(app: &mut LoreCraftApp, ctx: &egui::Context) {
+    if app.mascot_texture.is_none() {
+        app.mascot_texture = crate::theme::load_mascot_texture(ctx);
+    }
+    let palette = crate::theme::palette(ctx);
+    let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+    egui::TopBottomPanel::top("titlebar")
+        .exact_height(TITLEBAR_HEIGHT)
+        .frame(egui::Frame::new().fill(palette.panel).inner_margin(egui::Margin::symmetric(6, 0)))
+        .show(ctx, |ui| {
+            let panel_rect = ui.max_rect();
+            let mut drag_rect = egui::Rect::NOTHING;
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if let Some(texture) = &app.mascot_texture {
+                    ui.add(
+                        egui::Image::new(texture)
+                            .fit_to_exact_size(egui::vec2(TITLEBAR_ICON_SIZE, TITLEBAR_ICON_SIZE))
+                            .corner_radius(egui::CornerRadius::same(4)),
+                    );
+                }
+                ui.add_space(2.0);
+                crate::menu_ui::show_menus(app, ctx, ui);
+                let left_edge = ui.min_rect().right() + 4.0;
+                let right_start = ui
+                    .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        if window_control(ui, palette, app.lang, WindowControl::Close).clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        if window_control(ui, palette, app.lang, WindowControl::MaximizeOrRestore(maximized)).clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                        }
+                        if window_control(ui, palette, app.lang, WindowControl::Minimize).clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+                        let github_button = egui::Button::new(egui::RichText::new(t(app.lang, "menu.github")).color(palette.text))
+                            .fill(palette.inset)
+                            .stroke(egui::Stroke::new(1.0_f32, palette.accent));
+                        if ui.add(github_button).on_hover_text(t(app.lang, "menu.github_tooltip")).clicked() {
+                            ctx.open_url(egui::OpenUrl::new_tab(crate::i18n::GITHUB_URL));
+                        }
+                        let (star_rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                        paint_star(ui.painter(), star_rect.center(), 6.0, egui::Color32::from_rgb(245, 190, 50));
+                        ui.label(egui::RichText::new(t(app.lang, "menu.github_prompt")).small().color(palette.muted));
+                        ui.cursor().min.x
+                    })
+                    .inner;
+                drag_rect = egui::Rect::from_min_max(egui::pos2(left_edge, panel_rect.top()), egui::pos2(right_start - 4.0, panel_rect.bottom()));
+            });
+            if drag_rect.width() > 16.0 {
+                let response = ui.interact(drag_rect, egui::Id::new("titlebar_drag_area"), egui::Sense::click_and_drag());
+                if response.drag_started() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                if response.double_clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                }
+            }
+        });
+}
+
+fn window_control(ui: &mut egui::Ui, palette: crate::theme::Palette, lang: crate::i18n::Lang, kind: WindowControl) -> egui::Response {
+    let size = egui::vec2(36.0, TITLEBAR_HEIGHT - 8.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let hovered = response.hovered();
+    let pressed = response.is_pointer_button_down_on();
+    let is_close = matches!(kind, WindowControl::Close);
+    let background = if hovered && pressed {
+        if is_close {
+            egui::Color32::from_rgb(156, 30, 40)
+        } else {
+            palette.selected
+        }
+    } else if hovered {
+        if is_close {
+            egui::Color32::from_rgb(196, 43, 55)
+        } else {
+            palette.hover
+        }
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    if background != egui::Color32::TRANSPARENT {
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(4), background);
+    }
+    let icon_color = if hovered && is_close { egui::Color32::WHITE } else { palette.text };
+    let stroke = egui::Stroke::new(1.25_f32, icon_color);
+    let center = rect.center();
+    let painter = ui.painter();
+    match kind {
+        WindowControl::Minimize => {
+            painter.line_segment([egui::pos2(center.x - 5.0, center.y + 0.5), egui::pos2(center.x + 5.0, center.y + 0.5)], stroke);
+        }
+        WindowControl::MaximizeOrRestore(false) => {
+            let square = egui::Rect::from_center_size(center, egui::vec2(10.0, 10.0));
+            painter.rect_stroke(square, egui::CornerRadius::same(1), stroke, egui::StrokeKind::Inside);
+        }
+        WindowControl::MaximizeOrRestore(true) => {
+            let back = egui::Rect::from_min_max(egui::pos2(center.x - 5.0, center.y - 4.0), egui::pos2(center.x + 4.0, center.y + 5.0));
+            let front = egui::Rect::from_min_max(egui::pos2(center.x - 4.0, center.y - 5.0), egui::pos2(center.x + 5.0, center.y + 4.0));
+            painter.rect_stroke(back, egui::CornerRadius::same(1), stroke, egui::StrokeKind::Inside);
+            painter.rect_filled(front, egui::CornerRadius::same(1), palette.panel);
+            painter.rect_stroke(front, egui::CornerRadius::same(1), stroke, egui::StrokeKind::Inside);
+        }
+        WindowControl::Close => {
+            let offset = 5.0;
+            painter.line_segment([egui::pos2(center.x - offset, center.y - offset), egui::pos2(center.x + offset, center.y + offset)], stroke);
+            painter.line_segment([egui::pos2(center.x - offset, center.y + offset), egui::pos2(center.x + offset, center.y - offset)], stroke);
+        }
+    }
+    let tooltip = match kind {
+        WindowControl::Minimize => t(lang, "window.minimize"),
+        WindowControl::MaximizeOrRestore(true) => t(lang, "window.restore"),
+        WindowControl::MaximizeOrRestore(false) => t(lang, "window.maximize"),
+        WindowControl::Close => t(lang, "window.close"),
+    };
+    response.on_hover_text(tooltip)
+}
+
+fn render_resize_borders(ctx: &egui::Context) {
+    let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+    if maximized {
+        return;
+    }
+    let screen = ctx.screen_rect();
+    if !screen.is_positive() {
+        return;
+    }
+    let t = RESIZE_BORDER_THICKNESS;
+    let c = RESIZE_CORNER_SIZE;
+    let left = screen.left();
+    let right = screen.right();
+    let top = screen.top();
+    let bottom = screen.bottom();
+    let handles = [
+        (
+            egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(left + c, top + c)),
+            egui::ResizeDirection::NorthWest,
+            egui::CursorIcon::ResizeNorthWest,
+        ),
+        (
+            egui::Rect::from_min_max(egui::pos2(right - c, top), egui::pos2(right, top + c)),
+            egui::ResizeDirection::NorthEast,
+            egui::CursorIcon::ResizeNorthEast,
+        ),
+        (
+            egui::Rect::from_min_max(egui::pos2(left, bottom - c), egui::pos2(left + c, bottom)),
+            egui::ResizeDirection::SouthWest,
+            egui::CursorIcon::ResizeSouthWest,
+        ),
+        (
+            egui::Rect::from_min_max(egui::pos2(right - c, bottom - c), egui::pos2(right, bottom)),
+            egui::ResizeDirection::SouthEast,
+            egui::CursorIcon::ResizeSouthEast,
+        ),
+        (
+            egui::Rect::from_min_max(egui::pos2(left + c, top), egui::pos2(right - c, top + t)),
+            egui::ResizeDirection::North,
+            egui::CursorIcon::ResizeNorth,
+        ),
+        (
+            egui::Rect::from_min_max(egui::pos2(left + c, bottom - t), egui::pos2(right - c, bottom)),
+            egui::ResizeDirection::South,
+            egui::CursorIcon::ResizeSouth,
+        ),
+        (
+            egui::Rect::from_min_max(egui::pos2(left, top + c), egui::pos2(left + t, bottom - c)),
+            egui::ResizeDirection::West,
+            egui::CursorIcon::ResizeWest,
+        ),
+        (
+            egui::Rect::from_min_max(egui::pos2(right - t, top + c), egui::pos2(right, bottom - c)),
+            egui::ResizeDirection::East,
+            egui::CursorIcon::ResizeEast,
+        ),
+    ];
+    egui::Area::new(egui::Id::new("window_resize_borders")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+        ui.set_min_size(screen.size());
+        let primary_pressed = ctx.input(|i| i.pointer.primary_pressed());
+        for (index, (rect, direction, cursor)) in handles.into_iter().enumerate() {
+            if !rect.is_positive() {
+                continue;
+            }
+            let response = ui.interact(rect, egui::Id::new(("window_resize_border", index)), egui::Sense::click_and_drag());
+            if response.hovered() {
+                ctx.set_cursor_icon(cursor);
+                if primary_pressed {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(direction));
+                }
+            }
+        }
+    });
+}
+
+fn paint_star(painter: &egui::Painter, center: egui::Pos2, outer_radius: f32, color: egui::Color32) {
+    let inner_radius = outer_radius * 0.45;
+    let mut points = Vec::with_capacity(10);
+    for index in 0..10 {
+        let angle = -std::f32::consts::FRAC_PI_2 + index as f32 * std::f32::consts::PI / 5.0;
+        let radius = if index % 2 == 0 { outer_radius } else { inner_radius };
+        points.push(center + egui::vec2(angle.cos() * radius, angle.sin() * radius));
+    }
+    painter.add(egui::Shape::Path(egui::epaint::PathShape { points, closed: true, fill: color, stroke: egui::Stroke::NONE.into() }));
 }
 
 fn render_about(app: &mut LoreCraftApp, ctx: &egui::Context) {

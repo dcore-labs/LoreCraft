@@ -338,5 +338,9 @@
   "external_change.overwrite": "Перезаписать",
   "external_change.reload": "Перезагрузить с диска",
   "external_change.status": "Проект изменен на диске",
-  "external_change.title": "Изменение файла снаружи"
+  "external_change.title": "Изменение файла снаружи",
+  "window.minimize": "Свернуть",
+  "window.maximize": "Развернуть",
+  "window.restore": "Восстановить",
+  "window.close": "Закрыть"
 }
