@@ -142,6 +142,7 @@
   "create.dialogue": "Una conversación o secuencia de elecciones.",
   "create.end": "Un final que cierra la trama.",
   "tree.delete": "Eliminar",
+  "delete.orphaned_warning": "Advertencia: {count} nodo(s) posteriores quedaron huérfanos sin conexión entrante.",
   "tree.already_above": "ya está arriba",
   "focus.mode.single": "Individual",
   "focus.mode.flow": "Flujo",

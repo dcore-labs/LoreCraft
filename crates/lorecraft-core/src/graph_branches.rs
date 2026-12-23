@@ -1,5 +1,5 @@
-use crate::graph::{GraphNode, LoreCraftProject, NodeKind, OutputPort};
-use std::collections::HashSet;
+use crate::graph::{Diagnostic, DiagnosticKind, GraphNode, LoreCraftProject, NodeKind, OutputPort};
+use std::collections::{HashSet, VecDeque};
 
 impl LoreCraftProject {
     pub fn flow_sequence(&self, node_id: u64) -> Vec<u64> {
@@ -194,6 +194,51 @@ impl LoreCraftProject {
         }
         self.next_id = next_id;
         true
+    }
+
+    /// Returns downstream non-terminal nodes that would have no remaining incoming
+    /// edges if `id` were deleted, in ascending node ID order.
+    pub fn orphaned_nodes_after_delete(&self, id: u64) -> Vec<u64> {
+        let Some(node) = self.node(id) else {
+            return Vec::new();
+        };
+        let mut downstream = HashSet::new();
+        let mut pending: VecDeque<u64> = node.outputs.iter().filter_map(|port| port.target).chain(node.redirect_target).collect();
+        while let Some(target) = pending.pop_front() {
+            if target == id || !downstream.insert(target) {
+                continue;
+            }
+            if let Some(target_node) = self.node(target) {
+                pending.extend(target_node.outputs.iter().filter_map(|port| port.target).chain(target_node.redirect_target));
+            }
+        }
+        if downstream.is_empty() {
+            return Vec::new();
+        }
+        let mut after = self.clone();
+        if !after.delete_node(id) {
+            return Vec::new();
+        }
+        let incoming: HashSet<u64> =
+            after.nodes.iter().flat_map(|node| node.outputs.iter().filter_map(|port| port.target).chain(node.redirect_target)).collect();
+        let mut orphans: Vec<u64> = after
+            .nodes
+            .iter()
+            .filter(|node| downstream.contains(&node.id))
+            .filter(|node| !matches!(node.kind, NodeKind::End | NodeKind::TitlePage))
+            .filter(|node| !incoming.contains(&node.id))
+            .map(|node| node.id)
+            .collect();
+        orphans.sort_unstable();
+        orphans
+    }
+
+    /// Reports diagnostics for downstream nodes that would become orphaned by deleting `id`.
+    pub fn deletion_diagnostics(&self, id: u64) -> Vec<Diagnostic> {
+        self.orphaned_nodes_after_delete(id)
+            .into_iter()
+            .map(|node_id| Diagnostic { kind: DiagnosticKind::OrphanedNode, node_id: Some(node_id), related_id: Some(id) })
+            .collect()
     }
 
     /// Returns the first parent node that has an output targeting `id`.
@@ -539,6 +584,23 @@ mod tests {
         assert!(positions.iter().all(|pos| pos[1] == positions[0][1]));
         assert!(positions[0][0] < positions[1][0] && positions[1][0] < positions[2][0]);
         assert!(project.validate().is_empty());
+    }
+
+    #[test]
+    fn deleting_option_flags_only_downstream_nodes_left_without_incoming_edges() {
+        let (mut single_project, _, _choice, single_options) = choice_project();
+        let orphan_scene = single_project.add_typed_branch(single_options[0], NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+        assert_eq!(single_project.orphaned_nodes_after_delete(single_options[0]), vec![orphan_scene]);
+        let diagnostics = single_project.deletion_diagnostics(single_options[0]);
+        assert!(diagnostics.iter().any(|diagnostic| diagnostic.kind == DiagnosticKind::OrphanedNode
+            && diagnostic.node_id == Some(orphan_scene)
+            && diagnostic.related_id == Some(single_options[0])));
+
+        let (mut converging_project, _, _choice, converging_options) = choice_project();
+        let shared_scene = converging_project.add_typed_branch(converging_options[0], NodeKind::Scene, 300.0, "Branch", "Scene").unwrap();
+        connect(&mut converging_project, converging_options[1], shared_scene);
+        assert!(converging_project.orphaned_nodes_after_delete(converging_options[0]).is_empty());
+        assert!(converging_project.deletion_diagnostics(converging_options[0]).is_empty());
     }
 
     #[test]

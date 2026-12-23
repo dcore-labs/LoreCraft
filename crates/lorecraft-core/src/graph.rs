@@ -423,6 +423,7 @@ pub enum DiagnosticKind {
     MissingJumpTarget,
     DanglingJumpTarget,
     JumpHasOutputs,
+    OrphanedNode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
