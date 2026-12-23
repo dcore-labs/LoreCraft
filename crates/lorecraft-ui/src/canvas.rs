@@ -25,6 +25,7 @@ pub struct CanvasState {
     pub pending_center_active: bool,
     pub pending_center_id: Option<u64>,
     pub pending_smooth_center_id: Option<u64>,
+    pub pending_center_top_id: Option<u64>,
     pub pending_center_margin_id: Option<u64>,
     camera_transition: Option<CameraTransition>,
     layout_signature: Option<u64>,
@@ -43,6 +44,7 @@ impl Default for CanvasState {
             pending_add: false,
             pending_center_active: false,
             pending_center_id: None,
+            pending_center_top_id: None,
             pending_smooth_center_id: None,
             pending_center_margin_id: None,
             camera_transition: None,
@@ -70,6 +72,7 @@ impl CanvasState {
         self.camera_transition = None;
         self.pending_center_active = false;
         self.pending_center_id = None;
+        self.pending_center_top_id = None;
         self.pending_smooth_center_id = None;
         self.pending_center_margin_id = None;
     }
@@ -188,7 +191,7 @@ pub fn show(
         let title = project.next_node_title(crate::i18n::t(lang, "node.scene"));
         let id = project.add_node(crate::graph::NodeKind::Scene, &title, [pos.x, pos.y]);
         *active_id = Some(id);
-        state.pending_center_id = Some(id);
+        state.pending_center_top_id = Some(id);
     }
     if state.pending_center_active {
         state.pending_center_active = false;
@@ -281,6 +284,16 @@ pub fn show(
         let heights = state.layout_heights(project, reading_mode);
         crate::layout::auto_layout_filtered(project, &heights, &hidden, reading_mode, crate::node_ui::layout_metrics());
         state.layout_signature = Some(signature);
+    }
+    if let Some(id) = state.pending_center_top_id.take() {
+        if let Some(node) = project.node(id) {
+            let width = node.width.clamp(160.0, 720.0).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 });
+            let target_center = egui::pos2((node.pos[0] + width * 0.5) * RENDER_SCALE, (node.pos[1] - 24.0) * RENDER_SCALE);
+            let now = ctx.input(|input| input.time);
+            let size = state.scene_rect.size();
+            state.camera_transition = Some(CameraTransition::new(state.scene_rect, target_center, size, now));
+            ctx.request_repaint();
+        }
     }
     let node_ids: std::collections::HashSet<_> = project.nodes.iter().map(|node| node.id).collect();
     state.node_heights.retain(|id, _| node_ids.contains(id));

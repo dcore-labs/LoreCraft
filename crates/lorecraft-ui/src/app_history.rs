@@ -12,6 +12,32 @@ impl LoreCraftApp {
         self.editing_drawing_id.filter(|id| self.project.node(*id).is_some_and(|node| node.kind == crate::graph::NodeKind::Drawing))
     }
 
+    fn history_status_label(&self, before: &crate::graph::LoreCraftProject, after: &crate::graph::LoreCraftProject, redo: bool) -> Option<String> {
+        let label = |action: &str, title: &str| {
+            let key = match (redo, action) {
+                (false, "deleted") => "history.undo.deleted",
+                (false, "created") => "history.undo.created",
+                (false, _) => "history.undo.edited",
+                (true, "deleted") => "history.redo.deleted",
+                (true, "created") => "history.redo.created",
+                (true, _) => "history.redo.edited",
+            };
+            Some(crate::i18n::t(self.lang, key).replace("{title}", title))
+        };
+        if let Some(node) = before.nodes.iter().find(|node| after.node(node.id).is_none()) {
+            return label("deleted", &node.title);
+        }
+        if let Some(node) = after.nodes.iter().find(|node| before.node(node.id).is_none()) {
+            return label("created", &node.title);
+        }
+        after.nodes.iter().find_map(|node| {
+            let previous = before.node(node.id)?;
+            let mut normalized = node.clone();
+            normalized.pos = previous.pos;
+            (previous != &normalized).then(|| label("edited", &node.title)).flatten()
+        })
+    }
+
     fn apply_history_snapshot(&mut self, snapshot: Option<(crate::graph::LoreCraftProject, Option<u64>)>, center_active: bool) {
         let Some((project, active_id)) = snapshot else {
             return;
@@ -56,7 +82,11 @@ impl LoreCraftApp {
         }
         self.history.end_scope();
         let snapshot = self.history.undo();
+        let label = snapshot.as_ref().and_then(|(after, _)| self.history_status_label(&self.project, after, false));
         self.apply_history_snapshot(snapshot, true);
+        if let Some(label) = label {
+            self.status_msg = label;
+        }
     }
 
     pub fn redo(&mut self) {
@@ -67,7 +97,11 @@ impl LoreCraftApp {
         }
         self.history.end_scope();
         let snapshot = self.history.redo();
+        let label = snapshot.as_ref().and_then(|(after, _)| self.history_status_label(&self.project, after, true));
         self.apply_history_snapshot(snapshot, true);
+        if let Some(label) = label {
+            self.status_msg = label;
+        }
     }
 
     pub fn autosave_if_due(&mut self, now: Instant) {

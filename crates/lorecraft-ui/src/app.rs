@@ -189,7 +189,6 @@ impl LoreCraftApp {
             return;
         }
         let orphaned = self.project.orphaned_nodes_after_delete(id);
-        self.history.record(&self.project, self.active_id);
         if !self.project.delete_node(id) {
             return;
         }
