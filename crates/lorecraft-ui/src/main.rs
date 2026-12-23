@@ -34,7 +34,7 @@ use app::LoreCraftApp;
 use eframe::egui;
 
 fn main() -> eframe::Result<()> {
-    let mut viewport = egui::ViewportBuilder::default().with_decorations(false).with_inner_size([1080.0, 720.0]).with_title("LoreCraft");
+    let mut viewport = egui::ViewportBuilder::default().with_inner_size([1080.0, 720.0]).with_title("LoreCraft");
 
     if let Some(icon) = theme::load_icon() {
         viewport = viewport.with_icon(icon);
