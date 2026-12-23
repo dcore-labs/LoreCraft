@@ -7,6 +7,143 @@ use crate::theme;
 use crate::timer::SprintTimer;
 use eframe::egui;
 
+/// Screenplay line/block flow used by the Focus Mode keyboard ergonomics.
+/// The variants are stored in the existing `GraphNode::extra` map so that no
+/// persisted schema change is required, and older projects fall back to the
+/// existing `Scene`/`Dialogue` node kinds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ScreenplayBlock {
+    Action,
+    Character,
+    Dialogue,
+    Parenthetical,
+    Transition,
+}
+
+const SCREENPLAY_BLOCK_KEY: &str = "screenplay_block";
+const LINES_PER_PAGE: usize = 55;
+
+impl ScreenplayBlock {
+    pub fn cycle(self) -> Self {
+        match self {
+            Self::Action => Self::Character,
+            Self::Character => Self::Dialogue,
+            Self::Dialogue => Self::Parenthetical,
+            Self::Parenthetical => Self::Transition,
+            Self::Transition => Self::Action,
+        }
+    }
+
+    /// Sensible following block when pressing Enter in Focus Mode.
+    pub fn next_on_enter(self) -> Self {
+        match self {
+            Self::Character => Self::Dialogue,
+            Self::Dialogue => Self::Action,
+            Self::Parenthetical => Self::Dialogue,
+            Self::Transition => Self::Action,
+            Self::Action => Self::Action,
+        }
+    }
+
+    pub fn node_kind(self) -> NodeKind {
+        match self {
+            Self::Action | Self::Transition => NodeKind::Scene,
+            Self::Character | Self::Dialogue | Self::Parenthetical => NodeKind::Dialogue,
+        }
+    }
+
+    fn storage_key(self) -> &'static str {
+        match self {
+            Self::Action => "action",
+            Self::Character => "character",
+            Self::Dialogue => "dialogue",
+            Self::Parenthetical => "parenthetical",
+            Self::Transition => "transition",
+        }
+    }
+
+    fn from_storage_key(key: &str) -> Option<Self> {
+        match key {
+            "action" => Some(Self::Action),
+            "character" => Some(Self::Character),
+            "dialogue" => Some(Self::Dialogue),
+            "parenthetical" => Some(Self::Parenthetical),
+            "transition" => Some(Self::Transition),
+            _ => None,
+        }
+    }
+
+    pub fn from_node(node: &GraphNode) -> Option<Self> {
+        if let Some(key) = node.extra.get(SCREENPLAY_BLOCK_KEY).and_then(serde_json::Value::as_str) {
+            if let Some(block) = Self::from_storage_key(key) {
+                return Some(block);
+            }
+        }
+        match node.kind {
+            NodeKind::Scene => Some(Self::Action),
+            NodeKind::Dialogue => Some(Self::Dialogue),
+            _ => None,
+        }
+    }
+
+    pub fn apply_to_node(self, node: &mut GraphNode) {
+        node.extra.insert(SCREENPLAY_BLOCK_KEY.to_string(), serde_json::Value::String(self.storage_key().to_string()));
+        node.kind = self.node_kind();
+    }
+
+    pub fn label(self, lang: Lang) -> &'static str {
+        let key = match self {
+            Self::Action => "focus.block.action",
+            Self::Character => "focus.block.character",
+            Self::Dialogue => "focus.block.dialogue",
+            Self::Parenthetical => "focus.block.parenthetical",
+            Self::Transition => "focus.block.transition",
+        };
+        t(lang, key)
+    }
+}
+
+/// Rough screenplay page estimate: one page per 55 lines.
+pub fn estimate_pages(lines: usize) -> usize {
+    if lines == 0 {
+        0
+    } else {
+        lines.div_ceil(LINES_PER_PAGE)
+    }
+}
+
+/// Count non-empty content lines across the project, including dialogue lines.
+pub fn count_project_lines(project: &LoreCraftProject) -> usize {
+    project
+        .nodes
+        .iter()
+        .map(|node| {
+            let mut lines = if node.kind == NodeKind::Dialogue && !node.dialogue_lines.is_empty() {
+                0
+            } else {
+                node.content.lines().filter(|line| !line.trim().is_empty()).count()
+            };
+            if node.kind == NodeKind::Dialogue {
+                for index in 0..node.dialogue_line_count() {
+                    if let Some(line) = node.dialogue_line(index) {
+                        lines += line.text.lines().filter(|line| !line.trim().is_empty()).count();
+                    }
+                }
+            }
+            lines
+        })
+        .sum()
+}
+
+/// Filter Story Bible characters for the inline autocomplete popup.
+pub fn filter_characters<'a>(characters: &'a [Character], query: &str) -> Vec<&'a Character> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return characters.iter().collect();
+    }
+    characters.iter().filter(|character| character.name.to_lowercase().contains(&query)).collect()
+}
+
 #[derive(Default)]
 pub struct FocusOutput {
     pub exit: bool,
@@ -34,12 +171,13 @@ pub fn show(ui: &mut egui::Ui, project: &mut LoreCraftProject, active_id: &mut O
     };
     let active_title = project.node(active).map(|node| node.title.clone()).unwrap_or_default();
     let estimated_reading_time = if words == 0 { 0 } else { (words as f32 / 200.0).ceil() as usize };
+    let estimated_pages = estimate_pages(count_project_lines(project));
 
     let mut ctx = FocusCtx { project, active_id, lang, sprint, view_mode, history, words, out: FocusOutput::default() };
     if *ctx.view_mode == FocusMode::Flow {
-        ctx.show_flow(ui, active, kind, &active_title, estimated_reading_time);
+        ctx.show_flow(ui, active, kind, &active_title, estimated_reading_time, estimated_pages);
     } else {
-        ctx.show_single(ui, active, kind, &active_title, estimated_reading_time);
+        ctx.show_single(ui, active, kind, &active_title, estimated_reading_time, estimated_pages);
     }
     ctx.out
 }
@@ -104,25 +242,36 @@ impl FocusCtx<'_> {
         });
     }
 
-    fn stats(ui: &mut egui::Ui, lang: Lang, sprint: &mut SprintTimer, words: usize, estimated_reading_time: usize) {
+    fn stats(ui: &mut egui::Ui, lang: Lang, sprint: &mut SprintTimer, words: usize, estimated_reading_time: usize, estimated_pages: usize) {
         let palette = theme::palette(ui.ctx());
         let text = if sprint.is_active() {
             egui::RichText::new(t(lang, "props.sprint_lock")).color(palette.accent)
         } else {
             egui::RichText::new(format!(
-                "{}: {}  |  {}: ~{} {}",
+                "{}: {}  |  {}: ~{} {}  |  {}: ~{}",
                 t(lang, "props.words"),
                 words,
                 t(lang, "props.read"),
                 estimated_reading_time,
-                t(lang, "props.min")
+                t(lang, "props.min"),
+                t(lang, "focus.page_estimate"),
+                estimated_pages
             ))
+            .small()
             .color(palette.muted)
         };
         ui.label(text);
     }
 
-    fn show_flow(&mut self, ui: &mut egui::Ui, active: u64, kind: NodeKind, active_title: &str, estimated_reading_time: usize) {
+    fn show_flow(
+        &mut self,
+        ui: &mut egui::Ui,
+        active: u64,
+        kind: NodeKind,
+        active_title: &str,
+        estimated_reading_time: usize,
+        estimated_pages: usize,
+    ) {
         const FLOW_TOP_PADDING: f32 = 14.0;
         let total_margin = 32.0;
 
@@ -144,6 +293,13 @@ impl FocusCtx<'_> {
         let last_id = flow_ids.last().copied();
         let active_source = if kind == NodeKind::Drawing { last_id.unwrap_or(active) } else { active };
 
+        if let Some(new_id) = self.handle_screenplay_keys(ui, &flow_ids, lang) {
+            active = new_id;
+            kind = self.project.node(new_id).map(|node| node.kind).unwrap_or(kind);
+            flow_ids = self.project.flow_sequence(new_id);
+            ensure_title_page_in_flow(self.project, &mut flow_ids);
+        }
+
         let view_mode = &mut *self.view_mode;
         let sprint = &mut *self.sprint;
         let words = self.words;
@@ -153,6 +309,7 @@ impl FocusCtx<'_> {
         let sprint_active = sprint.is_active();
         let history = &mut *self.history;
         let palette = theme::palette(ui.ctx());
+        let characters = project.characters.clone();
         let mut commit = false;
         let mut selected = None;
         let mut append_request = None;
@@ -181,7 +338,7 @@ impl FocusCtx<'_> {
                         ui.set_width(column_width);
                         Self::header(ui, lang, view_mode, sprint, out, kind, active_title);
                         ui.add_space(6.0);
-                        Self::stats(ui, lang, sprint, words, estimated_reading_time);
+                        Self::stats(ui, lang, sprint, words, estimated_reading_time, estimated_pages);
                         ui.add_space(10.0);
                     });
                 });
@@ -199,7 +356,7 @@ impl FocusCtx<'_> {
                             }
 
                             if flow_ids.is_empty() {
-                                if kind != NodeKind::Drawing && flow_node_block(ui, project, active, kind, lang, &mut commit) {
+                                if kind != NodeKind::Drawing && flow_node_block(ui, project, active, kind, lang, &characters, &mut commit) {
                                     selected = Some(active);
                                 }
                             } else {
@@ -209,7 +366,7 @@ impl FocusCtx<'_> {
                                     };
                                     let response = ui
                                         .push_id(("focus_flow_node", id), |ui| {
-                                            if flow_node_block(ui, project, id, node_kind, lang, &mut commit) {
+                                            if flow_node_block(ui, project, id, node_kind, lang, &characters, &mut commit) {
                                                 selected = Some(id);
                                             }
                                         })
@@ -249,7 +406,71 @@ impl FocusCtx<'_> {
         ui.add_space(total_margin);
     }
 
-    fn show_single(&mut self, ui: &mut egui::Ui, active: u64, kind: NodeKind, active_title: &str, estimated_reading_time: usize) {
+    /// Handle screenplay Tab/Enter/autocomplete keys before widgets consume them.
+    fn handle_screenplay_keys(&mut self, ui: &mut egui::Ui, flow_ids: &[u64], lang: Lang) -> Option<u64> {
+        let focused = ui.ctx().memory(|memory| memory.focused())?;
+        let (node_id, is_title) = focused_flow_field(focused, flow_ids)?;
+        let block = self.project.node(node_id).and_then(ScreenplayBlock::from_node)?;
+        let characters = self.project.characters.clone();
+        let text = self.project.node(node_id).map(|node| if is_title { node.title.clone() } else { node.content.clone() }).unwrap_or_default();
+        let matches = filter_characters(&characters, &text);
+        let autocomplete_open = block == ScreenplayBlock::Character
+            && !text.trim().is_empty()
+            && !matches.is_empty()
+            && !matches.iter().any(|character| character.name.eq_ignore_ascii_case(text.trim()));
+
+        let tab = ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Tab));
+        let enter = ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+
+        if autocomplete_open && (tab || enter) {
+            if let Some(character) = matches.first() {
+                let name = character.name.clone();
+                if let Some(node) = self.project.node_mut(node_id) {
+                    if is_title {
+                        node.title = name;
+                    } else {
+                        node.content = name;
+                    }
+                }
+                self.history.record(self.project, Some(node_id));
+                ui.ctx().memory_mut(|memory| memory.request_focus(focused));
+            }
+            return None;
+        }
+
+        if tab {
+            let next = block.cycle();
+            if let Some(node) = self.project.node_mut(node_id) {
+                next.apply_to_node(node);
+            }
+            self.history.record(self.project, Some(node_id));
+            ui.ctx().memory_mut(|memory| memory.request_focus(focused));
+            return None;
+        }
+
+        if enter {
+            let next = block.next_on_enter();
+            let new_id = create_flow_node(self.project, node_id, next.node_kind(), lang, false)?;
+            if let Some(node) = self.project.node_mut(new_id) {
+                next.apply_to_node(node);
+            }
+            *self.active_id = Some(new_id);
+            self.history.record(self.project, Some(new_id));
+            ui.ctx().memory_mut(|memory| memory.request_focus(egui::Id::new(("focus_flow_content", new_id))));
+            return Some(new_id);
+        }
+        None
+    }
+
+    fn show_single(
+        &mut self,
+        ui: &mut egui::Ui,
+        active: u64,
+        kind: NodeKind,
+        active_title: &str,
+        estimated_reading_time: usize,
+        estimated_pages: usize,
+    ) {
         let available_height = ui.available_height();
         let total_margin = 32.0;
         let max_width = (ui.available_width() - total_margin).min(760.0);
@@ -264,7 +485,7 @@ impl FocusCtx<'_> {
             ui.allocate_ui(egui::vec2(width, available_height), |ui| {
                 Self::header(ui, self.lang, self.view_mode, self.sprint, &mut self.out, kind, active_title);
                 ui.add_space(4.0);
-                Self::stats(ui, self.lang, self.sprint, self.words, estimated_reading_time);
+                Self::stats(ui, self.lang, self.sprint, self.words, estimated_reading_time, estimated_pages);
                 ui.add_space(4.0);
 
                 if kind == NodeKind::TitlePage {
@@ -359,8 +580,29 @@ fn flow_column_width(ui: &egui::Ui) -> f32 {
     (available - 64.0).clamp(240.0_f32.min(available), 760.0)
 }
 
-fn flow_node_block(ui: &mut egui::Ui, project: &mut LoreCraftProject, id: u64, node_kind: NodeKind, lang: Lang, commit: &mut bool) -> bool {
+fn focused_flow_field(focused: egui::Id, flow_ids: &[u64]) -> Option<(u64, bool)> {
+    for &id in flow_ids {
+        if focused == egui::Id::new(("focus_flow_title", id)) {
+            return Some((id, true));
+        }
+        if focused == egui::Id::new(("focus_flow_content", id)) {
+            return Some((id, false));
+        }
+    }
+    None
+}
+
+fn flow_node_block(
+    ui: &mut egui::Ui,
+    project: &mut LoreCraftProject,
+    id: u64,
+    node_kind: NodeKind,
+    lang: Lang,
+    characters: &[Character],
+    commit: &mut bool,
+) -> bool {
     let palette = theme::palette(ui.ctx());
+    let block = project.node(id).and_then(ScreenplayBlock::from_node);
     let mut selected = false;
     egui::Frame::new()
         .fill(palette.inset)
@@ -377,8 +619,10 @@ fn flow_node_block(ui: &mut egui::Ui, project: &mut LoreCraftProject, id: u64, n
 
             let primary_option = if node_kind == NodeKind::Choice { choice_primary_title(project, id) } else { None };
             ui.horizontal_wrapped(|ui| {
-                let label = egui::RichText::new(crate::i18n::node_label(node_kind, lang)).small().color(palette.muted);
-                if ui.add(egui::Button::new(label).frame(false)).clicked() {
+                let label_text = block.map(|block| block.label(lang)).unwrap_or_else(|| crate::i18n::node_label(node_kind, lang));
+                let label = egui::RichText::new(label_text).small().color(palette.muted);
+                let hint = format!("{}\n{}", t(lang, "focus.screenplay_tab_cycle"), t(lang, "focus.screenplay_enter_next"));
+                if ui.add(egui::Button::new(label).frame(false)).on_hover_text(hint).clicked() {
                     selected = true;
                 }
                 if let Some(title) = primary_option {
@@ -416,6 +660,56 @@ fn flow_node_block(ui: &mut egui::Ui, project: &mut LoreCraftProject, id: u64, n
                 }
                 let changed = field_committed(ui, content_id, &content_response) || (deleted && !content_response.has_focus());
                 *commit |= changed;
+
+                if block == Some(ScreenplayBlock::Character) {
+                    let focused_field = if title_response.has_focus() {
+                        Some((true, title_id, title_response.rect))
+                    } else if content_response.has_focus() {
+                        Some((false, content_id, content_response.rect))
+                    } else {
+                        None
+                    };
+                    if let Some((is_title, field_id, rect)) = focused_field {
+                        let query = if is_title { node.title.as_str() } else { node.content.as_str() };
+                        let matches = filter_characters(characters, query);
+                        let exact = matches.iter().any(|character| character.name.eq_ignore_ascii_case(query.trim()));
+                        if !query.trim().is_empty() && !matches.is_empty() && !exact {
+                            let mut picked = None;
+                            let ctx = ui.ctx().clone();
+                            egui::Area::new(egui::Id::new(("focus_char_popup", id)))
+                                .order(egui::Order::Foreground)
+                                .fixed_pos(egui::pos2(rect.left(), rect.bottom() + 2.0))
+                                .show(&ctx, |ui| {
+                                    egui::Frame::new()
+                                        .fill(palette.card)
+                                        .stroke(egui::Stroke::new(1.0_f32, palette.border))
+                                        .corner_radius(egui::CornerRadius::same(6))
+                                        .inner_margin(egui::Margin::same(6))
+                                        .show(ui, |ui| {
+                                            ui.set_max_width(rect.width().max(180.0));
+                                            ui.label(egui::RichText::new(t(lang, "focus.character_autocomplete")).small().color(palette.muted));
+                                            for character in matches.iter().take(8) {
+                                                let label = egui::RichText::new(&character.name).color(palette.text);
+                                                let button =
+                                                    egui::Button::new(label).fill(palette.inset).stroke(egui::Stroke::new(1.0_f32, palette.border));
+                                                if ui.add(button).on_hover_text(t(lang, "focus.autocomplete_select")).clicked() {
+                                                    picked = Some(character.name.clone());
+                                                }
+                                            }
+                                        });
+                                });
+                            if let Some(name) = picked {
+                                if is_title {
+                                    node.title = name;
+                                } else {
+                                    node.content = name;
+                                }
+                                *commit = true;
+                                ui.ctx().memory_mut(|memory| memory.request_focus(field_id));
+                            }
+                        }
+                    }
+                }
             }
         });
     selected
@@ -857,5 +1151,60 @@ mod tests {
         ensure_title_page_in_flow(&project, &mut flow_ids);
         assert_eq!(flow_ids.first(), Some(&title));
         assert_eq!(flow_ids.iter().filter(|id| **id == title).count(), 1);
+    }
+
+    #[test]
+    fn screenplay_block_cycling_and_enter_transitions() {
+        assert_eq!(ScreenplayBlock::Action.cycle(), ScreenplayBlock::Character);
+        assert_eq!(ScreenplayBlock::Character.cycle(), ScreenplayBlock::Dialogue);
+        assert_eq!(ScreenplayBlock::Dialogue.cycle(), ScreenplayBlock::Parenthetical);
+        assert_eq!(ScreenplayBlock::Parenthetical.cycle(), ScreenplayBlock::Transition);
+        assert_eq!(ScreenplayBlock::Transition.cycle(), ScreenplayBlock::Action);
+
+        assert_eq!(ScreenplayBlock::Character.next_on_enter(), ScreenplayBlock::Dialogue);
+        assert_eq!(ScreenplayBlock::Dialogue.next_on_enter(), ScreenplayBlock::Action);
+        assert_eq!(ScreenplayBlock::Parenthetical.next_on_enter(), ScreenplayBlock::Dialogue);
+        assert_eq!(ScreenplayBlock::Transition.next_on_enter(), ScreenplayBlock::Action);
+        assert_eq!(ScreenplayBlock::Action.next_on_enter(), ScreenplayBlock::Action);
+    }
+
+    #[test]
+    fn character_autocomplete_filtering() {
+        let characters = vec![
+            Character {
+                id: 1,
+                name: "Inky".into(),
+                role: String::new(),
+                age: String::new(),
+                color: [0, 0, 0],
+                vars: Vec::new(),
+                icon: None,
+                icon_hidden: false,
+            },
+            Character {
+                id: 2,
+                name: "Lora".into(),
+                role: String::new(),
+                age: String::new(),
+                color: [0, 0, 0],
+                vars: Vec::new(),
+                icon: None,
+                icon_hidden: false,
+            },
+        ];
+        let filtered = filter_characters(&characters, "in");
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].name, "Inky");
+
+        let all = filter_characters(&characters, "   ");
+        assert_eq!(all.len(), 2);
+    }
+
+    #[test]
+    fn page_estimate_calculation() {
+        assert_eq!(estimate_pages(0), 0);
+        assert_eq!(estimate_pages(55), 1);
+        assert_eq!(estimate_pages(56), 2);
+        assert_eq!(estimate_pages(110), 2);
     }
 }
