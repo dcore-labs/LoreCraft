@@ -751,7 +751,25 @@ pub fn show_node_content(
 }
 
 pub fn wing_height(text: &str) -> f32 {
-    (58.0 + (text.lines().count().max(1) as f32 + text.chars().count() as f32 / 24.0) * 24.0).max(104.0)
+    // Body text is 22px monospace inside a 176-world-unit wing, wrapping at
+    // roughly 21 characters per line. Keep this close to the painted height so
+    // first-frame layout and structure zones do not reserve phantom space.
+    const CHARS_PER_LINE: usize = 21;
+    const BASE_HEIGHT: f32 = 32.0;
+    const LINE_HEIGHT: f32 = 13.5;
+    let wrapped_lines: usize = text
+        .lines()
+        .map(|line| {
+            let chars = line.chars().count();
+            if chars == 0 {
+                1
+            } else {
+                chars.div_ceil(CHARS_PER_LINE)
+            }
+        })
+        .sum::<usize>()
+        .max(1);
+    BASE_HEIGHT + wrapped_lines as f32 * LINE_HEIGHT
 }
 
 pub fn layout_metrics() -> lorecraft_core::layout::LayoutMetrics {

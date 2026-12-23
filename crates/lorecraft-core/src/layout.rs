@@ -97,7 +97,7 @@ fn subtree_widths(nodes: &[LayoutNode], edges: &[LayoutEdges]) -> Vec<f32> {
                 let spine = edges[i].spine.map(|child| if state[child] == 2 { widths[child] } else { base[child] }).unwrap_or(base[i]);
                 let parallel: f32 =
                     edges[i].parallel.iter().map(|&child| widths[child]).sum::<f32>() + H_GAP * edges[i].parallel.len().saturating_sub(1) as f32;
-                widths[i] = (base[i] + sides.max(attached)).max(spine).max(parallel);
+                widths[i] = (base[i] + sides + attached).max(spine).max(parallel);
                 state[i] = 2;
             } else if state[i] == 0 {
                 state[i] = 1;
@@ -254,6 +254,13 @@ fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], width
                 let attached_bottom = edges[i].attached.iter().map(|&child| y + nodes[child].height).fold(parent_bottom, f32::max);
                 // Keep spine children below tall attached cards too, so they never overlap.
                 let subtree_bottom = parent_bottom.max(attached_bottom);
+                let attached_start_x = x + nodes[i].width + nodes[i].right + H_GAP;
+                let mut right_after_attached_x = attached_start_x;
+                let mut attached_positions = Vec::new();
+                for &child in &edges[i].attached {
+                    attached_positions.push((child, right_after_attached_x + nodes[child].left));
+                    right_after_attached_x += widths[child] + H_GAP;
+                }
                 let spine_subtree = if let Some(spine_idx) = edges[i].spine {
                     let mut set = HashSet::new();
                     let mut stack = vec![spine_idx];
@@ -274,22 +281,16 @@ fn place(root: usize, x: f32, nodes: &[LayoutNode], edges: &[LayoutEdges], width
                 tasks.push(PlaceTask::Sides(PlaceFrame {
                     node: i,
                     x,
-                    side_x: x + nodes[i].width + nodes[i].right + H_GAP,
+                    side_x: right_after_attached_x,
                     spine_bottom: subtree_bottom,
                     total_bottom: subtree_bottom,
-                    child_y: attached_bottom + 40.0,
+                    child_y: y,
                     next_side: 0,
                     spine_subtree,
                 }));
-                if !edges[i].attached.is_empty() {
-                    let mut attached_x = x + nodes[i].width + nodes[i].right + H_GAP;
-                    let mut attached = Vec::new();
-                    for &child in &edges[i].attached {
-                        attached.push((child, attached_x + nodes[child].left));
-                        attached_x += widths[child] + H_GAP;
-                    }
+                if !attached_positions.is_empty() {
                     tasks.push(PlaceTask::RestoreBottom(parent_bottom));
-                    for (child, child_x) in attached.into_iter().rev() {
+                    for (child, child_x) in attached_positions.into_iter().rev() {
                         tasks.push(PlaceTask::Enter(child, child_x, y));
                     }
                 }
@@ -491,7 +492,9 @@ mod tests {
             let left = project.node(left).unwrap().pos;
             let right = project.node(right).unwrap().pos;
             let merge = project.node(merge).unwrap().pos;
-            assert!(left[1] > choice[1] && right[1] > choice[1]);
+            assert!(left[1] > choice[1]);
+            assert_eq!(right[1], choice[1]);
+            assert!(right[0] > choice[0] + DEFAULT_CARD_H);
             assert!(merge[1] >= left[1].max(right[1]) + DEFAULT_CARD_H);
             assert!(merge[0] > left[0].min(right[0]) - 1.0 && merge[0].abs() < 1_000_000.0);
         }
@@ -614,19 +617,19 @@ mod tests {
         auto_layout_with_heights(&mut project, &heights, false, METRICS);
         let scene_node = project.node(scene).unwrap();
         let material_node = project.node(material).unwrap();
+        let comment_node = project.node(comment).unwrap();
         let attached_x = scene_node.pos[0] + card_width(scene_node) + H_GAP;
+        let comment_x = attached_x + card_width(material_node) + H_GAP;
         let side1_node = project.node(side1).unwrap();
         let side2_node = project.node(side2).unwrap();
-        assert_eq!(material_node.pos[0], attached_x);
-        assert_eq!(side1_node.pos[0], attached_x);
-        assert_eq!(side2_node.pos[0], side1_node.pos[0] + card_width(side1_node) + H_GAP);
-        let attached_bottom = (scene_node.pos[1] + DEFAULT_CARD_H).max(material_node.pos[1] + 500.0);
-        assert_eq!(side1_node.pos[1], attached_bottom + 40.0);
-        assert_eq!(side2_node.pos[1], attached_bottom + 40.0);
+        assert_eq!(material_node.pos, [attached_x, scene_node.pos[1]]);
+        assert_eq!(comment_node.pos, [comment_x, scene_node.pos[1]]);
+        assert_eq!(side1_node.pos, [comment_x + card_width(comment_node) + H_GAP, scene_node.pos[1]]);
+        assert_eq!(side2_node.pos, [side1_node.pos[0] + card_width(side1_node) + H_GAP, scene_node.pos[1]]);
     }
 
     #[test]
-    fn parent_subtree_width_uses_max_of_side_and_attached_rows() {
+    fn parent_subtree_width_reserves_attached_then_side_rows() {
         let mut project = LoreCraftProject::new_empty("test");
         let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
         let side = project.add_node(NodeKind::Quest, "Side", [0.0, 0.0]);
@@ -641,7 +644,10 @@ mod tests {
         let next_node = project.node(next_root).unwrap();
         let side_right = side_node.pos[0] + card_width(side_node);
         let comment_right = comment_node.pos[0] + card_width(comment_node);
-        assert_eq!(next_node.pos[0], side_right.max(comment_right) + H_GAP);
+        assert_eq!(side_node.pos[0], comment_right + H_GAP);
+        assert_eq!(side_node.pos[1], scene_node.pos[1]);
+        assert_eq!(next_node.pos[0], side_right + H_GAP);
+        assert!(side_right > comment_right);
         assert!(next_node.pos[0] > scene_node.pos[0] + card_width(scene_node));
     }
 
@@ -768,9 +774,10 @@ mod tests {
         let right_node = project.node(right).unwrap();
         let merge_node = project.node(merge).unwrap();
         assert_eq!(left_node.pos[1], choice_node.pos[1] + DEFAULT_CARD_H + V_GAP);
-        assert_eq!(right_node.pos[1], choice_node.pos[1] + DEFAULT_CARD_H + 40.0);
+        assert_eq!(right_node.pos[1], choice_node.pos[1]);
+        assert!(right_node.pos[0] > choice_node.pos[0] + card_width(choice_node));
         assert!(merge_node.pos[1] >= left_node.pos[1] + DEFAULT_CARD_H);
-        assert!(merge_node.pos[1] >= right_node.pos[1] + 400.0);
+        assert!(merge_node.pos[1] >= right_node.pos[1] + 400.0 + V_GAP);
     }
 
     #[test]

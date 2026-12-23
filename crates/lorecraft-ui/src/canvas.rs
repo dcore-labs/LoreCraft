@@ -80,33 +80,33 @@ impl CanvasState {
         self.story_content = project.nodes.iter().map(|node| (node.id, (node.content.clone(), node.state_changes.clone()))).collect();
     }
 
-    /// Effective layout height per node: the measured card height with the
-    /// deterministic wing height for the requested reading mode.
+    /// Effective layout height per node: the measured full painted extent
+    /// (card plus visible stacked wings) recorded by the last canvas paint.
+    /// Nodes that have not been painted yet fall back to an estimate.
     pub fn layout_heights(&self, project: &LoreCraftProject, reading_mode: bool) -> HashMap<u64, f32> {
-        let mut heights = self.node_heights.clone();
+        let mut heights = HashMap::with_capacity(project.nodes.len());
         for node in &project.nodes {
-            let mut left = 0.0;
-            if node.is_lore_active() {
-                left = crate::node_ui::wing_height(node.lore_note.as_deref().unwrap_or_default());
-            }
-            if !reading_mode && node.is_reference_active() {
-                if left > 0.0 {
-                    left += 3.0;
-                }
-                left += crate::node_ui::wing_height(node.reference_note.as_deref().unwrap_or_default());
-            }
-            let right = if !reading_mode && node.is_gameplay_active() {
-                crate::node_ui::wing_height(node.gameplay_note.as_deref().unwrap_or_default())
-            } else {
-                0.0
-            };
-            if left > 0.0 || right > 0.0 {
-                let card = heights.get(&node.id).copied().unwrap_or(crate::layout::DEFAULT_CARD_H);
-                heights.insert(node.id, card.max(left).max(right));
-            }
+            let height = self.node_heights.get(&node.id).copied().unwrap_or_else(|| estimated_node_height(node, reading_mode));
+            heights.insert(node.id, height);
         }
         heights
     }
+}
+
+fn estimated_node_height(node: &crate::graph::GraphNode, reading_mode: bool) -> f32 {
+    let mut left = 0.0;
+    if node.is_lore_active() {
+        left = crate::node_ui::wing_height(node.lore_note.as_deref().unwrap_or_default());
+    }
+    if !reading_mode && node.is_reference_active() {
+        if left > 0.0 {
+            left += 3.0;
+        }
+        left += crate::node_ui::wing_height(node.reference_note.as_deref().unwrap_or_default());
+    }
+    let right =
+        if !reading_mode && node.is_gameplay_active() { crate::node_ui::wing_height(node.gameplay_note.as_deref().unwrap_or_default()) } else { 0.0 };
+    crate::layout::DEFAULT_CARD_H.max(left).max(right)
 }
 
 #[derive(Clone, Copy)]
@@ -309,6 +309,7 @@ pub fn show(
             let mut ports = HashMap::new();
             let mut rects = HashMap::new();
             let mut card_heights = HashMap::new();
+            let mut measured_layout_heights = HashMap::new();
             let scene_rect = ui.max_rect();
             let characters = &project.characters;
 
@@ -477,6 +478,7 @@ pub fn show(
                 let mut layout_rect = card_rect;
                 layout_rect.set_height(max_height);
                 rects.insert(node_id, layout_rect);
+                measured_layout_heights.insert(node_id, max_height / RENDER_SCALE);
             }
 
             let painter = ui.painter().with_clip_rect(scene_rect);
@@ -539,7 +541,7 @@ pub fn show(
                     port_painter.circle_stroke(center, 6.0 * RENDER_SCALE, egui::Stroke::new(2.0_f32 * RENDER_SCALE, palette.node_color(node.kind)));
                 }
             }
-            (ports, rects, card_heights)
+            (ports, rects, measured_layout_heights)
         });
     let mut action = context_action;
     if let Some(id) = double_clicked {
@@ -558,7 +560,7 @@ pub fn show(
     if let Some(id) = ctx.data_mut(|data| data.remove_temp::<u64>(crate::node_ui::drawing_edit_request_id())) {
         action = Some(CanvasAction::EditDrawing(id));
     }
-    let (ports, rects, card_heights) = scene_response.inner;
+    let (ports, rects, measured_layout_heights) = scene_response.inner;
     state.port_pos = ports;
     state.node_rects = rects;
     let canvas_transform = CanvasTransform::new(rect, state.scene_rect);
@@ -606,7 +608,7 @@ pub fn show(
 
     let mut height_changed = false;
     for node in &project.nodes {
-        if let Some(&height) = card_heights.get(&node.id) {
+        if let Some(&height) = measured_layout_heights.get(&node.id) {
             if state.node_heights.get(&node.id).is_none_or(|previous| (height - previous).abs() > 2.0) {
                 state.node_heights.insert(node.id, height);
                 height_changed = true;
@@ -1257,5 +1259,146 @@ mod structure_tests {
         let todo_end_rect = structure_node_rect(&project, &heights, todo_end).expect("todo end rect");
         assert!(quest_zone.contains_rect(quest_end_rect), "quest zone must wrap its subtree descendants");
         assert!(todo_zone.contains_rect(todo_end_rect), "todo zone must wrap its subtree descendants");
+    }
+
+    #[test]
+    fn winged_node_layout_uses_measured_extent_before_attached_comment() {
+        use crate::node_ui::{show_node_content, show_wing, NodeContentContext, WingContent, RENDER_SCALE, WING_GAP, WING_W};
+        let mut project = LoreCraftProject::new_empty("Wings");
+        let globe = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        {
+            let globe_node = project.node_mut(globe).unwrap();
+            globe_node.lore_note = Some(
+                "Every unfinished draft leaves a door in the margin. Inky follows the pull of the page; Lora records every jump so they can find their way home."
+                    .into(),
+            );
+            globe_node.reference_note =
+                Some("Candlelit Globe stage, ink-stained margins, Lake Geneva rain, a Yalta study with a rifle on the wall.".into());
+            globe_node.gameplay_note = Some(
+                "Choose whether to hunt the missing quill, check the Geneva storm scene, or keep following the spine toward Yalta. Each stop changes Inky's focus and Lora's trust."
+                    .into(),
+            );
+        }
+        let comment = project.add_typed_branch(globe, NodeKind::Comment, 300.0, "Branch", "Comment 2").unwrap();
+        let side = project.add_typed_branch(globe, NodeKind::Quest, 300.0, "Branch", "Quest 1").unwrap();
+        let next = project.add_typed_branch(globe, NodeKind::Scene, 300.0, "Branch", "Lake Geneva, 1816").unwrap();
+        let characters = project.characters.clone();
+        let lang = crate::i18n::Lang::En;
+        let mut card_height = 0.0_f32;
+        let mut max_height = 0.0_f32;
+        let ctx = egui::Context::default();
+        let _ = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let globe_node = project.node_mut(globe).unwrap();
+                let width = globe_node.width.clamp(160.0, 720.0).max(if globe_node.kind == NodeKind::Chapter { 320.0 } else { 0.0 });
+                let node_rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(width * RENDER_SCALE, 1_000_000.0));
+                let attached_ports: HashSet<u64> =
+                    globe_node.outputs.iter().filter(|port| port.target == Some(comment)).map(|port| port.id).collect();
+                let spine_ports: HashSet<u64> = globe_node.outputs.iter().filter(|port| port.target == Some(next)).map(|port| port.id).collect();
+                let mut ports = HashMap::new();
+                let mut active_id = None;
+                let mut measured = egui::Rect::NOTHING;
+                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(node_rect), |ui| {
+                    show_node_content(
+                        ui,
+                        globe_node,
+                        NodeContentContext {
+                            characters: &characters,
+                            is_active: false,
+                            is_primary_option: false,
+                            spine_ports: &spine_ports,
+                            attached_ports: &attached_ports,
+                            lang,
+                            jump_title: None,
+                            project_path: None,
+                            playing_audio_id: None,
+                        },
+                        &mut active_id,
+                        &mut ports,
+                    );
+                    measured = ui.min_rect();
+                });
+                card_height = measured.height();
+                max_height = measured.height();
+                let palette = crate::theme::palette(ui.ctx());
+                let mut double_clicked = None;
+                let wing_width = WING_W * RENDER_SCALE;
+                let wing_height = |text: &str| crate::node_ui::wing_height(text) * RENDER_SCALE;
+                let left_x = (-WING_GAP - WING_W) * RENDER_SCALE;
+                let right_x = (width + WING_GAP) * RENDER_SCALE;
+                let top_y = 0.0;
+                let mut left_y = top_y;
+                let lore_note = globe_node.lore_note.as_deref().unwrap_or_default();
+                let h = wing_height(lore_note);
+                let r = show_wing(
+                    ui,
+                    WingContent {
+                        rect: egui::Rect::from_min_size(egui::pos2(left_x, left_y), egui::vec2(wing_width, h)),
+                        title: crate::i18n::t(lang, "comp.lore"),
+                        text: lore_note,
+                        color: palette.node_color(NodeKind::Lore),
+                    },
+                    &mut active_id,
+                    globe,
+                    "lore",
+                    &mut double_clicked,
+                );
+                max_height = max_height.max(r.max.y - top_y);
+                left_y = r.max.y + 6.0 * RENDER_SCALE;
+                let reference_note = globe_node.reference_note.as_deref().unwrap_or_default();
+                let h = wing_height(reference_note);
+                let r = show_wing(
+                    ui,
+                    WingContent {
+                        rect: egui::Rect::from_min_size(egui::pos2(left_x, left_y), egui::vec2(wing_width, h)),
+                        title: crate::i18n::t(lang, "comp.reference"),
+                        text: reference_note,
+                        color: palette.node_color(NodeKind::Jump),
+                    },
+                    &mut active_id,
+                    globe,
+                    "ref",
+                    &mut double_clicked,
+                );
+                max_height = max_height.max(r.max.y - top_y);
+                let gameplay_note = globe_node.gameplay_note.as_deref().unwrap_or_default();
+                let h = wing_height(gameplay_note);
+                let r = show_wing(
+                    ui,
+                    WingContent {
+                        rect: egui::Rect::from_min_size(egui::pos2(right_x, top_y), egui::vec2(wing_width, h)),
+                        title: crate::i18n::t(lang, "comp.gameplay"),
+                        text: gameplay_note,
+                        color: palette.node_color(NodeKind::Quest),
+                    },
+                    &mut active_id,
+                    globe,
+                    "gameplay",
+                    &mut double_clicked,
+                );
+                max_height = max_height.max(r.max.y - top_y);
+            });
+        });
+        let painted_extent = max_height / RENDER_SCALE;
+        let mut state = CanvasState::default();
+        state.node_heights.insert(globe, painted_extent);
+        state.node_heights.insert(comment, 130.0);
+        let heights = state.layout_heights(&project, false);
+        assert!(
+            (heights[&globe] - painted_extent).abs() < 0.01,
+            "layout height {} must match painted extent {painted_extent} (card {})",
+            heights[&globe],
+            card_height / RENDER_SCALE
+        );
+        crate::layout::auto_layout_with_heights(&mut project, &heights, false, crate::node_ui::layout_metrics());
+        let globe_node = project.node(globe).unwrap();
+        let comment_node = project.node(comment).unwrap();
+        let next_node = project.node(next).unwrap();
+        let side_node = project.node(side).unwrap();
+        let attached_bottom = (globe_node.pos[1] + painted_extent).max(comment_node.pos[1] + heights[&comment]);
+        assert_eq!(next_node.pos[1], attached_bottom + 64.0);
+        assert_eq!(side_node.pos[1], globe_node.pos[1]);
+        let comment_width = comment_node.width.clamp(160.0, 720.0);
+        assert!(side_node.pos[0] > comment_node.pos[0] + comment_width, "side branch must start to the right of attached cards");
     }
 }
