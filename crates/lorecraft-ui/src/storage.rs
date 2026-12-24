@@ -275,6 +275,10 @@ pub fn add_recent(path: &Path) {
     }
 }
 
+pub fn clear_recent() {
+    let _ = fs::write(RECENT_FILE, "[]");
+}
+
 /// Directory that stores material files copied into a saved project.
 pub fn project_assets_dir(project_path: &Path) -> Option<PathBuf> {
     let parent = project_path.parent()?;

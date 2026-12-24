@@ -11,6 +11,7 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     let mut create_clicked = false;
     let mut open_clicked = false;
     let mut open_recent: Option<PathBuf> = None;
+    let mut clear_recent = false;
     let mut preset_clicked: Option<Preset> = None;
     let palette = theme::palette(ui.ctx());
 
@@ -46,7 +47,14 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
 
                 if !app.recent_files.is_empty() {
                     ui.add_space(16.0);
-                    ui.label(egui::RichText::new(t(app.lang, "welcome.recent")).strong().color(palette.text));
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(t(app.lang, "welcome.recent")).strong().color(palette.text));
+                        let clear_btn =
+                            egui::Button::new(egui::RichText::new(t(app.lang, "welcome.clear_recent")).small().color(palette.muted)).frame(false);
+                        if ui.add(clear_btn).clicked() {
+                            clear_recent = true;
+                        }
+                    });
                     ui.add_space(4.0);
                     for path in app.recent_files.clone() {
                         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("project.lorecraft").to_string();
@@ -99,7 +107,9 @@ pub fn show(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
         });
     });
 
-    if create_clicked {
+    if clear_recent {
+        app.clear_recent_files();
+    } else if create_clicked {
         app.request_new_project();
     } else if open_clicked {
         app.request_open_dialog();

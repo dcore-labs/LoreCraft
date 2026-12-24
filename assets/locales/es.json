@@ -69,6 +69,7 @@
   "welcome.new": "Nuevo archivo",
   "welcome.open": "Abrir",
   "welcome.recent": "Archivos recientes",
+  "welcome.clear_recent": "Borrar recientes",
   "welcome.quickstart": "Inicio rápido",
   "welcome.chronicle": "Historia inicial",
   "welcome.template": "plantilla",

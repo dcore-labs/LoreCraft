@@ -69,6 +69,7 @@
   "welcome.new": "Новый файл",
   "welcome.open": "Открыть",
   "welcome.recent": "Недавние файлы",
+  "welcome.clear_recent": "Очистить недавние",
   "welcome.quickstart": "Быстрый старт",
   "welcome.chronicle": "Стартовая история",
   "welcome.template": "шаблон",

@@ -69,6 +69,7 @@
   "welcome.new": "New file",
   "welcome.open": "Open",
   "welcome.recent": "Recent files",
+  "welcome.clear_recent": "Clear recent",
   "welcome.quickstart": "Quick start",
   "welcome.chronicle": "Starter Story",
   "welcome.template": "template",

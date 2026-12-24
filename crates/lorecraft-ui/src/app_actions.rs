@@ -121,6 +121,11 @@ impl LoreCraftApp {
         }
     }
 
+    pub fn clear_recent_files(&mut self) {
+        storage::clear_recent();
+        self.recent_files = storage::load_recent();
+    }
+
     pub fn back_to_welcome(&mut self) {
         self.audio.stop();
         self.sprint.stop();
