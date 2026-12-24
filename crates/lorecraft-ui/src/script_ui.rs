@@ -101,11 +101,8 @@ pub fn show(ui: &mut egui::Ui, project: &mut LoreCraftProject, lang: Lang, error
     }
     let max_line = lines.len().saturating_sub(1);
     let mut active_line = ui.ctx().data(|data| data.get_temp::<usize>(active_line_id)).unwrap_or(0).min(max_line);
-    let mut pending_focus: Option<usize> = ui
-        .ctx()
-        .data(|data| data.get_temp::<Option<usize>>(pending_focus_id))
-        .unwrap_or(None)
-        .filter(|&index| index <= max_line);
+    let mut pending_focus: Option<usize> =
+        ui.ctx().data(|data| data.get_temp::<Option<usize>>(pending_focus_id)).unwrap_or(None).filter(|&index| index <= max_line);
     let mut changed = false;
     let mut enter_consumed = false;
     let mut scroll_target: Option<usize> = None;
@@ -130,9 +127,8 @@ pub fn show(ui: &mut egui::Ui, project: &mut LoreCraftProject, lang: Lang, error
     if line_has_focus {
         let tab = ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Tab));
         let enter = ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-        let backspace = active_line > 0
-            && lines[active_line].is_empty()
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Backspace));
+        let backspace =
+            active_line > 0 && lines[active_line].is_empty() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Backspace));
         if enter {
             let next_element = next_element_on_enter(elements[active_line]);
             lines.insert(active_line + 1, String::new());
@@ -161,7 +157,9 @@ pub fn show(ui: &mut egui::Ui, project: &mut LoreCraftProject, lang: Lang, error
         let mut banner_clicked = false;
         let _banner = egui::Frame::new().fill(egui::Color32::from_rgb(160, 35, 35)).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
             ui.horizontal(|ui| {
-                banner_clicked = ui.add(egui::Label::new(egui::RichText::new(banner_text).color(egui::Color32::WHITE).strong()).sense(egui::Sense::click())).clicked();
+                banner_clicked = ui
+                    .add(egui::Label::new(egui::RichText::new(banner_text).color(egui::Color32::WHITE).strong()).sense(egui::Sense::click()))
+                    .clicked();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let close = egui::Button::new(egui::RichText::new("×").color(egui::Color32::WHITE).strong()).frame(false);
                     if ui.add(close).clicked() {
@@ -265,14 +263,10 @@ pub fn show(ui: &mut egui::Ui, project: &mut LoreCraftProject, lang: Lang, error
                                     egui::Stroke::new(1.0_f32, sheet_border.gamma_multiply(0.5)),
                                 );
                                 // Tiny right-aligned page number at the top of the next page.
-                                ui.allocate_ui_with_layout(
-                                    egui::vec2(full_width, 16.0),
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        ui.add_space(4.0);
-                                        ui.label(egui::RichText::new(format!("{page_number}.")).small().color(muted_page_num));
-                                    },
-                                );
+                                ui.allocate_ui_with_layout(egui::vec2(full_width, 16.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.add_space(4.0);
+                                    ui.label(egui::RichText::new(format!("{page_number}.")).small().color(muted_page_num));
+                                });
                             }
 
                             let element = elements[index];

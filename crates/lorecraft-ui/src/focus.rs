@@ -222,6 +222,7 @@ impl FocusCtx<'_> {
         let palette = theme::palette(ui.ctx());
         let mut commit = false;
         let mut selected = None;
+        let mut edit_dialogue = None;
         let mut append_request = None;
         let mut scroll_target = None;
 
@@ -266,7 +267,7 @@ impl FocusCtx<'_> {
                             }
 
                             if flow_ids.is_empty() {
-                                if kind != NodeKind::Drawing && flow_node_block(ui, project, active, kind, lang, &mut commit) {
+                                if kind != NodeKind::Drawing && flow_node_block(ui, project, active, kind, lang, &mut commit, &mut edit_dialogue) {
                                     selected = Some(active);
                                 }
                             } else {
@@ -276,7 +277,7 @@ impl FocusCtx<'_> {
                                     };
                                     let response = ui
                                         .push_id(("focus_flow_node", id), |ui| {
-                                            if flow_node_block(ui, project, id, node_kind, lang, &mut commit) {
+                                            if flow_node_block(ui, project, id, node_kind, lang, &mut commit, &mut edit_dialogue) {
                                                 selected = Some(id);
                                             }
                                         })
@@ -302,6 +303,10 @@ impl FocusCtx<'_> {
 
         if let Some(id) = selected {
             *active_id = Some(id);
+        }
+        if let Some(id) = edit_dialogue {
+            *active_id = Some(id);
+            *view_mode = FocusMode::Single;
         }
         if commit {
             history.record(project, *active_id);
@@ -426,7 +431,15 @@ fn flow_column_width(ui: &egui::Ui) -> f32 {
     (available - 64.0).clamp(240.0_f32.min(available), 760.0)
 }
 
-fn flow_node_block(ui: &mut egui::Ui, project: &mut LoreCraftProject, id: u64, node_kind: NodeKind, lang: Lang, commit: &mut bool) -> bool {
+fn flow_node_block(
+    ui: &mut egui::Ui,
+    project: &mut LoreCraftProject,
+    id: u64,
+    node_kind: NodeKind,
+    lang: Lang,
+    commit: &mut bool,
+    edit_dialogue: &mut Option<u64>,
+) -> bool {
     let palette = theme::palette(ui.ctx());
     let mut selected = false;
     egui::Frame::new()
@@ -451,9 +464,17 @@ fn flow_node_block(ui: &mut egui::Ui, project: &mut LoreCraftProject, id: u64, n
                 if let Some(title) = primary_option {
                     ui.label(egui::RichText::new(format!("{}: {}", t(lang, "focus.choice.primary"), title)).small().color(palette.muted));
                 }
+                if node_kind == NodeKind::Dialogue {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button(t(lang, "dialogue.edit")).clicked() {
+                            *edit_dialogue = Some(id);
+                        }
+                    });
+                }
             });
             ui.add_space(4.0);
 
+            let characters = project.characters.clone();
             if let Some(node) = project.node_mut(id) {
                 let title_id = egui::Id::new(("focus_flow_title", id));
                 let title_response = ui.add(
@@ -467,6 +488,33 @@ fn flow_node_block(ui: &mut egui::Ui, project: &mut LoreCraftProject, id: u64, n
                 );
                 *commit |= field_committed(ui, title_id, &title_response);
                 ui.add_space(8.0);
+                if node_kind == NodeKind::Dialogue {
+                    let body_font = egui::FontId::monospace(16.0);
+                    for index in 0..node.dialogue_line_count() {
+                        if let Some(line) = node.dialogue_line(index) {
+                            if let Some(character) =
+                                line.speaker_id.and_then(|character_id| characters.iter().find(|character| character.id == character_id))
+                            {
+                                crate::node_ui::show_dialogue_speaker_header(
+                                    ui,
+                                    &character.name,
+                                    &character.age,
+                                    egui::Color32::from_rgb(character.color[0], character.color[1], character.color[2]),
+                                    body_font.clone(),
+                                );
+                            } else {
+                                crate::node_ui::show_dialogue_speaker_header(ui, t(lang, "dialogue.narrator"), "", palette.muted, body_font.clone());
+                            }
+                            ui.add(egui::Label::new(egui::RichText::new(&line.text).font(body_font.clone()).color(palette.text)).wrap());
+                            ui.add_space(6.0);
+                        }
+                    }
+                    return;
+                }
+                if node_kind == NodeKind::State {
+                    *commit |= flow_state_editor(ui, node, &characters, lang, id);
+                    ui.add_space(8.0);
+                }
                 let content_id = egui::Id::new(("focus_flow_content", id));
                 let deleted = crate::properties_ui::handle_delete_next_word(ui, content_id, &mut node.content);
                 let content_response = ui.add(
@@ -696,6 +744,70 @@ fn single_editor(ui: &mut egui::Ui, node: &mut GraphNode, _lang: Lang) {
                 .hint_text_font(egui::FontId::monospace(14.0)),
         );
     });
+}
+
+fn flow_state_editor(ui: &mut egui::Ui, node: &mut GraphNode, characters: &[Character], lang: Lang, node_id: u64) -> bool {
+    let palette = theme::palette(ui.ctx());
+    let mut changed = false;
+    ui.label(egui::RichText::new(t(lang, "state.title")).small().color(palette.muted));
+    let mut remove = None;
+    for (index, change) in node.state_changes.iter_mut().enumerate() {
+        ui.horizontal_wrapped(|ui| {
+            egui::ComboBox::from_id_salt(("focus_flow_state_character", node_id, index))
+                .selected_text(
+                    characters
+                        .iter()
+                        .find(|character| character.id == change.character_id)
+                        .map(|character| character.name.to_uppercase())
+                        .unwrap_or_else(|| "—".to_string()),
+                )
+                .show_ui(ui, |ui| {
+                    for character in characters {
+                        changed |= ui.selectable_value(&mut change.character_id, character.id, character.name.to_uppercase()).changed();
+                    }
+                });
+            let key_id = egui::Id::new(("focus_flow_state_key", node_id, index));
+            let key_deleted = crate::properties_ui::handle_delete_next_word(ui, key_id, &mut change.key);
+            let key_response = ui.add(egui::TextEdit::singleline(&mut change.key).id(key_id).desired_width(80.0));
+            if key_deleted {
+                ui.ctx().data_mut(|data| data.insert_temp(key_id, true));
+            }
+            changed |= key_response.changed() || key_deleted;
+            egui::ComboBox::from_id_salt(("focus_flow_state_op", node_id, index))
+                .selected_text(match change.op {
+                    crate::characters::StateOp::Set => t(lang, "state.set"),
+                    crate::characters::StateOp::Add => t(lang, "state.add"),
+                })
+                .show_ui(ui, |ui| {
+                    changed |= ui.selectable_value(&mut change.op, crate::characters::StateOp::Set, t(lang, "state.set")).changed();
+                    changed |= ui.selectable_value(&mut change.op, crate::characters::StateOp::Add, t(lang, "state.add")).changed();
+                });
+            let value_id = egui::Id::new(("focus_flow_state_value", node_id, index));
+            let value_deleted = crate::properties_ui::handle_delete_next_word(ui, value_id, &mut change.value);
+            let value_response = ui.add(egui::TextEdit::singleline(&mut change.value).id(value_id).desired_width(80.0));
+            if value_deleted {
+                ui.ctx().data_mut(|data| data.insert_temp(value_id, true));
+            }
+            changed |= value_response.changed() || value_deleted;
+            if ui.small_button("×").clicked() {
+                remove = Some(index);
+            }
+        });
+    }
+    if let Some(index) = remove {
+        node.state_changes.remove(index);
+        changed = true;
+    }
+    if ui.button(t(lang, "state.add_change")).clicked() {
+        node.state_changes.push(crate::characters::StateChange {
+            character_id: characters.first().map(|character| character.id).unwrap_or(0),
+            key: String::new(),
+            op: crate::characters::StateOp::Set,
+            value: String::new(),
+        });
+        changed = true;
+    }
+    changed
 }
 
 fn dialogue_editor(ui: &mut egui::Ui, node: &mut GraphNode, characters: &[Character], lang: Lang) {

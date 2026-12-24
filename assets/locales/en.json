@@ -265,6 +265,8 @@
   "dialogue.move_down": "Move down",
   "dialogue.delete_line": "Delete line",
   "dialogue.open_editor": "Open dialogue editor (F11)",
+  "dialogue.edit": "Edit dialogue",
+  "dialogue.done": "Done",
   "dialogue.narrator": "Narrator",
   "view.theme_dark": "Dark theme",
   "view.theme_paper": "Paper theme",
