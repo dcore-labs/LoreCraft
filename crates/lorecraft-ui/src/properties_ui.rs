@@ -547,57 +547,281 @@ pub fn render_new_project_dialog(app: &mut LoreCraftApp, ctx: &egui::Context) {
         return;
     }
     let mut open = app.show_new_project_dialog;
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        open = false;
+    }
     let mut profile = app.new_project_profile;
     let mut title = app.new_project_title.clone();
     let mut author = app.new_project_author.clone();
     let lang = app.lang;
+    let palette = theme::palette(ctx);
     let mut create_requested = false;
     let mut cancel_requested = false;
+
     egui::Window::new(t(lang, "create_new_project.title"))
         .id(egui::Id::new("create_new_project_window"))
         .order(egui::Order::Foreground)
         .collapsible(false)
         .resizable(false)
-        .min_width(360.0)
-        .max_width(360.0)
+        .fixed_size(egui::vec2(660.0, 420.0))
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .open(&mut open)
         .show(ctx, |ui| {
-            ui.vertical(|ui| {
-                ui.label(egui::RichText::new(t(lang, "workspace.profile")).strong());
-                ui.horizontal(|ui| {
-                    let game_selected = profile == WorkspaceProfile::Game;
-                    if ui.selectable_label(game_selected, t(lang, "create_new_project.game")).clicked() {
-                        profile = WorkspaceProfile::Game;
-                    }
-                    let screenplay_selected = profile == WorkspaceProfile::Screenplay;
-                    if ui.selectable_label(screenplay_selected, t(lang, "create_new_project.screenplay")).clicked() {
-                        profile = WorkspaceProfile::Screenplay;
-                    }
-                    let novel_selected = profile == WorkspaceProfile::Novel;
-                    if ui.selectable_label(novel_selected, t(lang, "create_new_project.novel")).clicked() {
-                        profile = WorkspaceProfile::Novel;
-                    }
-                });
-                ui.add_space(8.0);
-                ui.label(t(lang, "create_new_project.title_label"));
-                ui.add(egui::TextEdit::singleline(&mut title).id(egui::Id::new("new_project_title")));
-                ui.label(t(lang, "create_new_project.author"));
-                ui.add(egui::TextEdit::singleline(&mut author).id(egui::Id::new("new_project_author")));
-                ui.add_space(16.0);
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(t(lang, "create_new_project.create")).clicked() {
-                            create_requested = true;
-                        }
-                        ui.add_space(8.0);
-                        if ui.button(t(lang, "modal.cancel")).clicked() {
-                            cancel_requested = true;
-                        }
+            ui.set_width(660.0);
+            egui::Frame::new()
+                .fill(palette.panel)
+                .stroke(egui::Stroke::new(1.0_f32, palette.border))
+                .corner_radius(egui::CornerRadius::same(8))
+                .inner_margin(egui::Margin::same(16))
+                .show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_min_height(300.0);
+                        ui.set_max_height(300.0);
+                        ui.horizontal(|ui| {
+                            ui.set_min_height(300.0);
+                            ui.set_max_height(300.0);
+                            // Left column
+                            ui.vertical(|ui| {
+                                ui.set_width(300.0);
+                                ui.set_min_height(300.0);
+                                ui.set_max_height(300.0);
+                                ui.label(egui::RichText::new(t(lang, "workspace.profile")).strong());
+                                ui.add_space(4.0);
+
+                                let profiles = [
+                                    (WorkspaceProfile::Game, t(lang, "create_new_project.game")),
+                                    (WorkspaceProfile::Screenplay, t(lang, "create_new_project.screenplay")),
+                                    (WorkspaceProfile::Novel, t(lang, "create_new_project.novel")),
+                                ];
+                                for (p, label) in profiles {
+                                    let selected = profile == p;
+                                    if ui.selectable_label(selected, label).clicked() {
+                                        profile = p;
+                                    }
+                                }
+
+                                ui.add_space(12.0);
+                                ui.label(egui::RichText::new(t(lang, "create_new_project.title_label")).strong());
+                                ui.add_space(4.0);
+                                ui.add(egui::TextEdit::singleline(&mut title).id(egui::Id::new("new_project_title")).desired_width(280.0));
+
+                                ui.add_space(8.0);
+                                ui.label(egui::RichText::new(t(lang, "create_new_project.author")).strong());
+                                ui.add_space(4.0);
+                                ui.add(egui::TextEdit::singleline(&mut author).id(egui::Id::new("new_project_author")).desired_width(280.0));
+                            });
+
+                            ui.add_space(16.0);
+                            ui.separator();
+                            ui.add_space(16.0);
+
+                            // Right column (Preview & Summary)
+                            ui.vertical(|ui| {
+                                ui.set_width(310.0);
+                                ui.set_min_height(300.0);
+                                ui.set_max_height(300.0);
+
+                                // Framed preview panel
+                                let preview_height = 140.0;
+                                let (_rect, response) = ui.allocate_exact_size(egui::vec2(310.0, preview_height), egui::Sense::hover());
+                                let p = response.rect;
+                                let painter = ui.painter_at(p);
+
+                                painter.rect_filled(p, egui::CornerRadius::same(6), palette.canvas);
+                                painter.rect_stroke(
+                                    p,
+                                    egui::CornerRadius::same(6),
+                                    egui::Stroke::new(1.0_f32, palette.border),
+                                    egui::StrokeKind::Inside,
+                                );
+
+                                // Draw vector preview based on profile
+                                let center_x = p.center().x;
+                                let center_y = p.center().y;
+
+                                match profile {
+                                    WorkspaceProfile::Game => {
+                                        // Authentic Game Story spine & branch sketch:
+                                        // Vertical spine nodes top-to-bottom connected by vertical lines,
+                                        // side Quest/Comment wing off the right of a spine node,
+                                        // two compact branch cards diverging below the Choice node.
+                                        let spine_top_rect =
+                                            egui::Rect::from_center_size(egui::pos2(center_x - 30.0, center_y - 45.0), egui::vec2(70.0, 24.0));
+                                        let spine_choice_rect =
+                                            egui::Rect::from_center_size(egui::pos2(center_x - 30.0, center_y), egui::vec2(70.0, 24.0));
+                                        let wing_quest_rect =
+                                            egui::Rect::from_center_size(egui::pos2(center_x + 65.0, center_y), egui::vec2(55.0, 22.0));
+                                        let branch_left_rect =
+                                            egui::Rect::from_center_size(egui::pos2(center_x - 55.0, center_y + 45.0), egui::vec2(60.0, 24.0));
+                                        let branch_right_rect =
+                                            egui::Rect::from_center_size(egui::pos2(center_x + 15.0, center_y + 45.0), egui::vec2(60.0, 24.0));
+                                        let spine_top_center = spine_top_rect.center();
+                                        let spine_choice_center = spine_choice_rect.center();
+                                        painter.line_segment([spine_top_center, spine_choice_center], egui::Stroke::new(1.5_f32, palette.accent));
+                                        // Connect wing off right of spine_choice using rect methods
+                                        painter.line_segment(
+                                            [spine_choice_rect.right_center(), wing_quest_rect.left_center()],
+                                            egui::Stroke::new(1.0_f32, palette.muted),
+                                        );
+                                        // Connect branches below choice using center + offset
+                                        let choice_center = spine_choice_rect.center();
+                                        painter.line_segment(
+                                            [choice_center, egui::pos2(choice_center.x, center_y + 22.0)],
+                                            egui::Stroke::new(1.5_f32, palette.accent),
+                                        );
+                                        painter.line_segment(
+                                            [
+                                                egui::pos2(choice_center.x - 40.0, center_y + 22.0),
+                                                egui::pos2(choice_center.x + 20.0, center_y + 22.0),
+                                            ],
+                                            egui::Stroke::new(1.5_f32, palette.accent),
+                                        );
+                                        // Branch left below and left of choice
+                                        painter.line_segment(
+                                            [
+                                                egui::pos2(choice_center.x - 55.0, center_y + 45.0),
+                                                egui::pos2(choice_center.x - 40.0, center_y + 22.0),
+                                            ],
+                                            egui::Stroke::new(1.5_f32, palette.accent),
+                                        );
+                                        // Branch right below and right of choice
+                                        painter.line_segment(
+                                            [
+                                                egui::pos2(choice_center.x + 55.0, center_y + 45.0),
+                                                egui::pos2(choice_center.x + 20.0, center_y + 22.0),
+                                            ],
+                                            egui::Stroke::new(1.5_f32, palette.accent),
+                                        );
+
+                                        painter.rect_filled(spine_top_rect, egui::CornerRadius::same(4), palette.node_color(NodeKind::Scene));
+                                        painter.rect_filled(spine_choice_rect, egui::CornerRadius::same(4), palette.node_color(NodeKind::Choice));
+                                        painter.rect_filled(wing_quest_rect, egui::CornerRadius::same(4), palette.node_color(NodeKind::Quest));
+                                        painter.rect_filled(branch_left_rect, egui::CornerRadius::same(4), palette.node_color(NodeKind::Option));
+                                        painter.rect_filled(branch_right_rect, egui::CornerRadius::same(4), palette.node_color(NodeKind::Option));
+                                    }
+                                    WorkspaceProfile::Screenplay => {
+                                        // Miniature paper sheet / script lines
+                                        let sheet = egui::Rect::from_center_size(p.center(), egui::vec2(120.0, 100.0));
+                                        painter.rect_filled(sheet, egui::CornerRadius::same(3), palette.card);
+                                        painter.rect_stroke(
+                                            sheet,
+                                            egui::CornerRadius::same(3),
+                                            egui::Stroke::new(1.0_f32, palette.border),
+                                            egui::StrokeKind::Inside,
+                                        );
+
+                                        let top = sheet.min.y + 16.0;
+                                        painter.line_segment(
+                                            [egui::pos2(sheet.min.x + 16.0, top), egui::pos2(sheet.max.x - 16.0, top)],
+                                            egui::Stroke::new(2.0_f32, palette.accent),
+                                        );
+                                        painter.line_segment(
+                                            [egui::pos2(sheet.min.x + 16.0, top + 16.0), egui::pos2(sheet.max.x - 24.0, top + 16.0)],
+                                            egui::Stroke::new(1.0_f32, palette.muted),
+                                        );
+                                        painter.line_segment(
+                                            [egui::pos2(sheet.min.x + 28.0, top + 28.0), egui::pos2(sheet.max.x - 20.0, top + 28.0)],
+                                            egui::Stroke::new(1.0_f32, palette.text),
+                                        );
+                                        painter.line_segment(
+                                            [egui::pos2(sheet.min.x + 16.0, top + 40.0), egui::pos2(sheet.max.x - 30.0, top + 40.0)],
+                                            egui::Stroke::new(1.0_f32, palette.muted),
+                                        );
+                                        painter.line_segment(
+                                            [egui::pos2(sheet.min.x + 16.0, top + 52.0), egui::pos2(sheet.max.x - 16.0, top + 52.0)],
+                                            egui::Stroke::new(1.0_f32, palette.text),
+                                        );
+                                    }
+                                    WorkspaceProfile::Novel => {
+                                        // Stacked chapter/lore cards
+                                        let card1 = egui::Rect::from_center_size(egui::pos2(center_x, center_y - 20.0), egui::vec2(140.0, 36.0));
+                                        let card2 = egui::Rect::from_center_size(egui::pos2(center_x, center_y + 24.0), egui::vec2(140.0, 36.0));
+
+                                        painter.rect_filled(card1, egui::CornerRadius::same(4), palette.node_color(NodeKind::Chapter));
+                                        painter.rect_stroke(
+                                            card1,
+                                            egui::CornerRadius::same(4),
+                                            egui::Stroke::new(1.0_f32, palette.border),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        painter.rect_filled(card2, egui::CornerRadius::same(4), palette.node_color(NodeKind::Lore));
+                                        painter.rect_stroke(
+                                            card2,
+                                            egui::CornerRadius::same(4),
+                                            egui::Stroke::new(1.0_f32, palette.border),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                    }
+                                }
+
+                                ui.add_space(8.0);
+
+                                // Description
+                                let desc_key = match profile {
+                                    WorkspaceProfile::Game => "create_new_project.desc_game",
+                                    WorkspaceProfile::Screenplay => "create_new_project.desc_screenplay",
+                                    WorkspaceProfile::Novel => "create_new_project.desc_novel",
+                                };
+                                ui.label(egui::RichText::new(t(lang, desc_key)).color(palette.muted).size(12.0));
+
+                                ui.add_space(6.0);
+                                ui.label(egui::RichText::new(t(lang, "create_new_project.why_profile")).strong().size(12.0));
+                                ui.add_space(2.0);
+
+                                // Concise 3-bullet "Why this profile" highlight list
+                                let highlights = match profile {
+                                    WorkspaceProfile::Game => [
+                                        "create_new_project.game_highlight_1",
+                                        "create_new_project.game_highlight_2",
+                                        "create_new_project.game_highlight_3",
+                                    ],
+                                    WorkspaceProfile::Screenplay => [
+                                        "create_new_project.screenplay_highlight_1",
+                                        "create_new_project.screenplay_highlight_2",
+                                        "create_new_project.screenplay_highlight_3",
+                                    ],
+                                    WorkspaceProfile::Novel => [
+                                        "create_new_project.novel_highlight_1",
+                                        "create_new_project.novel_highlight_2",
+                                        "create_new_project.novel_highlight_3",
+                                    ],
+                                };
+
+                                for key in highlights {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing = egui::vec2(6.0, 2.0);
+                                        ui.label(egui::RichText::new("•").size(11.0).color(palette.accent));
+                                        ui.add(
+                                            egui::Label::new(egui::RichText::new(t(lang, key)).size(11.0).color(palette.text))
+                                                .wrap_mode(egui::TextWrapMode::Wrap),
+                                        );
+                                    });
+                                }
+
+                                ui.add_space(8.0);
+                                ui.label(egui::RichText::new(t(lang, "create_new_project.change_later")).size(11.0).italics().color(palette.muted));
+                            });
+                        });
+
+                        ui.add_space(16.0);
+                        ui.separator();
+                        ui.add_space(12.0);
+
+                        // Clean bottom footer row spanning below BOTH columns (Cancel left / Create right)
+                        ui.horizontal(|ui| {
+                            if ui.button(t(lang, "modal.cancel")).clicked() {
+                                cancel_requested = true;
+                            }
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.button(egui::RichText::new(t(lang, "create_new_project.create")).strong()).clicked() {
+                                    create_requested = true;
+                                }
+                            });
+                        });
                     });
                 });
-            });
         });
+
     if cancel_requested {
         open = false;
     }

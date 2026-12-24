@@ -331,7 +331,10 @@ impl LoreCraftApp {
         }
         self.editing_drawing_id = None;
         self.playtest.open = false;
-        if profile.capabilities().starts_in_flow {
+        if profile == WorkspaceProfile::Screenplay {
+            self.focus_mode = true;
+            self.focus_view_mode = FocusMode::Script;
+        } else if profile.capabilities().starts_in_flow {
             self.focus_mode = true;
             self.focus_view_mode = FocusMode::Flow;
         } else {
