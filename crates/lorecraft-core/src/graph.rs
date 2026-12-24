@@ -381,7 +381,7 @@ impl GraphNode {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct LoreCraftProject {
     #[serde(default)]
     pub version: u32,
@@ -401,6 +401,8 @@ pub struct LoreCraftProject {
     pub next_character_id: u64,
     #[serde(default)]
     pub profile: WorkspaceProfile,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script_text: Option<String>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, serde_json::Value>,
 }
@@ -443,6 +445,7 @@ impl LoreCraftProject {
         self.version == other.version
             && self.project_name == other.project_name
             && self.profile == other.profile
+            && self.script_text == other.script_text
             && self.next_id == other.next_id
             && self.characters == other.characters
             && self.extra == other.extra
@@ -471,6 +474,7 @@ impl LoreCraftProject {
             characters: Vec::new(),
             next_character_id: first_character_id(),
             profile: WorkspaceProfile::default(),
+            script_text: None,
             extra: BTreeMap::new(),
         }
         .with_initial_scene()

@@ -5,4 +5,5 @@ pub mod history;
 pub mod layout;
 pub mod playtest;
 pub mod reports;
+pub mod script;
 pub mod storage;
