@@ -21,15 +21,38 @@ fn sibling_path(path: &Path, suffix: &str) -> Result<PathBuf, String> {
     Ok(path.with_file_name(name))
 }
 
+fn create_temporary_sibling(path: &Path) -> Result<(PathBuf, fs::File), String> {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    loop {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|duration| duration.as_nanos()).unwrap_or(0);
+        let suffix = format!(".tmp-{}-{}-{}", std::process::id(), stamp, SEQUENCE.fetch_add(1, Ordering::Relaxed));
+        let temporary = sibling_path(path, &suffix)?;
+        match fs::OpenOptions::new().write(true).create_new(true).open(&temporary) {
+            Ok(file) => return Ok((temporary, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("Temporary file creation failed: {error}")),
+        }
+    }
+}
+
+fn reject_symlink(path: &Path, label: &str) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => Err(format!("Refusing to overwrite {label} through symlink: {}", path.display())),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("Failed to inspect {label}: {error}")),
+    }
+}
+
 fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
-    let temporary = sibling_path(path, ".tmp")?;
     let backup = sibling_path(path, ".bak")?;
+    let (temporary, mut file) = create_temporary_sibling(path)?;
     let result = (|| {
-        let mut file = fs::File::create(&temporary).map_err(|e| format!("Temporary file creation failed: {e}"))?;
         file.write_all(data).map_err(|e| format!("Temporary file write failed: {e}"))?;
         file.sync_all().map_err(|e| format!("Temporary file sync failed: {e}"))?;
         drop(file);
         if path.exists() {
+            reject_symlink(&backup, "project backup")?;
             fs::copy(path, &backup).map_err(|e| format!("Project backup failed: {e}"))?;
         }
         fs::rename(&temporary, path).map_err(|e| format!("Project replacement failed: {e}"))
@@ -253,6 +276,67 @@ mod tests {
             drop(file);
             let error = load_project(&path).err().ok_or("Oversized file was accepted")?;
             assert!(error.contains("50 MiB size limit"));
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(directory);
+        result
+    }
+
+    #[cfg(unix)]
+    fn create_file_symlink(original: &Path, link: &Path) -> std::io::Result<()> {
+        std::os::unix::fs::symlink(original, link)
+    }
+
+    #[cfg(windows)]
+    fn create_file_symlink(original: &Path, link: &Path) -> std::io::Result<()> {
+        std::os::windows::fs::symlink_file(original, link)
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    fn create_file_symlink(_original: &Path, _link: &Path) -> std::io::Result<()> {
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "symlinks unavailable"))
+    }
+
+    #[test]
+    fn save_does_not_follow_preexisting_temp_symlink() -> Result<(), String> {
+        let directory = test_directory()?;
+        let result = (|| {
+            let path = directory.join("project.lorecraft");
+            let target = directory.join("outside-target.txt");
+            fs::write(&target, b"do not touch").map_err(|e| e.to_string())?;
+            let legacy_temp = sibling_path(&path, ".tmp")?;
+            if create_file_symlink(&target, &legacy_temp).is_err() {
+                return Ok(());
+            }
+            let project = LoreCraftProject::new_empty("Safe");
+            save_project(&path, &project)?;
+            assert_eq!(fs::read(&target).map_err(|e| e.to_string())?, b"do not touch");
+            let saved = load_project(&path)?;
+            assert_eq!(saved.project_name, "Safe");
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(directory);
+        result
+    }
+
+    #[test]
+    fn save_refuses_symlink_backup_destination() -> Result<(), String> {
+        let directory = test_directory()?;
+        let result = (|| {
+            let path = directory.join("project.lorecraft");
+            let mut project = LoreCraftProject::new_empty("Original");
+            save_project(&path, &project)?;
+            let target = directory.join("outside-target.txt");
+            fs::write(&target, b"do not touch").map_err(|e| e.to_string())?;
+            let backup = sibling_path(&path, ".bak")?;
+            if create_file_symlink(&target, &backup).is_err() {
+                return Ok(());
+            }
+            project.project_name = "Updated".into();
+            let error = save_project(&path, &project).err().ok_or("Symlink backup was accepted")?;
+            assert!(error.contains("symlink"), "unexpected error: {error}");
+            assert_eq!(fs::read(&target).map_err(|e| e.to_string())?, b"do not touch");
+            assert_eq!(load_project(&path)?.project_name, "Original");
             Ok(())
         })();
         let _ = fs::remove_dir_all(directory);

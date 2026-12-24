@@ -289,10 +289,21 @@ pub fn project_assets_dir(project_path: &Path) -> Option<PathBuf> {
     Some(parent.join(format!("{stem}_assets")))
 }
 
-fn unique_destination(directory: &Path, file_name: &std::ffi::OsStr) -> PathBuf {
+fn free_destination_candidate(candidate: &Path) -> Result<Option<PathBuf>, String> {
+    match fs::symlink_metadata(candidate) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Some(candidate.to_path_buf())),
+        Err(error) => Err(format!("Failed to inspect material destination: {error}")),
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            Err(format!("Refusing to copy material to symlink destination: {}", candidate.display()))
+        }
+        Ok(_) => Ok(None),
+    }
+}
+
+fn unique_destination(directory: &Path, file_name: &std::ffi::OsStr) -> Result<PathBuf, String> {
     let candidate = directory.join(file_name);
-    if !candidate.exists() {
-        return candidate;
+    if let Some(candidate) = free_destination_candidate(&candidate)? {
+        return Ok(candidate);
     }
     let path = Path::new(file_name);
     let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or("material");
@@ -303,11 +314,12 @@ fn unique_destination(directory: &Path, file_name: &std::ffi::OsStr) -> PathBuf 
             _ => format!("{stem}_{index}"),
         };
         let candidate = directory.join(name);
-        if !candidate.exists() {
-            return candidate;
+        if let Some(candidate) = free_destination_candidate(&candidate)? {
+            return Ok(candidate);
         }
     }
-    directory.join(format!("{stem}_copy"))
+    let fallback = directory.join(format!("{stem}_copy"));
+    free_destination_candidate(&fallback)?.ok_or_else(|| format!("Material destination already exists: {}", fallback.display()))
 }
 
 /// Copies a material file into `<project_dir>/<project_stem>_assets/`
@@ -316,8 +328,21 @@ pub fn copy_material_into_project(project_path: &Path, source: &Path) -> Result<
     let directory = project_assets_dir(project_path).ok_or_else(|| "Project path has no assets directory".to_string())?;
     let file_name = source.file_name().ok_or_else(|| "Selected material has no file name".to_string())?;
     fs::create_dir_all(&directory).map_err(|error| format!("Failed to create assets directory: {error}"))?;
-    let destination = unique_destination(&directory, file_name);
-    fs::copy(source, &destination).map_err(|error| format!("Failed to copy material file: {error}"))?;
+    let destination = unique_destination(&directory, file_name)?;
+    let mut source_file = fs::File::open(source).map_err(|error| format!("Failed to open material file: {error}"))?;
+    let mut destination_file = fs::OpenOptions::new().write(true).create_new(true).open(&destination).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("Material destination already exists: {}", destination.display())
+        } else {
+            format!("Failed to create material destination: {error}")
+        }
+    })?;
+    let result = std::io::copy(&mut source_file, &mut destination_file).map_err(|error| format!("Failed to copy material file: {error}"));
+    drop(destination_file);
+    if result.is_err() {
+        let _ = fs::remove_file(&destination);
+    }
+    result?;
     let directory_name = directory.file_name().ok_or_else(|| "Assets directory has no name".to_string())?.to_string_lossy();
     let file_name = destination.file_name().ok_or_else(|| "Material destination has no file name".to_string())?.to_string_lossy();
     Ok(format!("{directory_name}/{file_name}"))
@@ -496,6 +521,64 @@ mod asset_tests {
         assert!(error.contains("escapes"));
         assert!(resolve_material_asset_path(&project_path, "Other_assets/cover.png").is_err());
         assert!(resolve_material_asset_path(&project_path, "Story_assets/../Other_assets/cover.png").is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn create_asset_symlink(original: &Path, link: &Path) -> std::io::Result<()> {
+        std::os::unix::fs::symlink(original, link)
+    }
+
+    #[cfg(windows)]
+    fn create_asset_symlink(original: &Path, link: &Path) -> std::io::Result<()> {
+        std::os::windows::fs::symlink_file(original, link)
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    fn create_asset_symlink(_original: &Path, _link: &Path) -> std::io::Result<()> {
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "symlinks unavailable"))
+    }
+
+    #[test]
+    fn rejects_copying_material_to_valid_symlink_destination() {
+        let root = temp_dir("asset_symlink_valid");
+        let project_path = root.join("Story.lorecraft");
+        let assets = project_assets_dir(&project_path).unwrap();
+        fs::create_dir_all(&assets).unwrap();
+        let source = root.join("art").join("cover.png");
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::write(&source, b"new image").unwrap();
+        let target = root.join("outside.png");
+        fs::write(&target, b"outside").unwrap();
+        let destination = assets.join("cover.png");
+        if create_asset_symlink(&target, &destination).is_err() {
+            fs::remove_dir_all(root).unwrap();
+            return;
+        }
+        let error = copy_material_into_project(&project_path, &source).err().expect("symlink destination was accepted");
+        assert!(error.contains("symlink"), "unexpected error: {error}");
+        assert_eq!(fs::read(&target).unwrap(), b"outside");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_copying_material_to_dangling_symlink_destination() {
+        let root = temp_dir("asset_symlink_dangling");
+        let project_path = root.join("Story.lorecraft");
+        let assets = project_assets_dir(&project_path).unwrap();
+        fs::create_dir_all(&assets).unwrap();
+        let source = root.join("art").join("cover.png");
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::write(&source, b"new image").unwrap();
+        let target = root.join("missing.png");
+        let destination = assets.join("cover.png");
+        if create_asset_symlink(&target, &destination).is_err() {
+            fs::remove_dir_all(root).unwrap();
+            return;
+        }
+        let error = copy_material_into_project(&project_path, &source).err().expect("dangling symlink destination was accepted");
+        assert!(error.contains("symlink"), "unexpected error: {error}");
+        assert!(!target.exists());
         fs::remove_dir_all(root).unwrap();
     }
 
