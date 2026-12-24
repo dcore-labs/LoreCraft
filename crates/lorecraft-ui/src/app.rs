@@ -28,6 +28,7 @@ pub enum FocusMode {
     #[default]
     Single,
     Flow,
+    Script,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]

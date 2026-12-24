@@ -20,6 +20,7 @@ mod menu_ui;
 mod node_ui;
 mod playtest;
 mod properties_ui;
+mod script_ui;
 mod storage;
 mod story_bible;
 mod templates;

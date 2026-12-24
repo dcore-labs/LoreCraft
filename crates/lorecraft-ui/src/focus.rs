@@ -7,11 +7,14 @@ use crate::theme;
 use crate::timer::SprintTimer;
 use eframe::egui;
 
+const SCRIPT_ERROR_ID: &str = "focus_script_error";
+
 #[derive(Default)]
 pub struct FocusOutput {
     pub exit: bool,
     pub toggle_sprint: bool,
     pub insert_skeleton: bool,
+    pub script_error: Option<lorecraft_core::script::ScriptValidationError>,
 }
 
 pub struct FocusState<'a> {
@@ -25,6 +28,37 @@ pub struct FocusState<'a> {
 pub fn show(ui: &mut egui::Ui, project: &mut LoreCraftProject, active_id: &mut Option<u64>, lang: Lang, state: FocusState) -> FocusOutput {
     let FocusState { sprint, view_mode, history, words, minutes } = state;
     let _ = minutes;
+    let estimated_reading_time = if words == 0 { 0 } else { (words as f32 / 200.0).ceil() as usize };
+    let active_title = active_id.and_then(|id| project.node(id)).map(|node| node.title.clone()).unwrap_or_default();
+
+    if *view_mode == FocusMode::Script {
+        let kind = active_id.and_then(|id| project.node(id)).map(|node| node.kind).unwrap_or(NodeKind::Scene);
+        let mut out = FocusOutput::default();
+        let error_id = egui::Id::new(SCRIPT_ERROR_ID);
+        let mut script_error = ui.ctx().data(|data| data.get_temp::<Option<lorecraft_core::script::ScriptValidationError>>(error_id)).unwrap_or(None);
+        // Always render the mode header FIRST so Single | Flow | Script and the exit button are
+        // never hidden or overlapped by script_ui's toolbar.
+        FocusCtx::header(ui, lang, view_mode, sprint, &mut out, kind, &active_title);
+        ui.add_space(4.0);
+        if *view_mode != FocusMode::Script {
+            let text = project.script_text.clone().unwrap_or_default();
+            match lorecraft_core::script::validate_script_text(&text) {
+                Ok(()) => {
+                    ui.ctx().data_mut(|data| data.remove_temp::<Option<lorecraft_core::script::ScriptValidationError>>(error_id));
+                    out.script_error = None;
+                    return out;
+                }
+                Err(error) => {
+                    *view_mode = FocusMode::Script;
+                    script_error = Some(error.clone());
+                    out.script_error = Some(error);
+                }
+            }
+        }
+        let mut ctx = FocusCtx { project, active_id, lang, sprint, view_mode, history, words, out };
+        ctx.show_script(ui, kind, &mut script_error);
+        return ctx.out;
+    }
 
     let Some(active) = *active_id else {
         return FocusOutput { exit: true, ..Default::default() };
@@ -32,8 +66,6 @@ pub fn show(ui: &mut egui::Ui, project: &mut LoreCraftProject, active_id: &mut O
     let Some(kind) = project.node(active).map(|node| node.kind) else {
         return FocusOutput { exit: true, ..Default::default() };
     };
-    let active_title = project.node(active).map(|node| node.title.clone()).unwrap_or_default();
-    let estimated_reading_time = if words == 0 { 0 } else { (words as f32 / 200.0).ceil() as usize };
 
     let mut ctx = FocusCtx { project, active_id, lang, sprint, view_mode, history, words, out: FocusOutput::default() };
     if *ctx.view_mode == FocusMode::Flow {
@@ -67,9 +99,10 @@ impl FocusCtx<'_> {
     ) {
         let palette = theme::palette(ui.ctx());
         let flow = *view_mode == FocusMode::Flow;
+        let script = *view_mode == FocusMode::Script;
         ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.set_min_height(28.0);
-            if !flow {
+            if !flow && !script {
                 ui.label(egui::RichText::new(crate::i18n::node_label(kind, lang)).small().color(palette.muted));
                 // Always show title label for consistent vertical layout across node kinds
                 let display_title = if active_title.trim().is_empty() { t(lang, "node_kind.title_page") } else { active_title };
@@ -78,7 +111,8 @@ impl FocusCtx<'_> {
             }
             ui.selectable_value(view_mode, FocusMode::Single, t(lang, "focus.mode.single"));
             ui.selectable_value(view_mode, FocusMode::Flow, t(lang, "focus.mode.flow"));
-            if !flow {
+            ui.selectable_value(view_mode, FocusMode::Script, t(lang, "focus.mode.script"));
+            if !flow && !script {
                 ui.add_enabled_ui(!sprint.is_active(), |ui| {
                     if !matches!(kind, NodeKind::Dialogue | NodeKind::Drawing | NodeKind::TitlePage) && ui.button(t(lang, "props.skeleton")).clicked()
                     {
@@ -120,6 +154,39 @@ impl FocusCtx<'_> {
             .color(palette.muted)
         };
         ui.label(text);
+    }
+
+    fn show_script(&mut self, ui: &mut egui::Ui, _kind: NodeKind, script_error: &mut Option<lorecraft_core::script::ScriptValidationError>) {
+        let lang = self.lang;
+        let project = &mut *self.project;
+
+        // Render script_ui strictly in the remaining space below the mode header.
+        let remaining = ui.available_size();
+        let _ = ui
+            .allocate_ui_with_layout(remaining, egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_min_size(remaining);
+                crate::script_ui::show(ui, project, lang, script_error)
+            })
+            .inner;
+        // Only auto-clear the persisted banner once the script validates again. Never re-create a
+        // dismissed error while staying in Script mode; errors are only populated on an invalid
+        // attempt to leave Script mode (handled in `show`).
+        if script_error.is_some() {
+            let text = project.script_text.as_deref().unwrap_or("");
+            if lorecraft_core::script::validate_script_text(text).is_ok() {
+                *script_error = None;
+            }
+        }
+        let error_id = egui::Id::new(SCRIPT_ERROR_ID);
+        ui.ctx().data_mut(|data| match script_error {
+            Some(error) => {
+                data.insert_temp(error_id, Some(error.clone()));
+            }
+            None => {
+                data.remove_temp::<Option<lorecraft_core::script::ScriptValidationError>>(error_id);
+            }
+        });
+        self.out.script_error = script_error.clone();
     }
 
     fn show_flow(&mut self, ui: &mut egui::Ui, active: u64, kind: NodeKind, active_title: &str, estimated_reading_time: usize) {

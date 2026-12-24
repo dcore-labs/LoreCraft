@@ -280,6 +280,10 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             Screen::Welcome => welcome::show(app, ui),
             Screen::Editor => {
                 if app.focus_mode {
+                    if app.focus_view_mode == crate::app::FocusMode::Script && app.project.script_text.is_none() {
+                        let text = lorecraft_core::export::generate_export_text(&app.project, "fountain").unwrap_or_default();
+                        app.project.script_text = Some(text);
+                    }
                     let (words, minutes) = app.word_count_and_read_time();
                     let lang = app.lang;
                     if app.active_id.is_some_and(|id| app.project.node(id).is_some()) {
@@ -291,7 +295,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                             minutes,
                         };
                         let output = crate::focus::show(ui, &mut app.project, &mut app.active_id, lang, focus_state);
-                        let crate::focus::FocusOutput { exit, toggle_sprint, insert_skeleton } = output;
+                        let crate::focus::FocusOutput { exit, toggle_sprint, insert_skeleton, .. } = output;
                         if exit {
                             app.focus_mode = false;
                             ctx.request_repaint();

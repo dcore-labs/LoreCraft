@@ -346,5 +346,17 @@
   "external_change.overwrite": "Sobrescribir",
   "external_change.reload": "Recargar desde el disco",
   "external_change.status": "Proyecto modificado en el disco",
-  "external_change.title": "Cambio externo"
+  "external_change.title": "Cambio externo",
+  "focus.mode.script": "Guión",
+  "script.element.scene_heading": "Escena",
+  "script.element.action": "Acción",
+  "script.element.character": "Personaje",
+  "script.element.parenthetical": "Acotación",
+  "script.element.dialogue": "Diálogo",
+  "script.element.transition": "Transición",
+  "script.bar.element": "Elemento: {element}",
+  "script.error.line": "Línea {line}: {message}",
+  "script.pages": "Página {current} de {total} (~{total} min)",
+  "script.paper.dark": "🌙 Papel Oscuro",
+  "script.paper.light": "📄 Papel Claro"
 }

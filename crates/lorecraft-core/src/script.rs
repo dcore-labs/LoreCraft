@@ -50,22 +50,35 @@ fn is_transition(upper: &str) -> bool {
 }
 
 fn is_short_all_caps(line: &str) -> bool {
-    line.chars().count() <= CHARACTER_MAX_CHARS
-        && line.chars().any(|c| c.is_alphabetic())
-        && !line.chars().any(|c| c.is_lowercase())
+    line.chars().count() <= CHARACTER_MAX_CHARS && line.chars().any(|c| c.is_alphabetic()) && !line.chars().any(|c| c.is_lowercase())
 }
 
 fn is_contextual_element(prev: Option<ScriptElement>) -> bool {
-    matches!(
-        prev,
-        Some(ScriptElement::Character | ScriptElement::Dialogue | ScriptElement::Parenthetical)
-    )
+    matches!(prev, Some(ScriptElement::Character | ScriptElement::Dialogue | ScriptElement::Parenthetical))
 }
 
 /// Classifies a single script line using Fountain / Final Draft heuristics.
 pub fn classify_line(line: &str, prev: Option<ScriptElement>) -> ScriptElement {
     let trimmed = line.trim();
     if trimmed.is_empty() {
+        return ScriptElement::Action;
+    }
+    // Fountain forced scene heading: Lines starting with a single dot '.' followed by non-dot text
+    // e.g. .THE GLOBE THEATRE classify as SceneHeading
+    if trimmed.starts_with('.') && !trimmed.starts_with("..") {
+        return ScriptElement::SceneHeading;
+    }
+    // Lines starting with '#' (Fountain section header, e.g. # ACT I) do NOT classify as Character
+    if trimmed.starts_with('#') {
+        // '#' prefixed lines are section headers, not character cues
+        let upper = trimmed.to_uppercase();
+        if is_scene_heading(&upper) {
+            return ScriptElement::SceneHeading;
+        }
+        if is_transition(&upper) {
+            return ScriptElement::Transition;
+        }
+        // If it doesn't match scene heading or transition, treat as Action
         return ScriptElement::Action;
     }
     let upper = trimmed.to_uppercase();
@@ -119,10 +132,7 @@ pub fn validate_script_text(text: &str) -> Result<(), ScriptValidationError> {
                 });
             }
             if !trimmed.contains(')') {
-                return Err(ScriptValidationError {
-                    line: line_no,
-                    message: "unclosed parenthetical".to_string(),
-                });
+                return Err(ScriptValidationError { line: line_no, message: "unclosed parenthetical".to_string() });
             }
         }
         prev = Some(classify_line(trimmed, prev));
@@ -161,30 +171,32 @@ mod tests {
     }
 
     #[test]
+    fn fountain_dot_scene_heading_classifies_as_scene_heading() {
+        assert_eq!(classify_line(".THE GLOBE THEATRE", None), ScriptElement::SceneHeading);
+        assert_eq!(classify_line(".FADE IN.", None), ScriptElement::SceneHeading);
+    }
+
+    #[test]
+    fn fountain_section_header_does_not_classify_as_character() {
+        // Lines starting with '#' do NOT classify as Character
+        // They classify as SceneHeading if they match heading patterns, otherwise Action
+        assert_ne!(classify_line("# ACT I", None), ScriptElement::Character);
+        assert_ne!(classify_line("# SCENE 1", None), ScriptElement::Character);
+    }
+
+    #[test]
     fn classify_line_recognizes_standard_elements() {
         assert_eq!(classify_line("INT. HOUSE - DAY", None), ScriptElement::SceneHeading);
         assert_eq!(classify_line("ext. park - night", None), ScriptElement::SceneHeading);
         assert_eq!(classify_line("CUT TO:", None), ScriptElement::Transition);
         assert_eq!(classify_line("FADE OUT.", None), ScriptElement::Transition);
         assert_eq!(classify_line("FADE IN:", None), ScriptElement::Transition);
-        assert_eq!(
-            classify_line("(beat)", Some(ScriptElement::Character)),
-            ScriptElement::Parenthetical
-        );
+        assert_eq!(classify_line("(beat)", Some(ScriptElement::Character)), ScriptElement::Parenthetical);
         assert_eq!(classify_line("ALICE", None), ScriptElement::Character);
-        assert_eq!(
-            classify_line("Hello there.", Some(ScriptElement::Character)),
-            ScriptElement::Dialogue
-        );
+        assert_eq!(classify_line("Hello there.", Some(ScriptElement::Character)), ScriptElement::Dialogue);
         assert_eq!(classify_line("She runs away.", None), ScriptElement::Action);
         assert_eq!(classify_line("   ", None), ScriptElement::Action);
-        assert_eq!(
-            classify_line(
-                "A VERY LONG ALL CAPS LINE THAT SHOULD NOT BE TREATED AS A CHARACTER CUE",
-                None
-            ),
-            ScriptElement::Action
-        );
+        assert_eq!(classify_line("A VERY LONG ALL CAPS LINE THAT SHOULD NOT BE TREATED AS A CHARACTER CUE", None), ScriptElement::Action);
     }
 
     #[test]
@@ -233,8 +245,7 @@ mod tests {
 
     #[test]
     fn missing_script_text_defaults_to_none() {
-        let legacy: LoreCraftProject =
-            serde_json::from_str(r#"{"version":2,"project_name":"Legacy"}"#).unwrap();
+        let legacy: LoreCraftProject = serde_json::from_str(r#"{"version":2,"project_name":"Legacy"}"#).unwrap();
         assert_eq!(legacy.script_text, None);
     }
 }

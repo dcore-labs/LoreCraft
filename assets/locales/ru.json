@@ -346,5 +346,17 @@
   "external_change.overwrite": "Перезаписать",
   "external_change.reload": "Перезагрузить с диска",
   "external_change.status": "Проект изменен на диске",
-  "external_change.title": "Изменение файла снаружи"
+  "external_change.title": "Изменение файла снаружи",
+  "focus.mode.script": "Сценарий",
+  "script.element.scene_heading": "Сцена",
+  "script.element.action": "Действие",
+  "script.element.character": "Персонаж",
+  "script.element.parenthetical": "Ремарка",
+  "script.element.dialogue": "Диалог",
+  "script.element.transition": "Переход",
+  "script.bar.element": "Элемент: {element}",
+  "script.error.line": "Строка {line}: {message}",
+  "script.pages": "Страница {current} из {total} (~{total} мин)",
+  "script.paper.dark": "🌙 Тёмная бумага",
+  "script.paper.light": "📄 Светлая бумага"
 }
