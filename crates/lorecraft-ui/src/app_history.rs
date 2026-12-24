@@ -49,15 +49,18 @@ impl LoreCraftApp {
         self.project.pan = pan;
         self.project.zoom = zoom;
         self.active_id = active_id;
-        crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
+        let heights = self.canvas.layout_heights(&self.project, self.reading_mode);
+        crate::layout::auto_layout_with_heights(&mut self.project, &heights, self.reading_mode, crate::node_ui::layout_metrics());
         self.canvas.node_rects.clear();
+        self.canvas.invalidate_layout();
         let editing_drawing =
             self.editing_drawing_id.is_some_and(|id| self.project.node(id).is_some_and(|node| node.kind == crate::graph::NodeKind::Drawing));
         if !editing_drawing {
             self.editing_drawing_id = None;
             self.history.end_scope();
             if center_active {
-                self.canvas.pending_center_id = active_id;
+                self.canvas.pending_center_id = None;
+                self.canvas.pending_smooth_center_id = active_id;
             }
         }
     }

@@ -288,7 +288,8 @@ pub fn show(
     if let Some(id) = state.pending_center_top_id.take() {
         if let Some(node) = project.node(id) {
             let width = node.width.clamp(160.0, 720.0).max(if node.kind == NodeKind::Chapter { 320.0 } else { 0.0 });
-            let target_center = egui::pos2((node.pos[0] + width * 0.5) * RENDER_SCALE, (node.pos[1] - 24.0) * RENDER_SCALE);
+            let height = state.node_heights.get(&id).copied().unwrap_or(crate::layout::DEFAULT_CARD_H);
+            let target_center = egui::pos2((node.pos[0] + width * 0.5) * RENDER_SCALE, (node.pos[1] + height * 0.35) * RENDER_SCALE);
             let now = ctx.input(|input| input.time);
             let size = state.scene_rect.size();
             state.camera_transition = Some(CameraTransition::new(state.scene_rect, target_center, size, now));

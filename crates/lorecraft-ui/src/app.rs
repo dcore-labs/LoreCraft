@@ -188,6 +188,7 @@ impl LoreCraftApp {
         if !self.project.can_delete_node(id) {
             return;
         }
+        // Calculate orphans before delete (for warning)
         let orphaned = self.project.orphaned_nodes_after_delete(id);
         if !self.project.delete_node(id) {
             return;
@@ -199,7 +200,12 @@ impl LoreCraftApp {
             self.editing_drawing_id = None;
             self.history.end_scope();
         }
-        crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
+        // Layout with the same measured heights the canvas uses so the next frame
+        // does not produce layout-only position changes that history mistakes for
+        // a pointer-gesture edit (which would add an extra undo step on click/pan).
+        let heights = self.canvas.layout_heights(&self.project, self.reading_mode);
+        crate::layout::auto_layout_with_heights(&mut self.project, &heights, self.reading_mode, crate::node_ui::layout_metrics());
+        self.canvas.invalidate_layout();
         self.active_id = self.project.nodes.first().map(|n| n.id);
         self.history.record(&self.project, self.active_id);
         if !orphaned.is_empty() {
@@ -219,6 +225,9 @@ impl LoreCraftApp {
     #[allow(dead_code)]
     pub fn select_and_center(&mut self, id: u64) {
         self.active_id = Some(id);
+        if self.canvas.pending_center_top_id == Some(id) {
+            return;
+        }
         self.canvas.pending_center_id = Some(id);
     }
 

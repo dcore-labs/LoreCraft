@@ -64,9 +64,11 @@ impl LoreCraftApp {
                     comment.comment_created_at = Some(current_date_iso());
                 }
             }
-            self.canvas.reset_layout_cache();
+            self.canvas.invalidate_layout();
             let heights = self.canvas.layout_heights(&self.project, self.reading_mode);
             crate::layout::auto_layout_with_heights(&mut self.project, &heights, self.reading_mode, crate::node_ui::layout_metrics());
+            self.canvas.pending_center_id = None;
+            self.canvas.pending_center_top_id = Some(id);
         }
         created
     }
