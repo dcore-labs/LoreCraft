@@ -382,7 +382,7 @@ fn update_dialogue_node_replaces_lines_and_updates_text_in_place() {
         ],
         &["--mode", "full", "--root", fixture.0.parent().expect("root").to_str().expect("UTF-8 root")],
     );
-    for response in &responses {
+    for response in [&responses[0], &responses[1], &responses[3]] {
         assert_eq!(response["result"]["isError"], false, "{response}");
     }
     let replaced = content(&responses[1]);
@@ -393,13 +393,16 @@ fn update_dialogue_node_replaces_lines_and_updates_text_in_place() {
     assert!(lines[1]["speaker_id"].is_null());
     assert_eq!(lines[1]["text"], "Line two");
 
+    assert_eq!(responses[2]["result"]["isError"], true, "{}", responses[2]);
+    let error = responses[2]["result"]["content"][0]["text"].as_str().expect("error text");
+    assert!(error.contains("dialogue_lines"), "{error}");
     let updated = content(&responses[3]);
     let lines = updated["dialogue_lines"].as_array().expect("dialogue_lines");
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0]["speaker_id"], character_id);
     assert_eq!(lines[0]["text"], "Line one");
     assert!(lines[1]["speaker_id"].is_null());
-    assert_eq!(lines[1]["text"], "Revised last line");
+    assert_eq!(lines[1]["text"], "Line two");
 
     // Empty legacy dialogue lines preserve the node's speaker_id when body is first set.
     let legacy_id = project.add_node(NodeKind::Dialogue, "Legacy", [0.0, 0.0]);

@@ -1,4 +1,8 @@
-use lorecraft_core::{export::generate_export_text, graph::NodeKind, reports, storage};
+use lorecraft_core::{
+    export::generate_export_text,
+    graph::{Diagnostic, NodeKind},
+    reports, storage,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -46,6 +50,19 @@ impl AccessMode {
             _ => false,
         }
     }
+}
+
+fn newly_introduced_diagnostics(before: &[Diagnostic], after: &[Diagnostic]) -> Vec<Diagnostic> {
+    let mut remaining = before.to_vec();
+    let mut introduced = Vec::new();
+    for diagnostic in after {
+        if let Some(index) = remaining.iter().position(|existing| existing == diagnostic) {
+            remaining.remove(index);
+        } else {
+            introduced.push(diagnostic.clone());
+        }
+    }
+    introduced
 }
 
 /// Server state managing access mode and allowed root directory boundaries.
@@ -152,7 +169,8 @@ impl ServerState {
                 let args: AddCommentArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
                 let raw_path = args.path.or(args.file).ok_or("Missing required parameter 'path' (legacy alias 'file' is also accepted)")?;
                 let path = self.resolve_allowed_path(&raw_path)?;
-                let mut project = storage::read_project(&path)?;
+                let (mut project, stamp) = storage::read_project_with_stamp(&path)?;
+                let before_diagnostics = project.validate();
                 let pos = {
                     let parent = project.node(args.parent_id).ok_or_else(|| format!("Parent node not found: {}", args.parent_id))?;
                     [parent.pos[0], parent.pos[1] + 300.0]
@@ -171,11 +189,11 @@ impl ServerState {
                     parent.outputs.push(lorecraft_core::graph::OutputPort { id: port_id, label: String::new(), target: Some(node_id) });
                 }
                 project.repair();
-                let diagnostics = project.validate();
-                if !diagnostics.is_empty() {
-                    return Err(format!("Validation failed after comment: {diagnostics:?}"));
+                let introduced = newly_introduced_diagnostics(&before_diagnostics, &project.validate());
+                if !introduced.is_empty() {
+                    return Err(format!("Validation failed after comment: {introduced:?}"));
                 }
-                storage::save_project(&path, &project)?;
+                storage::save_project_if_unchanged(&path, &project, &stamp)?;
                 Ok(json!({"id": node_id, "parent_id": args.parent_id, "title": title, "author": author}))
             }
             "lorecraft_create_node" => {
@@ -199,7 +217,21 @@ impl ServerState {
                     "Drawing" => lorecraft_core::graph::NodeKind::Drawing,
                     other => return Err(format!("Invalid node kind: {other}")),
                 };
-                let mut project = storage::read_project(&path)?;
+                let (mut project, stamp) = storage::read_project_with_stamp(&path)?;
+                let before_diagnostics = project.validate();
+                if let Some(parent_id) = args.parent_id {
+                    project.check_child_kind(parent_id, kind)?;
+                }
+                if kind == NodeKind::Jump {
+                    let Some(target) = args.redirect_target else {
+                        return Err("Jump nodes require a redirect_target node ID".to_string());
+                    };
+                    if project.node(target).is_none() {
+                        return Err(format!("Jump redirect_target node not found: {target}"));
+                    }
+                } else if args.redirect_target.is_some() {
+                    return Err("redirect_target can only be used on Jump nodes".to_string());
+                }
                 let pos = if let Some(parent_id) = args.parent_id {
                     let parent = project.node(parent_id).ok_or_else(|| format!("Parent node not found: {parent_id}"))?;
                     [parent.pos[0], parent.pos[1] + 300.0]
@@ -212,6 +244,11 @@ impl ServerState {
                         node.content = body;
                     }
                 }
+                if kind == NodeKind::Jump {
+                    if let Some(node) = project.node_mut(node_id) {
+                        node.redirect_target = args.redirect_target;
+                    }
+                }
                 if let Some(parent_id) = args.parent_id {
                     let port_id = project.alloc_id();
                     if let Some(parent) = project.node_mut(parent_id) {
@@ -219,31 +256,64 @@ impl ServerState {
                     }
                 }
                 project.repair();
-                let diagnostics = project.validate();
-                if !diagnostics.is_empty() {
-                    return Err(format!("Validation failed after creation: {diagnostics:?}"));
+                let introduced = newly_introduced_diagnostics(&before_diagnostics, &project.validate());
+                if !introduced.is_empty() {
+                    return Err(format!("Validation failed after creation: {introduced:?}"));
                 }
-                storage::save_project(&path, &project)?;
+                storage::save_project_if_unchanged(&path, &project, &stamp)?;
                 Ok(json!({"node_id": node_id}))
             }
             "lorecraft_update_node" => {
                 let args: UpdateNodeArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
                 let path = self.resolve_allowed_path(&args.path)?;
-                let mut project = storage::read_project(&path)?;
-                let node = project.node_mut(args.node_id).ok_or_else(|| format!("Node not found: {}", args.node_id))?;
+                let (mut project, stamp) = storage::read_project_with_stamp(&path)?;
+                let before_diagnostics = project.validate();
+                let node_id = args.node_id;
+                let existing = project.node(node_id).ok_or_else(|| format!("Node not found: {node_id}"))?;
+                let kind = existing.kind;
+                let dialogue_line_count = existing.dialogue_line_count();
+                let legacy_multiline = existing.dialogue_lines.is_empty() && existing.content.contains('\n');
+                if args.dialogue_lines.is_some() && kind != NodeKind::Dialogue {
+                    return Err("dialogue_lines can only be used on Dialogue nodes".to_string());
+                }
+                if (args.body.is_some() || args.content.is_some()) && kind == NodeKind::Dialogue && (dialogue_line_count > 1 || legacy_multiline) {
+                    return Err("Cannot update 'body' on a Dialogue node with multiple lines; use 'dialogue_lines' instead".to_string());
+                }
+                if let Some(primary_option_id) = args.primary_option_id {
+                    if kind != NodeKind::Choice {
+                        return Err(format!("primary_option_id can only be set on Choice nodes, not {}", kind.english_name()));
+                    }
+                    let Some(target) = project.node(primary_option_id) else {
+                        return Err(format!("Primary option node not found: {primary_option_id}"));
+                    };
+                    if target.kind != NodeKind::Option {
+                        return Err(format!("Node {primary_option_id} is not an Option node and cannot be the primary option"));
+                    }
+                    let linked = project
+                        .node(node_id)
+                        .is_some_and(|node| node.outputs.iter().filter_map(|port| port.target).any(|target| target == primary_option_id));
+                    if !linked {
+                        return Err(format!("Option node {primary_option_id} is not a child of Choice node {node_id}"));
+                    }
+                }
+                if let Some(redirect_target) = args.redirect_target {
+                    if kind != NodeKind::Jump {
+                        return Err("redirect_target can only be used on Jump nodes".to_string());
+                    }
+                    if project.node(redirect_target).is_none() {
+                        return Err(format!("Jump redirect_target node not found: {redirect_target}"));
+                    }
+                }
+                let node = project.node_mut(node_id).ok_or_else(|| format!("Node not found: {node_id}"))?;
                 if let Some(title) = args.title {
                     node.title = title;
                 }
                 if let Some(dialogue_lines) = args.dialogue_lines {
-                    if node.kind == NodeKind::Dialogue {
-                        node.prepare_dialogue_edit();
-                        node.dialogue_lines = dialogue_lines
-                            .into_iter()
-                            .map(|line| lorecraft_core::graph::DialogueLine { speaker_id: line.speaker_id, text: line.text })
-                            .collect();
-                    } else {
-                        return Err("dialogue_lines can only be used on Dialogue nodes".to_string());
-                    }
+                    node.prepare_dialogue_edit();
+                    node.dialogue_lines = dialogue_lines
+                        .into_iter()
+                        .map(|line| lorecraft_core::graph::DialogueLine { speaker_id: line.speaker_id, text: line.text })
+                        .collect();
                 }
                 if let Some(body) = args.body.or(args.content) {
                     if node.kind == NodeKind::Dialogue {
@@ -264,18 +334,22 @@ impl ServerState {
                 if let Some(primary_option_id) = args.primary_option_id {
                     node.primary_option_id = Some(primary_option_id);
                 }
-                project.repair();
-                let diagnostics = project.validate();
-                if !diagnostics.is_empty() {
-                    return Err(format!("Validation failed after update: {diagnostics:?}"));
+                if let Some(redirect_target) = args.redirect_target {
+                    node.redirect_target = Some(redirect_target);
                 }
-                storage::save_project(&path, &project)?;
+                project.repair();
+                let introduced = newly_introduced_diagnostics(&before_diagnostics, &project.validate());
+                if !introduced.is_empty() {
+                    return Err(format!("Validation failed after update: {introduced:?}"));
+                }
+                storage::save_project_if_unchanged(&path, &project, &stamp)?;
                 Ok(json!({"success": true}))
             }
             "lorecraft_delete_node" => {
                 let args: NodeIdArgs = serde_json::from_value(params.arguments).map_err(|e| format!("Invalid arguments: {e}"))?;
                 let path = self.resolve_allowed_path(&args.path)?;
-                let mut project = storage::read_project(&path)?;
+                let (mut project, stamp) = storage::read_project_with_stamp(&path)?;
+                let before_diagnostics = project.validate();
                 if project.node(args.node_id).is_none() {
                     return Err(format!("Node not found: {}", args.node_id));
                 }
@@ -283,11 +357,11 @@ impl ServerState {
                     return Err(format!("Cannot delete node: {}", args.node_id));
                 }
                 project.repair();
-                let diagnostics = project.validate();
-                if !diagnostics.is_empty() {
-                    return Err(format!("Validation failed after deletion: {diagnostics:?}"));
+                let introduced = newly_introduced_diagnostics(&before_diagnostics, &project.validate());
+                if !introduced.is_empty() {
+                    return Err(format!("Validation failed after deletion: {introduced:?}"));
                 }
-                storage::save_project(&path, &project)?;
+                storage::save_project_if_unchanged(&path, &project, &stamp)?;
                 Ok(json!({"success": true}))
             }
             _ => Err(format!("Unknown tool: {}", params.name)),
@@ -452,7 +526,8 @@ fn tools(mode: AccessMode) -> Value {
                     "kind": {"type": "string", "description": "Node kind (e.g. Scene, Quest, Choice, Option, Todo, Lore, End, State, Chapter, Dialogue, Jump, Comment, Material, Drawing, Title Page)"},
                     "title": {"type": "string", "description": "Title of the new node"},
                     "body": {"type": "string", "description": "Optional text content or dialogue line for the new node"},
-                    "parent_id": {"type": "integer", "description": "Optional numeric ID of a parent node to connect from"}
+                    "parent_id": {"type": "integer", "description": "Optional numeric ID of a parent node to connect from"},
+                    "redirect_target": {"type": "integer", "description": "Target node ID for Jump nodes (required when kind is Jump)"}
                 }),
                 json!(["path", "kind", "title"])
             ),
@@ -481,7 +556,8 @@ fn tools(mode: AccessMode) -> Value {
                             "additionalProperties": false
                         }
                     },
-                    "primary_option_id": {"type": "integer", "description": "Optional primary option node ID"}
+                    "primary_option_id": {"type": "integer", "description": "Optional primary option node ID (must be an Option child of this Choice)"},
+                    "redirect_target": {"type": "integer", "description": "Optional target node ID for Jump nodes"}
                 }),
                 json!(["path", "node_id"])
             ),
@@ -535,6 +611,7 @@ struct CreateNodeArgs {
     title: String,
     body: Option<String>,
     parent_id: Option<u64>,
+    redirect_target: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -547,6 +624,7 @@ struct UpdateNodeArgs {
     content: Option<String>,
     dialogue_lines: Option<Vec<DialogueLineArgs>>,
     primary_option_id: Option<u64>,
+    redirect_target: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -686,5 +764,169 @@ mod tests {
         assert_eq!(names(AccessMode::Full).len(), 10);
         assert!(!names(AccessMode::ReadOnly).iter().any(|name| name == "lorecraft_add_comment"));
         assert!(names(AccessMode::CommentOnly).iter().any(|name| name == "lorecraft_add_comment"));
+    }
+
+    fn test_project_path(label: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|duration| duration.as_nanos()).unwrap_or(0);
+        std::env::temp_dir().join(format!(
+            "lorecraft-mcp-unit-{label}-{}-{unique}-{}.lorecraft",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
+
+    fn call_tool(state: &ServerState, name: &str, arguments: Value) -> (bool, String) {
+        let response = state
+            .handle_message(json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments}
+            }))
+            .expect("tool response");
+        let is_error = response["result"]["isError"].as_bool().expect("isError flag");
+        let text = response["result"]["content"][0]["text"].as_str().expect("tool text").to_string();
+        (is_error, text)
+    }
+
+    fn full_server() -> ServerState {
+        ServerState::new(AccessMode::Full, None)
+    }
+
+    #[test]
+    fn checked_save_rejects_external_change_between_read_and_write() {
+        use lorecraft_core::graph::LoreCraftProject;
+        let path = test_project_path("conflict");
+        storage::save_project(&path, &LoreCraftProject::new_empty("Initial")).expect("save initial");
+        let (mut project, stamp) = storage::read_project_with_stamp(&path).expect("read with stamp");
+        project.project_name = "MCP Update".into();
+        storage::save_project(&path, &LoreCraftProject::new_empty("External")).expect("external save");
+        let error = storage::save_project_if_unchanged(&path, &project, &stamp).expect_err("conflict must be rejected");
+        assert!(error.contains("conflict") && error.contains("changed on disk"), "unexpected error: {error}");
+        assert_eq!(storage::read_project(&path).expect("reload").project_name, "External");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn create_and_update_node_share_graph_rules_and_support_jump_targets() {
+        use lorecraft_core::graph::{LoreCraftProject, NodeKind};
+        let path = test_project_path("rules");
+        let mut project = LoreCraftProject::new_empty("Story");
+        let scene_id = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).expect("scene").id;
+        let end_id = project.add_typed_branch(scene_id, NodeKind::End, 300.0, "Branch", "End").expect("end branch");
+        storage::save_project(&path, &project).expect("save fixture");
+        let state = full_server();
+        let path_text = path.to_str().expect("UTF-8 path");
+
+        let (is_error, text) =
+            call_tool(&state, "lorecraft_create_node", json!({"path": path_text, "kind": "Scene", "title": "Bad", "parent_id": end_id}));
+        assert!(is_error, "child under End must be rejected");
+        assert!(text.contains("End"), "unexpected error: {text}");
+
+        let (is_error, text) =
+            call_tool(&state, "lorecraft_create_node", json!({"path": path_text, "kind": "Option", "title": "Bad Option", "parent_id": scene_id}));
+        assert!(is_error, "Option under Scene must be rejected");
+        assert!(text.contains("Choice"), "unexpected error: {text}");
+
+        let (is_error, text) = call_tool(&state, "lorecraft_create_node", json!({"path": path_text, "kind": "Jump", "title": "No Target"}));
+        assert!(is_error, "Jump without redirect_target must be rejected");
+        assert!(text.contains("redirect_target"), "unexpected error: {text}");
+
+        let (is_error, text) =
+            call_tool(&state, "lorecraft_create_node", json!({"path": path_text, "kind": "Jump", "title": "Jump", "redirect_target": scene_id}));
+        assert!(!is_error, "valid Jump creation failed: {text}");
+        let jump_id = serde_json::from_str::<Value>(&text).expect("node_id JSON")["node_id"].as_u64().expect("node_id");
+        let loaded = storage::read_project(&path).expect("reload");
+        let jump = loaded.node(jump_id).expect("jump node");
+        assert_eq!(jump.kind, NodeKind::Jump);
+        assert_eq!(jump.redirect_target, Some(scene_id));
+        assert!(jump.outputs.is_empty());
+        assert!(loaded.validate().is_empty());
+
+        let (is_error, text) = call_tool(&state, "lorecraft_update_node", json!({"path": path_text, "node_id": jump_id, "redirect_target": 1}));
+        assert!(!is_error, "valid Jump update failed: {text}");
+        assert_eq!(storage::read_project(&path).expect("reload").node(jump_id).expect("jump").redirect_target, Some(1));
+
+        let (is_error, text) = call_tool(&state, "lorecraft_update_node", json!({"path": path_text, "node_id": jump_id, "redirect_target": 9999}));
+        assert!(is_error, "dangling Jump target must be rejected");
+        assert!(text.contains("9999"), "unexpected error: {text}");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn preexisting_diagnostic_does_not_block_unrelated_mcp_edit() {
+        use lorecraft_core::graph::{LoreCraftProject, NodeKind};
+        let path = test_project_path("diagnostics");
+        let mut project = LoreCraftProject::new_empty("Story");
+        project.nodes.retain(|node| node.kind != NodeKind::TitlePage);
+        let scene_id = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).expect("scene").id;
+        assert!(!project.validate().is_empty(), "fixture must contain a pre-existing diagnostic");
+        storage::save_project(&path, &project).expect("save fixture");
+        let path_text = path.to_str().expect("UTF-8 path");
+        let (is_error, text) =
+            call_tool(&full_server(), "lorecraft_update_node", json!({"path": path_text, "node_id": scene_id, "title": "Renamed"}));
+        assert!(!is_error, "pre-existing diagnostic blocked edit: {text}");
+        let loaded = storage::read_project(&path).expect("reload");
+        assert_eq!(loaded.node(scene_id).expect("scene").title, "Renamed");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn invalid_primary_option_id_is_rejected_before_repair() {
+        use lorecraft_core::graph::{LoreCraftProject, NodeKind};
+        let path = test_project_path("primary-option");
+        let mut project = LoreCraftProject::new_empty("Story");
+        let scene_id = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).expect("scene").id;
+        let choice_id = project.add_typed_branch(scene_id, NodeKind::Choice, 300.0, "Branch", "Choice").expect("choice");
+        let option_id = project
+            .node(choice_id)
+            .expect("choice node")
+            .outputs
+            .iter()
+            .filter_map(|port| port.target)
+            .find(|id| project.node(*id).is_some_and(|node| node.kind == NodeKind::Option))
+            .expect("option");
+        storage::save_project(&path, &project).expect("save fixture");
+        let state = full_server();
+        let path_text = path.to_str().expect("UTF-8 path");
+
+        let (is_error, text) =
+            call_tool(&state, "lorecraft_update_node", json!({"path": path_text, "node_id": choice_id, "primary_option_id": 9999}));
+        assert!(is_error, "missing primary_option_id must be rejected");
+        assert!(text.contains("9999"), "unexpected error: {text}");
+        assert_eq!(storage::read_project(&path).expect("reload").node(choice_id).expect("choice").primary_option_id, None);
+
+        let (is_error, text) =
+            call_tool(&state, "lorecraft_update_node", json!({"path": path_text, "node_id": choice_id, "primary_option_id": scene_id}));
+        assert!(is_error, "non-Option primary_option_id must be rejected");
+        assert!(text.contains("Option"), "unexpected error: {text}");
+
+        let (is_error, text) =
+            call_tool(&state, "lorecraft_update_node", json!({"path": path_text, "node_id": choice_id, "primary_option_id": option_id}));
+        assert!(!is_error, "valid primary_option_id failed: {text}");
+        assert_eq!(storage::read_project(&path).expect("reload").node(choice_id).expect("choice").primary_option_id, Some(option_id));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn multiline_dialogue_body_update_is_rejected_with_dialogue_lines_hint() {
+        use lorecraft_core::graph::{DialogueLine, LoreCraftProject, NodeKind};
+        let path = test_project_path("dialogue");
+        let mut project = LoreCraftProject::new_empty("Story");
+        let dialogue_id = project.add_node(NodeKind::Dialogue, "Conversation", [0.0, 0.0]);
+        project.node_mut(dialogue_id).expect("dialogue").dialogue_lines =
+            vec![DialogueLine { speaker_id: None, text: "First".into() }, DialogueLine { speaker_id: None, text: "Second".into() }];
+        storage::save_project(&path, &project).expect("save fixture");
+        let path_text = path.to_str().expect("UTF-8 path");
+        let (is_error, text) =
+            call_tool(&full_server(), "lorecraft_update_node", json!({"path": path_text, "node_id": dialogue_id, "body": "Replace all"}));
+        assert!(is_error, "multi-line Dialogue body update must be rejected");
+        assert!(text.contains("dialogue_lines"), "unexpected error: {text}");
+        let loaded = storage::read_project(&path).expect("reload");
+        let lines = &loaded.node(dialogue_id).expect("dialogue").dialogue_lines;
+        assert_eq!(lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>(), vec!["First", "Second"]);
+        let _ = std::fs::remove_file(&path);
     }
 }

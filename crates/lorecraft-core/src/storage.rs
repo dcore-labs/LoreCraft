@@ -7,9 +7,43 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Maximum project file size: 50 MiB.
 pub const MAX_PROJECT_FILE_BYTES: u64 = 50 * 1024 * 1024;
 
+/// Snapshot of a project file content used to detect concurrent external modifications.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileStamp {
+    len: u64,
+    content_hash: u64,
+}
+
+fn content_hash(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Returns a content-based stamp for the file currently stored at `path`.
+pub fn file_stamp(path: &Path) -> Result<FileStamp, String> {
+    let bytes = fs::read(path).map_err(|e| format!("Project read failed: {e}"))?;
+    Ok(FileStamp { len: bytes.len() as u64, content_hash: content_hash(&bytes) })
+}
+
 pub fn save_project(path: &Path, project: &LoreCraftProject) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(project).map_err(|e| format!("Serialization failed: {e}"))?;
     atomic_write(path, &json)
+}
+
+/// Saves only when the file on disk still matches `expected`, refusing to overwrite external changes.
+pub fn save_project_if_unchanged(path: &Path, project: &LoreCraftProject, expected: &FileStamp) -> Result<(), String> {
+    let current = file_stamp(path)?;
+    if current != *expected {
+        return Err(format!(
+            "Concurrent modification conflict: project file '{}' changed on disk since it was read; refusing to overwrite",
+            path.display()
+        ));
+    }
+    save_project(path, project)
 }
 
 fn sibling_path(path: &Path, suffix: &str) -> Result<PathBuf, String> {
@@ -73,15 +107,28 @@ pub fn load_project(path: &Path) -> Result<LoreCraftProject, String> {
     parse_project(&text)
 }
 
-/// Read and migrate a project without repairing it, so validation can report the original issues.
-pub fn read_project(path: &Path) -> Result<LoreCraftProject, String> {
+fn read_project_bytes(path: &Path) -> Result<(String, FileStamp), String> {
     let metadata = fs::metadata(path).map_err(|e| format!("Project read failed: {e}"))?;
     let size = metadata.len();
     if size > MAX_PROJECT_FILE_BYTES {
         return Err(format!("Project file exceeds the 50 MiB size limit ({} bytes). Split or reduce your project to continue.", size));
     }
-    let text = fs::read_to_string(path).map_err(|e| format!("Project read failed: {e}"))?;
+    let bytes = fs::read(path).map_err(|e| format!("Project read failed: {e}"))?;
+    let stamp = FileStamp { len: bytes.len() as u64, content_hash: content_hash(&bytes) };
+    let text = String::from_utf8(bytes).map_err(|e| format!("Project read failed: {e}"))?;
+    Ok((text, stamp))
+}
+
+/// Read and migrate a project without repairing it, so validation can report the original issues.
+pub fn read_project(path: &Path) -> Result<LoreCraftProject, String> {
+    let (text, _) = read_project_bytes(path)?;
     decode_project(&text)
+}
+
+/// Read a project together with the content stamp of the exact bytes that were parsed.
+pub fn read_project_with_stamp(path: &Path) -> Result<(LoreCraftProject, FileStamp), String> {
+    let (text, stamp) = read_project_bytes(path)?;
+    Ok((decode_project(&text)?, stamp))
 }
 
 pub(crate) fn parse_project(text: &str) -> Result<LoreCraftProject, String> {
@@ -337,6 +384,33 @@ mod tests {
             assert!(error.contains("symlink"), "unexpected error: {error}");
             assert_eq!(fs::read(&target).map_err(|e| e.to_string())?, b"do not touch");
             assert_eq!(load_project(&path)?.project_name, "Original");
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(directory);
+        result
+    }
+
+    #[test]
+    fn checked_save_rejects_external_change_after_read() -> Result<(), String> {
+        let directory = test_directory()?;
+        let result = (|| {
+            let path = directory.join("project.lorecraft");
+            let mut project = LoreCraftProject::new_empty("Original");
+            save_project(&path, &project)?;
+            let (mut loaded, stamp) = read_project_with_stamp(&path)?;
+            loaded.project_name = "MCP Update".into();
+            let mut external = LoreCraftProject::new_empty("External");
+            external.project_name = "External Editor".into();
+            save_project(&path, &external)?;
+            let error = save_project_if_unchanged(&path, &loaded, &stamp).err().ok_or("External change was overwritten")?;
+            assert!(error.contains("conflict") || error.contains("changed on disk"), "unexpected error: {error}");
+            assert_eq!(load_project(&path)?.project_name, "External Editor");
+            project.project_name = "Fresh Update".into();
+            let (fresh, fresh_stamp) = read_project_with_stamp(&path)?;
+            let mut fresh = fresh;
+            fresh.project_name = "Merged Update".into();
+            save_project_if_unchanged(&path, &fresh, &fresh_stamp)?;
+            assert_eq!(load_project(&path)?.project_name, "Merged Update");
             Ok(())
         })();
         let _ = fs::remove_dir_all(directory);

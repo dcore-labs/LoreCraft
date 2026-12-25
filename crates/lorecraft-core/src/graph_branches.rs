@@ -291,6 +291,23 @@ impl LoreCraftProject {
         true
     }
 
+    /// Shared parent/child rules for adding a child node of `kind` under `parent_id`.
+    pub fn check_child_kind(&self, parent_id: u64, kind: NodeKind) -> Result<(), String> {
+        let parent = self.node(parent_id).ok_or_else(|| format!("Parent node not found: {parent_id}"))?;
+        if parent.kind.is_terminal() {
+            return Err(format!("Cannot add {} child under terminal {} node", kind.english_name(), parent.kind.english_name()));
+        }
+        if parent.kind == NodeKind::TitlePage
+            && !matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment | NodeKind::Material | NodeKind::Drawing)
+        {
+            return Err(format!("Cannot add {} child directly under Title Page", kind.english_name()));
+        }
+        if kind == NodeKind::Option && parent.kind != NodeKind::Choice {
+            return Err(format!("Option nodes must be added under Choice, not under {}", parent.kind.english_name()));
+        }
+        Ok(())
+    }
+
     pub fn add_typed_branch(&mut self, src: u64, kind: NodeKind, below: f32, branch_word: &str, title_word: &str) -> Option<u64> {
         self.add_typed_branch_with_option_title(src, kind, below, branch_word, title_word, "Option")
     }
@@ -304,17 +321,7 @@ impl LoreCraftProject {
         title_word: &str,
         option_title: &str,
     ) -> Option<u64> {
-        if self.node(src)?.kind.is_terminal() {
-            return None;
-        }
-        if self.node(src).is_some_and(|node| node.kind == NodeKind::TitlePage)
-            && !matches!(kind, NodeKind::Scene | NodeKind::Chapter | NodeKind::Comment | NodeKind::Material | NodeKind::Drawing)
-        {
-            return None;
-        }
-        if kind == NodeKind::Option && self.node(src).is_some_and(|node| node.kind != NodeKind::Choice) {
-            return None;
-        }
+        self.check_child_kind(src, kind).ok()?;
         let pos = self.nodes.iter().find(|n| n.id == src)?.pos;
         let title = self.next_node_title(title_word);
         let new_id = self.alloc_id();
