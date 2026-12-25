@@ -326,6 +326,15 @@ struct EngineProject<'a> {
     nodes: Vec<EngineNode<'a>>,
 }
 
+fn engine_excluded_node(node: &GraphNode, options: ExportOptions) -> bool {
+    match node.kind {
+        NodeKind::Comment => !options.include_comments,
+        NodeKind::Todo => !options.include_todos,
+        NodeKind::Drawing => true,
+        _ => false,
+    }
+}
+
 fn engine_json(project: &LoreCraftProject, ordered: &[&GraphNode], options: ExportOptions) -> Option<String> {
     let title_page = ordered.iter().find(|node| node.kind == NodeKind::TitlePage);
     let title = title_page
@@ -336,7 +345,7 @@ fn engine_json(project: &LoreCraftProject, ordered: &[&GraphNode], options: Expo
     let report = EngineProject {
         schema_version: ENGINE_SCHEMA_VERSION,
         title,
-        start_node_id: ordered.first().map(|node| node.id),
+        start_node_id: project.story_start(),
         characters: project
             .characters
             .iter()
@@ -355,7 +364,7 @@ fn engine_json(project: &LoreCraftProject, ordered: &[&GraphNode], options: Expo
             .collect(),
         nodes: ordered
             .iter()
-            .filter(|node| (options.include_comments || node.kind != NodeKind::Comment) && (options.include_todos || node.kind != NodeKind::Todo))
+            .filter(|node| !engine_excluded_node(node, options))
             .map(|node| EngineNode {
                 id: node.id,
                 kind: node.kind.into(),
@@ -363,7 +372,12 @@ fn engine_json(project: &LoreCraftProject, ordered: &[&GraphNode], options: Expo
                 location: &node.location,
                 text: if node.kind == NodeKind::Dialogue { "" } else { &node.content },
                 dialogue_lines: (0..node.dialogue_line_count()).filter_map(|i| node.dialogue_line(i).map(|line| line.into_owned())).collect(),
-                outputs: node.outputs.iter().map(|port| EngineOutput { label: &port.label, target_id: port.target }).collect(),
+                outputs: node
+                    .outputs
+                    .iter()
+                    .filter(|port| port.target.and_then(|id| project.node(id)).is_none_or(|target| !engine_excluded_node(target, options)))
+                    .map(|port| EngineOutput { label: &port.label, target_id: port.target })
+                    .collect(),
                 option_mode: match node.option_mode {
                     OptionMode::Merge => EngineOptionMode::Merge,
                     OptionMode::Branch => EngineOptionMode::Branch,
@@ -403,7 +417,7 @@ pub fn count_export_nodes(project: &LoreCraftProject, extension: &str, options: 
             match extension {
                 "fountain" => !matches!(node.kind, NodeKind::TitlePage | NodeKind::Lore | NodeKind::State | NodeKind::Material | NodeKind::Drawing),
                 "md" | "txt" => !matches!(node.kind, NodeKind::Material | NodeKind::Drawing),
-                "engine-json" => true,
+                "engine-json" => !engine_excluded_node(node, options),
                 _ => false,
             }
         })
@@ -672,5 +686,28 @@ mod tests {
         assert!(markdown.contains("ACT ONE"));
         assert!(markdown.contains("ACT TWO"));
         assert!(markdown.contains("Second act scene"));
+    }
+
+    #[test]
+    fn engine_json_omits_links_to_excluded_comment_todo_and_drawing_nodes() {
+        let mut project = LoreCraftProject::new_empty("Story");
+        let scene = project.nodes.iter().find(|n| n.kind == NodeKind::Scene).map(|n| n.id).unwrap();
+        let dialogue = project.add_node(NodeKind::Dialogue, "Line", [0.0, 0.0]);
+        let comment = project.add_node(NodeKind::Comment, "Note", [0.0, 0.0]);
+        let todo = project.add_node(NodeKind::Todo, "Task", [0.0, 0.0]);
+        let drawing = project.add_node(NodeKind::Drawing, "Sketch", [0.0, 0.0]);
+        connect(&mut project, scene, dialogue, "Continue");
+        connect(&mut project, scene, comment, "Note");
+        connect(&mut project, scene, todo, "Task");
+        connect(&mut project, scene, drawing, "Sketch");
+        let engine: serde_json::Value =
+            serde_json::from_str(&generate_export_text_with_options(&project, "engine-json", ExportOptions::default()).unwrap()).unwrap();
+        let nodes = engine["nodes"].as_array().unwrap();
+        assert!(!nodes.iter().any(|n| n["id"] == comment));
+        assert!(!nodes.iter().any(|n| n["id"] == todo));
+        assert!(!nodes.iter().any(|n| n["id"] == drawing));
+        let scene_node = nodes.iter().find(|n| n["id"] == scene).unwrap();
+        let targets: Vec<_> = scene_node["outputs"].as_array().unwrap().iter().filter_map(|o| o["target_id"].as_u64()).collect();
+        assert_eq!(targets, vec![dialogue]);
     }
 }

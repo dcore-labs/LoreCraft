@@ -18,6 +18,7 @@ The export has this top-level shape:
   "title": "My Story",
   "start_node_id": 1,
   "characters": [{ "id": 1, "name": "Alex", "age": "30", "role": "Hero" }],
+  "variables": [{ "id": 1, "name": "met_guard", "kind": "bool", "default_value": "false", "description": "" }],
   "nodes": [
     {
       "id": 1,

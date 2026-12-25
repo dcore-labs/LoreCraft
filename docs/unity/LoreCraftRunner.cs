@@ -7,12 +7,23 @@ using System.Collections.Generic;
 using UnityEngine;
 
 [Serializable]
+public class EngineVariable
+{
+    public long id;
+    public string name;
+    public string kind;
+    public string default_value;
+    public string description;
+}
+
+[Serializable]
 public class EngineProject
 {
     public int schema_version;
     public string title;
     public long start_node_id;
     public EngineCharacter[] characters;
+    public EngineVariable[] variables;
     public EngineNode[] nodes;
 }
 
@@ -98,7 +109,7 @@ public class LoreCraftRunner : MonoBehaviour
     // Jump to a node, follow Jump nodes, and show its first dialogue/choice.
     public void GoToNode(long nodeId)
     {
-        for (int guard = 0; guard < 64; guard++)
+        for (int guard = 0; guard < 1024; guard++)
         {
             if (nodeId == 0 || !nodes.TryGetValue(nodeId, out current))
             {
@@ -112,7 +123,7 @@ public class LoreCraftRunner : MonoBehaviour
                 continue;
             }
             lineIndex = 0;
-            PresentLine();
+            if (TryPresentOrAdvance()) return;
             return;
         }
         Debug.LogError("LoreCraftRunner: jump loop detected at node " + nodeId);
@@ -128,7 +139,7 @@ public class LoreCraftRunner : MonoBehaviour
             PresentLine();
             return;
         }
-        if (current.outputs != null && current.outputs.Length == 1)
+        if (current.outputs != null && current.outputs.Length == 1 && current.outputs[0].target_id != 0)
         {
             GoToNode(current.outputs[0].target_id);
             return;
@@ -138,7 +149,8 @@ public class LoreCraftRunner : MonoBehaviour
             ShowChoices(current);
             return;
         }
-        if (current.jump_target != 0) GoToNode(current.jump_target);
+        long nextId = current.jump_target != 0 ? current.jump_target : current.redirect_target;
+        if (nextId != 0) GoToNode(nextId);
         else
         {
             current = null;
@@ -153,11 +165,75 @@ public class LoreCraftRunner : MonoBehaviour
         GoToNode(current.outputs[index].target_id);
     }
 
+    private bool TryPresentOrAdvance()
+    {
+        var visited = new HashSet<long>();
+        while (current != null)
+        {
+            if (!visited.Add(current.id))
+            {
+                Debug.LogError("LoreCraftRunner: node loop or empty pass-through chain detected at node " + current.id);
+                current = null;
+                OnStoryEnd?.Invoke();
+                return false;
+            }
+
+            var lines = current.dialogue_lines;
+            if (lines != null && lineIndex < lines.Length)
+            {
+                var line = lines[lineIndex];
+                string speaker = line.speaker_id != 0 && characters.TryGetValue(line.speaker_id, out var c) ? c.name : "";
+                OnDialogue?.Invoke(speaker, line.text);
+                return true;
+            }
+            if (!string.IsNullOrEmpty(current.text))
+            {
+                string t = current.text;
+                current.text = null; // consume once
+                OnDialogue?.Invoke("", t);
+                return true;
+            }
+            if (current.outputs != null && current.outputs.Length > 1)
+            {
+                ShowChoices(current);
+                return true;
+            }
+            if (current.outputs != null && current.outputs.Length == 1 && current.outputs[0].target_id != 0)
+            {
+                if (nodes.TryGetValue(current.outputs[0].target_id, out var next))
+                {
+                    current = next;
+                    lineIndex = 0;
+                    long target = current.jump_target != 0 ? current.jump_target : (current.redirect_target != 0 ? current.redirect_target : 0);
+                    if (current.kind == "jump" || (string.IsNullOrEmpty(current.text) && (current.dialogue_lines == null || current.dialogue_lines.Length == 0) && (current.outputs == null || current.outputs.Length <= 1)))
+                    {
+                        if (current.kind == "jump" && target != 0)
+                        {
+                            if (nodes.TryGetValue(target, out var jt)) { current = jt; lineIndex = 0; continue; }
+                        }
+                    }
+                    continue;
+                }
+            }
+            long nextId = current.jump_target != 0 ? current.jump_target : current.redirect_target;
+            if (nextId != 0 && nodes.TryGetValue(nextId, out var nextNode))
+            {
+                current = nextNode;
+                lineIndex = 0;
+                continue;
+            }
+            current = null;
+            OnStoryEnd?.Invoke();
+            return false;
+        }
+        return false;
+    }
+
     private void PresentLine()
     {
         if (current == null) return;
         var lines = current.dialogue_lines;
-        if (lines != null && lines.Length > 0)
+        if (lines != null && lineIndex < lines.Length)
         {
             var line = lines[lineIndex];
             string speaker = line.speaker_id != 0 && characters.TryGetValue(line.speaker_id, out var c) ? c.name : "";

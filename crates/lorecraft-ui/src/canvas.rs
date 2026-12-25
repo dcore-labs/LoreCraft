@@ -252,13 +252,17 @@ pub fn show(
     if reading_mode || editing_drawing_id.as_ref().is_none_or(|id| project.node(*id).is_none_or(|node| node.kind != NodeKind::Drawing)) {
         *editing_drawing_id = None;
     }
-    let changed_story: std::collections::HashSet<_> = project
+    let changed_story: std::collections::HashSet<u64> = project
         .nodes
         .iter()
         .filter(|node| state.story_content.get(&node.id).is_some_and(|(content, changes)| content != &node.content || changes != &node.state_changes))
         .map(|node| node.id)
         .collect();
-    state.story_content = project.nodes.iter().map(|node| (node.id, (node.content.clone(), node.state_changes.clone()))).collect();
+    for node in &project.nodes {
+        if changed_story.contains(&node.id) || !state.story_content.contains_key(&node.id) {
+            state.story_content.insert(node.id, (node.content.clone(), node.state_changes.clone()));
+        }
+    }
     let auto_parent = project
         .nodes
         .iter()
@@ -326,6 +330,9 @@ pub fn show(
             let mut measured_layout_heights = HashMap::new();
             let scene_rect = ui.max_rect();
             let characters = &project.characters;
+            let node_index: std::collections::HashMap<u64, usize> = project.nodes.iter().enumerate().map(|(idx, node)| (node.id, idx)).collect();
+            let primary_option_ids: std::collections::HashSet<u64> =
+                project.nodes.iter().filter(|parent| parent.kind == NodeKind::Choice).filter_map(|parent| parent.primary_option_id).collect();
 
             if show_structure {
                 let structure_painter = ui.painter().with_clip_rect(scene_rect);
@@ -338,12 +345,11 @@ pub fn show(
                     continue;
                 }
                 let is_active = *active_id == Some(node_id);
-                let is_primary_option =
-                    project.nodes.iter().any(|parent| parent.kind == NodeKind::Choice && parent.primary_option_id == Some(node_id));
+                let is_primary_option = primary_option_ids.contains(&node_id);
                 let can_delete = project.can_delete_node(node_id);
                 let source = &project.nodes[idx];
                 let jump_title = if source.kind == crate::graph::NodeKind::Jump {
-                    source.redirect_target.and_then(|id| project.node(id)).map(|node| node.title.clone())
+                    source.redirect_target.and_then(|id| node_index.get(&id)).map(|&i| project.nodes[i].title.clone())
                 } else {
                     None
                 };
@@ -354,7 +360,7 @@ pub fn show(
                 let attached_ports: HashSet<u64> = source
                     .outputs
                     .iter()
-                    .filter(|port| port.target.and_then(|id| project.node(id)).is_some_and(|target| target.kind.is_attached()))
+                    .filter(|port| port.target.and_then(|id| node_index.get(&id)).is_some_and(|&i| project.nodes[i].kind.is_attached()))
                     .map(|port| port.id)
                     .collect();
                 let node = &mut project.nodes[idx];

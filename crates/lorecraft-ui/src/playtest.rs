@@ -2,7 +2,7 @@ use crate::graph::{GraphNode, LoreCraftProject, NodeKind};
 use crate::i18n::{t, Lang};
 use eframe::egui;
 use lorecraft_core::playtest::{resolve_playtest_target, JumpError, PlaytestPosition, MAX_PLAYTEST_STEPS};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 fn navigation_targets<'a>(project: &'a LoreCraftProject, node: &GraphNode) -> Vec<(&'a GraphNode, u64)> {
     if node.kind == NodeKind::Option {
@@ -23,16 +23,7 @@ fn navigation_targets<'a>(project: &'a LoreCraftProject, node: &GraphNode) -> Ve
 }
 
 pub fn story_start(project: &LoreCraftProject) -> Option<u64> {
-    project
-        .nodes
-        .iter()
-        .find(|node| node.kind == NodeKind::TitlePage)
-        .or_else(|| {
-            let incoming: HashSet<_> =
-                project.nodes.iter().flat_map(|node| node.outputs.iter().filter_map(|port| port.target).chain(node.redirect_target)).collect();
-            project.nodes.iter().find(|node| matches!(node.kind, NodeKind::Chapter | NodeKind::Scene) && !incoming.contains(&node.id))
-        })
-        .map(|node| node.id)
+    project.story_start()
 }
 
 #[derive(Default)]

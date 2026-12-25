@@ -566,6 +566,21 @@ impl LoreCraftProject {
         self.nodes.iter().find(|n| n.id == id)
     }
 
+    /// Returns the ID of the story's starting node.
+    /// Prefers a `TitlePage`; otherwise picks the first root `Chapter` or `Scene`
+    /// with no incoming outputs or redirects.
+    pub fn story_start(&self) -> Option<u64> {
+        self.nodes
+            .iter()
+            .find(|node| node.kind == NodeKind::TitlePage)
+            .or_else(|| {
+                let incoming: HashSet<_> =
+                    self.nodes.iter().flat_map(|node| node.outputs.iter().filter_map(|port| port.target).chain(node.redirect_target)).collect();
+                self.nodes.iter().find(|node| matches!(node.kind, NodeKind::Chapter | NodeKind::Scene) && !incoming.contains(&node.id))
+            })
+            .map(|node| node.id)
+    }
+
     pub fn character_mut(&mut self, id: u64) -> Option<&mut Character> {
         self.characters.iter_mut().find(|character| character.id == id)
     }
