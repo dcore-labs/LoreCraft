@@ -1,5 +1,5 @@
 use crate::app::{LeftTab, LoreCraftApp};
-use crate::graph::{LoreCraftProject, NodeKind};
+use crate::graph::{LoreCraftProject, NodeKind, VariableKind};
 use crate::i18n::t;
 use eframe::egui;
 
@@ -14,11 +14,22 @@ pub enum BibleTab {
     Comments,
     Materials,
     Drawings,
+    Variables,
 }
 
 impl BibleTab {
-    const ALL: [Self; 9] =
-        [Self::All, Self::Lore, Self::References, Self::Locations, Self::Todo, Self::Characters, Self::Comments, Self::Materials, Self::Drawings];
+    const ALL: [Self; 10] = [
+        Self::All,
+        Self::Lore,
+        Self::References,
+        Self::Locations,
+        Self::Todo,
+        Self::Characters,
+        Self::Comments,
+        Self::Materials,
+        Self::Drawings,
+        Self::Variables,
+    ];
 
     fn label_key(self) -> &'static str {
         match self {
@@ -31,6 +42,7 @@ impl BibleTab {
             Self::Comments => "bible.tab_comments",
             Self::Materials => "bible.tab_materials",
             Self::Drawings => "bible.tab_drawings",
+            Self::Variables => "bible.tab_variables",
         }
     }
 }
@@ -225,6 +237,89 @@ fn apply_filters(entries: Vec<BibleEntry>, query: &str, author: &str, date: &str
         .collect()
 }
 
+fn variable_kind_label(lang: crate::i18n::Lang, kind: &VariableKind) -> &'static str {
+    match kind {
+        VariableKind::Bool => t(lang, "bible.variables.kind_bool"),
+        VariableKind::Int => t(lang, "bible.variables.kind_int"),
+        VariableKind::String => t(lang, "bible.variables.kind_string"),
+    }
+}
+
+fn render_variables_tab(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
+    let lang = app.lang;
+    let palette = crate::theme::palette(ui.ctx());
+    if ui.small_button(t(lang, "bible.variables.add")).clicked() {
+        app.project.add_variable(String::new(), VariableKind::Bool, "false".to_string(), String::new());
+    }
+    ui.separator();
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        if app.project.variables.is_empty() {
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new(t(lang, "bible.variables.empty")).color(palette.muted));
+            return;
+        }
+        let mut delete_id = None;
+        for variable in &mut app.project.variables {
+            let row_width = ui.available_width().max(160.0);
+            ui.allocate_ui_with_layout(egui::vec2(row_width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_max_width(row_width);
+                ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                ui.horizontal(|ui| {
+                    let delete_width = 24.0;
+                    let type_width = 78.0;
+                    let spacing = ui.spacing().item_spacing.x;
+                    let name_width = (ui.available_width() - type_width - delete_width - spacing * 3.0).max(80.0);
+                    ui.add(egui::TextEdit::singleline(&mut variable.name).hint_text(t(lang, "bible.variables.name_hint")).desired_width(name_width))
+                        .on_hover_text(t(lang, "bible.variables.name"));
+                    egui::ComboBox::from_id_salt(("bible_variable_kind", variable.id))
+                        .width(type_width)
+                        .selected_text(variable_kind_label(lang, &variable.kind))
+                        .show_ui(ui, |ui| {
+                            for kind in [VariableKind::Bool, VariableKind::Int, VariableKind::String] {
+                                if ui.selectable_label(variable.kind == kind, variable_kind_label(lang, &kind)).clicked() && variable.kind != kind {
+                                    variable.kind = kind;
+                                    variable.default_value = match variable.kind {
+                                        VariableKind::Bool => "false".to_string(),
+                                        VariableKind::Int => "0".to_string(),
+                                        VariableKind::String => String::new(),
+                                    };
+                                }
+                            }
+                        });
+                    match variable.kind {
+                        VariableKind::Bool => {
+                            let mut checked = variable.default_value.eq_ignore_ascii_case("true");
+                            let label_text = if checked { "true" } else { "false" };
+                            if ui.checkbox(&mut checked, label_text).changed() {
+                                variable.default_value = if checked { "true" } else { "false" }.to_string();
+                            }
+                        }
+                        VariableKind::Int | VariableKind::String => {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut variable.default_value)
+                                    .hint_text(t(lang, "bible.variables.default"))
+                                    .desired_width(ui.available_width() - delete_width - spacing),
+                            );
+                        }
+                    }
+                    if ui.add_sized([delete_width, 22.0], egui::Button::new("×")).on_hover_text(t(lang, "bible.variables.delete")).clicked() {
+                        delete_id = Some(variable.id);
+                    }
+                });
+                ui.add(
+                    egui::TextEdit::singleline(&mut variable.description)
+                        .hint_text(t(lang, "bible.variables.description_hint"))
+                        .desired_width(row_width),
+                );
+            });
+            ui.separator();
+        }
+        if let Some(id) = delete_id {
+            app.project.delete_variable(id);
+        }
+    });
+}
+
 pub fn show(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if !app.show_story_bible {
         return;
@@ -233,7 +328,11 @@ pub fn show(app: &mut LoreCraftApp, ctx: &egui::Context) {
         app.show_story_bible = false;
         return;
     }
-    let entries = build_entries_filtered(&app.project, app.bible_tab, &app.bible_query, &app.bible_comment_author, &app.bible_comment_date);
+    let entries = if app.bible_tab == BibleTab::Variables {
+        Vec::new()
+    } else {
+        build_entries_filtered(&app.project, app.bible_tab, &app.bible_query, &app.bible_comment_author, &app.bible_comment_date)
+    };
     let mut open = app.show_story_bible;
     egui::Window::new(t(app.lang, "bible.title"))
         .id(egui::Id::new("story_bible_window"))
@@ -243,17 +342,19 @@ pub fn show(app: &mut LoreCraftApp, ctx: &egui::Context) {
         .order(egui::Order::Foreground)
         .open(&mut open)
         .show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut app.bible_query)
-                        .id(egui::Id::new("story_bible_search"))
-                        .hint_text(t(app.lang, "bible.search"))
-                        .desired_width(ui.available_width() - 28.0),
-                );
-                if ui.small_button("×").clicked() {
-                    app.bible_query.clear();
-                }
-            });
+            if app.bible_tab != BibleTab::Variables {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.bible_query)
+                            .id(egui::Id::new("story_bible_search"))
+                            .hint_text(t(app.lang, "bible.search"))
+                            .desired_width(ui.available_width() - 28.0),
+                    );
+                    if ui.small_button("×").clicked() {
+                        app.bible_query.clear();
+                    }
+                });
+            }
             ui.horizontal_wrapped(|ui| {
                 for tab in BibleTab::ALL {
                     if ui.selectable_label(app.bible_tab == tab, t(app.lang, tab.label_key())).clicked() {
@@ -261,6 +362,10 @@ pub fn show(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     }
                 }
             });
+            if app.bible_tab == BibleTab::Variables {
+                render_variables_tab(app, ui);
+                return;
+            }
             if matches!(app.bible_tab, BibleTab::All | BibleTab::Comments) {
                 ui.horizontal_wrapped(|ui| {
                     ui.add(

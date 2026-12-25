@@ -230,6 +230,24 @@ mod tests {
     }
 
     #[test]
+    fn story_variable_edits_are_tracked_and_undo_restores_them() {
+        use crate::graph::VariableKind;
+        let mut project = LoreCraftProject::new_empty("test");
+        let mut history = HistoryState::new(&project, Some(1));
+        let id = project.add_variable("has_sword".into(), VariableKind::Bool, "true".into(), "Owns sword".into());
+        assert_eq!(id, 1);
+        history.record(&project, Some(1));
+        assert!(history.can_undo());
+        let restored = history.undo().expect("variable add should be undoable").0;
+        assert!(restored.variables.is_empty());
+        let mut redone = history.redo().expect("variable add should be redoable").0;
+        assert_eq!(redone.variables.len(), 1);
+        assert_eq!(redone.variables[0].kind, VariableKind::Bool);
+        assert!(redone.delete_variable(id));
+        assert!(redone.variables.is_empty());
+    }
+
+    #[test]
     fn text_edits_commit_after_debounce_and_redo() {
         let project = LoreCraftProject::new_empty("test");
         let mut history = HistoryState::new(&project, Some(1));

@@ -466,6 +466,7 @@ impl LoreCraftProject {
             && self.script_text == other.script_text
             && self.next_id == other.next_id
             && self.characters == other.characters
+            && self.variables == other.variables
             && self.extra == other.extra
             && self.nodes.len() == other.nodes.len()
             && self.nodes.iter().zip(&other.nodes).all(|(left, right)| {
@@ -523,6 +524,18 @@ impl LoreCraftProject {
         self.characters.push(character);
         id
     }
+    pub fn add_variable(&mut self, name: String, kind: VariableKind, default_value: String, description: String) -> u64 {
+        let id = self.variables.iter().map(|variable| variable.id).max().unwrap_or(0).saturating_add(1);
+        self.variables.push(StoryVariable { id, name, kind, default_value, description });
+        id
+    }
+
+    pub fn delete_variable(&mut self, id: u64) -> bool {
+        let before = self.variables.len();
+        self.variables.retain(|variable| variable.id != id);
+        self.variables.len() != before
+    }
+
     pub fn delete_character(&mut self, id: u64) {
         self.characters.retain(|character| character.id != id);
         for node in &mut self.nodes {
