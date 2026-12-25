@@ -441,15 +441,40 @@ pub fn resolve_material_path(project_path: Option<&Path>, stored_path: &str) -> 
     }
 }
 
-/// Opens a material file with the platform's default application.
-pub fn open_path_externally(path: &Path) -> Result<(), String> {
-    let status = if cfg!(target_os = "windows") {
-        std::process::Command::new("cmd").args(["/C", "start", "", &path.to_string_lossy()]).status()
-    } else if cfg!(target_os = "macos") {
-        std::process::Command::new("open").arg(path).status()
-    } else {
-        std::process::Command::new("xdg-open").arg(path).status()
+const ALLOWED_EXTERNAL_EXTENSIONS: &[&str] = &[
+    // Images
+    "png", "jpg", "jpeg", "webp", "bmp", "gif", // Audio
+    "wav", "mp3", "ogg", "flac", "m4a",
+];
+
+pub fn is_safe_external_extension(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
     };
+    let lower = ext.to_lowercase();
+    ALLOWED_EXTERNAL_EXTENSIONS.contains(&lower.as_str())
+}
+
+/// Builds the platform opener command with the path as a direct argument, never via a shell.
+fn external_open_command(path: &Path) -> std::process::Command {
+    let program = if cfg!(target_os = "windows") {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let mut command = std::process::Command::new(program);
+    command.arg(path);
+    command
+}
+
+/// Opens a material file with the platform's default application after validating the extension and avoiding shell injection.
+pub fn open_path_externally(path: &Path) -> Result<(), String> {
+    if !is_safe_external_extension(path) {
+        return Err(format!("Refusing to open file with disallowed extension: {}", path.extension().and_then(|e| e.to_str()).unwrap_or("(none)")));
+    }
+    let status = external_open_command(path).status();
     match status {
         Ok(status) if status.success() => Ok(()),
         Ok(_) => Err("Failed to open material file".to_string()),
@@ -763,5 +788,59 @@ mod asset_tests {
         assert!(unsaved_slot.is_file());
         assert!(fs::read_to_string(sidecar_b).unwrap().contains("b.lorecraft"));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn open_path_externally_rejects_dangerous_or_disallowed_extensions() {
+        let disallowed = [
+            Path::new("file.exe"),
+            Path::new("script.bat"),
+            Path::new("cmd.cmd"),
+            Path::new("script.ps1"),
+            Path::new("run.sh"),
+            Path::new("malicious.msi"),
+            Path::new("code.js"),
+            Path::new("no_extension"),
+        ];
+        for path in disallowed {
+            let res = open_path_externally(path);
+            assert!(res.is_err(), "expected error for disallowed path: {path:?}");
+            let err = res.unwrap_err();
+            assert!(err.contains("disallowed extension"), "unexpected error: {err}");
+        }
+    }
+
+    #[test]
+    fn open_path_externally_allows_safe_extensions() {
+        let allowed = [
+            Path::new("art&photo|test;quote's.png"),
+            Path::new("song&loop.mp3"),
+            Path::new("voice.ogg"),
+            Path::new("master.flac"),
+            Path::new("cue.m4a"),
+            Path::new("loop.gif"),
+            Path::new("sprite.bmp"),
+            Path::new("anim.webp"),
+            Path::new("IMAGE.JPG"),
+        ];
+        for path in allowed {
+            assert!(is_safe_external_extension(path), "expected safe extension for: {path:?}");
+        }
+    }
+
+    #[test]
+    fn open_command_never_uses_shell_for_metacharacter_filenames() {
+        let names = ["art&photo.png", "a|b.mp3", "a;b.png", "quote\"file'.png"];
+        for name in names {
+            let path = Path::new("assets").join(name);
+            let command = external_open_command(&path);
+            let program = command.get_program().to_string_lossy().to_ascii_lowercase();
+            assert!(
+                !matches!(program.as_str(), "cmd" | "cmd.exe" | "sh" | "bash" | "powershell" | "powershell.exe" | "pwsh"),
+                "unexpected shell program: {program}"
+            );
+            let args = command.get_args().collect::<Vec<_>>();
+            assert_eq!(args, vec![path.as_os_str()]);
+        }
     }
 }
