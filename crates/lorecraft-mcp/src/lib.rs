@@ -74,6 +74,7 @@ pub struct ServerState {
 
 impl ServerState {
     pub fn new(mode: AccessMode, root_dir: Option<PathBuf>) -> Self {
+        let root_dir = root_dir.map(|path| std::fs::canonicalize(&path).unwrap_or(path));
         Self { mode, root_dir }
     }
 

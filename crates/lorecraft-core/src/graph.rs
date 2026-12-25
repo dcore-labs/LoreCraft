@@ -557,7 +557,7 @@ impl LoreCraftProject {
 
     pub fn add_node(&mut self, kind: NodeKind, title: &str, pos: [f32; 2]) -> u64 {
         let id = self.next_id;
-        self.next_id += 1;
+        self.next_id = self.next_id.saturating_add(1);
         let mut node = GraphNode::new(id, kind, title);
         node.pos = pos;
         self.nodes.push(node);
@@ -678,7 +678,7 @@ impl LoreCraftProject {
 
     pub fn alloc_id(&mut self) -> u64 {
         let id = self.next_id;
-        self.next_id += 1;
+        self.next_id = self.next_id.saturating_add(1);
         id
     }
 

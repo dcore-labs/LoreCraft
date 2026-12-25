@@ -206,7 +206,7 @@ fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     backup_name.push(".bak");
     let backup = path.with_file_name(backup_name);
     let result = (|| {
-        let mut file = fs::File::create(&temporary).map_err(|e| format!("Autosave write failed: {e}"))?;
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary).map_err(|e| format!("Autosave write failed: {e}"))?;
         file.write_all(data).map_err(|e| format!("Autosave write failed: {e}"))?;
         file.sync_all().map_err(|e| format!("Autosave sync failed: {e}"))?;
         drop(file);

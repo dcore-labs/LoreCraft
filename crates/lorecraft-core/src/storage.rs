@@ -114,6 +114,14 @@ fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
 /// Asset names are relative paths interpreted inside `assets/`; path traversal is rejected.
 pub fn save_project_bundle(path: &Path, project: &LoreCraftProject, assets: &[(String, Vec<u8>)]) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(project).map_err(|e| format!("Serialization failed: {e}"))?;
+    let total_entries = assets.len().saturating_add(1);
+    if total_entries > MAX_ZIP_ENTRIES {
+        return Err(format!("Project bundle contains too many entries ({} > {} limit)", total_entries, MAX_ZIP_ENTRIES));
+    }
+    let total_uncompressed = assets.iter().fold(json.len() as u64, |total, (_, data)| total.saturating_add(data.len() as u64));
+    if total_uncompressed > MAX_PROJECT_FILE_BYTES {
+        return Err("Project bundle exceeds the 50 MiB size limit".to_string());
+    }
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     let project_options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     writer.start_file(ZIP_PROJECT_ENTRY, project_options).map_err(|e| format!("Project bundle write failed: {e}"))?;
@@ -217,6 +225,9 @@ fn read_project_bytes(path: &Path) -> Result<(String, FileStamp), String> {
         return Err(format!("Project file exceeds the 50 MiB size limit ({} bytes). Split or reduce your project to continue.", size));
     }
     let bytes = fs::read(path).map_err(|e| format!("Project read failed: {e}"))?;
+    if bytes.len() as u64 > MAX_PROJECT_FILE_BYTES {
+        return Err(format!("Project file exceeds the 50 MiB size limit ({} bytes). Split or reduce your project to continue.", bytes.len()));
+    }
     let stamp = FileStamp { len: bytes.len() as u64, content_hash: content_hash(&bytes) };
     let text = if is_zip_bundle(&bytes) {
         extract_zip_project_text(&bytes)?
@@ -545,6 +556,23 @@ mod tests {
             let legacy_loaded = load_project(&legacy_path)?;
             assert_eq!(legacy_loaded.project_name, "Bundle Project");
 
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(directory);
+        result
+    }
+
+    #[test]
+    fn save_bundle_rejects_oversized_asset_without_writing() -> Result<(), String> {
+        let directory = test_directory()?;
+        let result = (|| {
+            let path = directory.join("oversized.lorecraft");
+            let project = LoreCraftProject::new_empty("Oversized");
+            let oversized = vec![0u8; (MAX_PROJECT_FILE_BYTES as usize).saturating_add(1)];
+            let assets = vec![("assets/big.bin".to_string(), oversized)];
+            let error = save_project_bundle(&path, &project, &assets).err().ok_or("Oversized bundle was accepted")?;
+            assert!(error.contains("50 MiB size limit"), "unexpected error: {error}");
+            assert!(!path.exists(), "oversized bundle must not be written");
             Ok(())
         })();
         let _ = fs::remove_dir_all(directory);
