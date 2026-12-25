@@ -7,6 +7,7 @@
   "project.new": "New Project",
   "file.open": "Open...",
   "file.save": "Save",
+  "file.save_as": "Save As...",
   "file.close": "Close",
   "file.export": "Export",
   "file.exported": "Exported to",

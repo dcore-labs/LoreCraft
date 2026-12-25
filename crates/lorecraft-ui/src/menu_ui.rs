@@ -37,6 +37,10 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     app.save_current_project();
                     ui.close_menu();
                 }
+                if ui.button(t(app.lang, "file.save_as")).clicked() {
+                    app.save_project_as();
+                    ui.close_menu();
+                }
                 if ui.button(t(app.lang, "file.close")).clicked() {
                     app.request_close_project();
                     ui.close_menu();

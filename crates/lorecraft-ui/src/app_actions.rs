@@ -183,8 +183,7 @@ impl LoreCraftApp {
     }
 
     pub fn pick_material_file(&mut self, node_id: u64) {
-        if self.project_path.is_none() {
-            self.status_msg = crate::i18n::t(self.lang, "material.save_first").to_string();
+        if self.project_path.is_none() && !self.save_project_as() {
             return;
         }
         let material_kind = self

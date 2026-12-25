@@ -265,6 +265,33 @@ struct EngineCharacter<'a> {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum EngineVariableKind {
+    Bool,
+    Int,
+    String,
+}
+
+impl From<crate::graph::VariableKind> for EngineVariableKind {
+    fn from(kind: crate::graph::VariableKind) -> Self {
+        match kind {
+            crate::graph::VariableKind::Bool => Self::Bool,
+            crate::graph::VariableKind::Int => Self::Int,
+            crate::graph::VariableKind::String => Self::String,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct EngineVariable<'a> {
+    id: u64,
+    name: &'a str,
+    kind: EngineVariableKind,
+    default_value: &'a str,
+    description: &'a str,
+}
+
+#[derive(Serialize)]
 struct EngineOutput<'a> {
     label: &'a str,
     target_id: Option<u64>,
@@ -295,6 +322,7 @@ struct EngineProject<'a> {
     title: &'a str,
     start_node_id: Option<u64>,
     characters: Vec<EngineCharacter<'a>>,
+    variables: Vec<EngineVariable<'a>>,
     nodes: Vec<EngineNode<'a>>,
 }
 
@@ -313,6 +341,17 @@ fn engine_json(project: &LoreCraftProject, ordered: &[&GraphNode], options: Expo
             .characters
             .iter()
             .map(|c| EngineCharacter { id: c.id, name: &c.name, age: &c.age, role: &c.role, color: c.color, vars: &c.vars })
+            .collect(),
+        variables: project
+            .variables
+            .iter()
+            .map(|v| EngineVariable {
+                id: v.id,
+                name: &v.name,
+                kind: v.kind.clone().into(),
+                default_value: &v.default_value,
+                description: &v.description,
+            })
             .collect(),
         nodes: ordered
             .iter()
@@ -574,6 +613,19 @@ mod tests {
         assert_eq!(nodes.iter().find(|n| n["id"] == jump).unwrap()["jump_target"], dialogue);
         let full: serde_json::Value = serde_json::from_str(&generate_export_text(&project, "json").unwrap()).unwrap();
         assert_eq!(full, serde_json::to_value(project).unwrap());
+    }
+
+    #[test]
+    fn engine_json_includes_story_variables() {
+        let mut project = LoreCraftProject::new_empty("Story");
+        project.add_variable("met_npc".into(), crate::graph::VariableKind::Bool, "true".into(), "Whether the NPC was met".into());
+        let engine: serde_json::Value = serde_json::from_str(&generate_export_text(&project, "engine-json").unwrap()).unwrap();
+        let variables = engine["variables"].as_array().unwrap();
+        assert_eq!(variables.len(), 1);
+        assert_eq!(variables[0]["name"], "met_npc");
+        assert_eq!(variables[0]["kind"], "bool");
+        assert_eq!(variables[0]["default_value"], "true");
+        assert_eq!(variables[0]["description"], "Whether the NPC was met");
     }
 
     #[test]

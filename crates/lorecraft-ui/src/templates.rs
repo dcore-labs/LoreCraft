@@ -172,7 +172,7 @@ mod preset_tests {
     #[test]
     fn starter_story_keeps_spine_compact_beside_quest_and_todo() {
         crate::i18n::_init_maps();
-        let mut app = LoreCraftApp::default();
+        let mut app = LoreCraftApp { lang: crate::i18n::Lang::En, ..Default::default() };
         app.create_preset_project(Preset::Chronicle);
         let lake_id = app.project.nodes.iter().find(|node| node.kind == NodeKind::Dialogue).expect("Lake Geneva dialogue").id;
         let lake_comment =

@@ -111,6 +111,33 @@ impl LoreCraftApp {
         }
     }
 
+    pub fn save_project_as(&mut self) -> bool {
+        let (path, is_new) = match storage::pick_new_project_path(
+            self.project
+                .nodes
+                .iter()
+                .find(|node| node.kind == NodeKind::TitlePage)
+                .and_then(|node| node.title_page.as_ref())
+                .map(|meta| meta.title.trim())
+                .filter(|title| !title.is_empty())
+                .unwrap_or(&self.project.project_name),
+        ) {
+            Some(p) => (p, true),
+            None => return false,
+        };
+        let conflict = self.external_change_pending
+            || match self.file_stamp.as_ref() {
+                Some(stamp) => storage::file_changed_on_disk(&path, stamp),
+                None => path.exists(),
+            };
+        if !is_new && conflict {
+            self.external_change_pending = true;
+            self.status_msg = crate::i18n::t(self.lang, "external_change.status").to_string();
+            return false;
+        }
+        self.write_project_to_path(path, is_new)
+    }
+
     pub fn save_current_project(&mut self) -> bool {
         let (path, is_new) = match &self.project_path {
             Some(p) => (p.clone(), false),
@@ -464,7 +491,8 @@ mod dirty_tests {
         let material = project.add_typed_branch(scene, NodeKind::Material, 300.0, "Branch", "Material").unwrap();
         project.node_mut(material).unwrap().material_path = Some(missing_text.clone());
 
-        let mut app = LoreCraftApp { project, project_path: Some(path.clone()), has_open_project: true, ..Default::default() };
+        let mut app =
+            LoreCraftApp { project, project_path: Some(path.clone()), has_open_project: true, lang: crate::i18n::Lang::En, ..Default::default() };
         assert!(app.save_current_project());
         assert_eq!(app.project.node(material).unwrap().material_path.as_deref(), Some(missing_text.as_str()));
         assert!(app.status_msg.contains("original path"), "status: {}", app.status_msg);

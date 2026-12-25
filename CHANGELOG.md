@@ -5,6 +5,15 @@ All notable changes to LoreCraft are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-25
+
+### Added
+- **Format**: Backwards-compatible ZIP-bundle `.lorecraft` support in `lorecraft-core` (`project.json` with Deflate + embedded `assets/` with Stored compression, magic-byte auto-detection for legacy plain JSON, zip-slip rejection, 50 MiB uncompressed cap, entry-count limit).
+- **UI**: UI project saves now write portable `.lorecraft` ZIP bundles containing referenced material assets (preserving original `material_path` with a warning on unreadable assets; legacy JSON remains readable).
+- **Core/UI**: `StoryVariable` / `VariableKind` (`Bool`, `Int`, `String`) model and `Variables` tab in Story Bible with full undo/redo and `en`/`ru`/`es` localization parity.
+- **Docs**: Zero-dependency Unity C# `engine-json` runner example (`docs/unity/LoreCraftRunner.cs` and `docs/unity/README.md`).
+- **CI/Release**: `macos-latest` (`macos-aarch64`) release build packaging in `.github/workflows/release.yml` (unsigned).
+
 ## [0.2.5] - 2026-12-25
 
 ### Fixed

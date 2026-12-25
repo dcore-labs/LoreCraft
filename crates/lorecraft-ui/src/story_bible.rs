@@ -245,14 +245,18 @@ fn variable_kind_label(lang: crate::i18n::Lang, kind: &VariableKind) -> &'static
     }
 }
 
+const BIBLE_FILTER_ROW_HEIGHT: f32 = 24.0;
+
 fn render_variables_tab(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     let lang = app.lang;
     let palette = crate::theme::palette(ui.ctx());
-    if ui.small_button(t(lang, "bible.variables.add")).clicked() {
-        app.project.add_variable(String::new(), VariableKind::Bool, "false".to_string(), String::new());
-    }
-    ui.separator();
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+    let max_height = ui.available_height();
+    egui::ScrollArea::vertical().id_salt("story_bible_scroll").max_height(max_height).auto_shrink([false, false]).show(ui, |ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+        if ui.small_button(t(lang, "bible.variables.add")).clicked() {
+            app.project.add_variable(String::new(), VariableKind::Bool, "false".to_string(), String::new());
+        }
+        ui.separator();
         if app.project.variables.is_empty() {
             ui.add_space(8.0);
             ui.label(egui::RichText::new(t(lang, "bible.variables.empty")).color(palette.muted));
@@ -268,9 +272,13 @@ fn render_variables_tab(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                     let delete_width = 24.0;
                     let type_width = 78.0;
                     let spacing = ui.spacing().item_spacing.x;
-                    let name_width = (ui.available_width() - type_width - delete_width - spacing * 3.0).max(80.0);
-                    ui.add(egui::TextEdit::singleline(&mut variable.name).hint_text(t(lang, "bible.variables.name_hint")).desired_width(name_width))
-                        .on_hover_text(t(lang, "bible.variables.name"));
+                    let name_width = (ui.available_width() - type_width - delete_width - spacing * 2.0).max(80.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut variable.name)
+                            .hint_text(egui::RichText::new(t(lang, "bible.variables.name_hint")).color(palette.muted))
+                            .desired_width(name_width),
+                    )
+                    .on_hover_text(t(lang, "bible.variables.name"));
                     egui::ComboBox::from_id_salt(("bible_variable_kind", variable.id))
                         .width(type_width)
                         .selected_text(variable_kind_label(lang, &variable.kind))
@@ -286,31 +294,39 @@ fn render_variables_tab(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                                 }
                             }
                         });
-                    match variable.kind {
-                        VariableKind::Bool => {
-                            let mut checked = variable.default_value.eq_ignore_ascii_case("true");
-                            let label_text = if checked { "true" } else { "false" };
-                            if ui.checkbox(&mut checked, label_text).changed() {
-                                variable.default_value = if checked { "true" } else { "false" }.to_string();
-                            }
-                        }
-                        VariableKind::Int | VariableKind::String => {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut variable.default_value)
-                                    .hint_text(t(lang, "bible.variables.default"))
-                                    .desired_width(ui.available_width() - delete_width - spacing),
-                            );
-                        }
-                    }
                     if ui.add_sized([delete_width, 22.0], egui::Button::new("×")).on_hover_text(t(lang, "bible.variables.delete")).clicked() {
                         delete_id = Some(variable.id);
                     }
                 });
-                ui.add(
-                    egui::TextEdit::singleline(&mut variable.description)
-                        .hint_text(t(lang, "bible.variables.description_hint"))
-                        .desired_width(row_width),
-                );
+                ui.horizontal(|ui| {
+                    let default_width = 130.0;
+                    let spacing = ui.spacing().item_spacing.x;
+                    match variable.kind {
+                        VariableKind::Bool => {
+                            ui.allocate_ui_with_layout(egui::vec2(default_width, 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                ui.set_min_width(default_width);
+                                let mut checked = variable.default_value.eq_ignore_ascii_case("true");
+                                let label_text = if checked { "true" } else { "false" };
+                                if ui.checkbox(&mut checked, label_text).changed() {
+                                    variable.default_value = if checked { "true" } else { "false" }.to_string();
+                                }
+                            });
+                        }
+                        VariableKind::Int | VariableKind::String => {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut variable.default_value)
+                                    .hint_text(egui::RichText::new(t(lang, "bible.variables.default")).color(palette.muted))
+                                    .desired_width(default_width),
+                            );
+                        }
+                    }
+                    let description_width = (ui.available_width() - spacing).max(80.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut variable.description)
+                            .hint_text(egui::RichText::new(t(lang, "bible.variables.description_hint")).color(palette.muted))
+                            .desired_width(description_width),
+                    );
+                });
             });
             ui.separator();
         }
@@ -336,25 +352,31 @@ pub fn show(app: &mut LoreCraftApp, ctx: &egui::Context) {
     let mut open = app.show_story_bible;
     egui::Window::new(t(app.lang, "bible.title"))
         .id(egui::Id::new("story_bible_window"))
-        .fixed_size(egui::vec2(480.0, 440.0))
+        .fixed_size(egui::vec2(520.0, 460.0))
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .order(egui::Order::Foreground)
         .open(&mut open)
         .show(ctx, |ui| {
-            if app.bible_tab != BibleTab::Variables {
-                ui.horizontal_wrapped(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut app.bible_query)
-                            .id(egui::Id::new("story_bible_search"))
-                            .hint_text(t(app.lang, "bible.search"))
-                            .desired_width(ui.available_width() - 28.0),
-                    );
-                    if ui.small_button("×").clicked() {
-                        app.bible_query.clear();
+            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+            let filter_width = ui.available_width();
+            ui.allocate_ui_with_layout(
+                egui::vec2(filter_width, BIBLE_FILTER_ROW_HEIGHT),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    if app.bible_tab != BibleTab::Variables {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut app.bible_query)
+                                .id(egui::Id::new("story_bible_search"))
+                                .hint_text(t(app.lang, "bible.search"))
+                                .desired_width(ui.available_width() - 28.0),
+                        );
+                        if ui.small_button("×").clicked() {
+                            app.bible_query.clear();
+                        }
                     }
-                });
-            }
+                },
+            );
             ui.horizontal_wrapped(|ui| {
                 for tab in BibleTab::ALL {
                     if ui.selectable_label(app.bible_tab == tab, t(app.lang, tab.label_key())).clicked() {
@@ -362,26 +384,32 @@ pub fn show(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     }
                 }
             });
+            ui.allocate_ui_with_layout(
+                egui::vec2(filter_width, BIBLE_FILTER_ROW_HEIGHT),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    if matches!(app.bible_tab, BibleTab::All | BibleTab::Comments) {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut app.bible_comment_author)
+                                .id(egui::Id::new("story_bible_author"))
+                                .hint_text(t(app.lang, "bible.filter_author")),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut app.bible_comment_date)
+                                .id(egui::Id::new("story_bible_date"))
+                                .hint_text(t(app.lang, "bible.filter_date")),
+                        );
+                    }
+                },
+            );
+            ui.separator();
             if app.bible_tab == BibleTab::Variables {
                 render_variables_tab(app, ui);
                 return;
             }
-            if matches!(app.bible_tab, BibleTab::All | BibleTab::Comments) {
-                ui.horizontal_wrapped(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut app.bible_comment_author)
-                            .id(egui::Id::new("story_bible_author"))
-                            .hint_text(t(app.lang, "bible.filter_author")),
-                    );
-                    ui.add(
-                        egui::TextEdit::singleline(&mut app.bible_comment_date)
-                            .id(egui::Id::new("story_bible_date"))
-                            .hint_text(t(app.lang, "bible.filter_date")),
-                    );
-                });
-            }
-            ui.separator();
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            let max_height = ui.available_height();
+            egui::ScrollArea::vertical().id_salt("story_bible_scroll").max_height(max_height).auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
                 if entries.is_empty() {
                     ui.label(t(app.lang, "bible.empty"));
                 }

@@ -312,7 +312,7 @@ pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
                         }
                     }
                     if node.kind == NodeKind::Dialogue && ui.button(t(app.lang, "dialogue.open_editor")).clicked() {
-                        app.focus_mode = true;
+                        app.pending_open_dialogue_focus = true;
                         ui.ctx().request_repaint();
                     }
                     if node.kind == NodeKind::Drawing {

@@ -44,6 +44,11 @@ fn project_tab_name(app: &LoreCraftApp) -> String {
 }
 
 pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
+    if app.pending_open_dialogue_focus {
+        app.pending_open_dialogue_focus = false;
+        app.focus_mode = true;
+        app.focus_view_mode = crate::app::FocusMode::Single;
+    }
     let active_before = app.active_id;
     let wants_keyboard_input = ctx.wants_keyboard_input();
     let f11 = ctx.input(|i| i.key_pressed(egui::Key::F11));

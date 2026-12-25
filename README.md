@@ -4,11 +4,11 @@
   <img src="assets/icons/mascot.png" width="128" height="128" alt="LoreCraft mascot">
 </p>
 
-<h1 align="center">LoreCraft v0.2.5</h1>
+<h1 align="center">LoreCraft v0.3.0</h1>
 
 <p align="center"><b>A minimalist offline narrative editor for games and worldbuilding.</b></p>
 
-LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. It combines 3-axis graph layout, World-Space Drawing, Material attachments, Focus v2, a read/write MCP server, and rich project tooling. Projects are saved as readable `.lorecraft` JSON files.
+LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. It combines 3-axis graph layout, World-Space Drawing, Material attachments, Focus v2, a read/write MCP server, and rich project tooling. Projects are saved as portable `.lorecraft` ZIP bundles that embed project data and referenced assets, with backwards-compatible loading of legacy plain-JSON files.
 
 ## Features
 
@@ -44,6 +44,13 @@ LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. It com
     <td><img src="docs/images/show-structure.png" alt="Show Structure" width="100%" /></td>
   </tr>
 </table>
+
+## What's new in v0.3.0
+
+- **Portable `.lorecraft` bundles** — Projects save as a single ZIP bundle (`project.json` + embedded `assets/`); legacy plain-JSON `.lorecraft` files still load.
+- **Story Variables / Flags** — New `Variables` tab in the Story Bible supports `Bool`, `Int`, and `String` variables with full undo/redo.
+- **Unity integration example** — Zero-dependency C# `engine-json` runner at `docs/unity/LoreCraftRunner.cs`.
+- **macOS builds** — CI now packages `macos-latest` (`aarch64`) release builds (currently unsigned).
 
 ## Workspace
 
