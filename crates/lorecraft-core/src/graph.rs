@@ -108,7 +108,7 @@ pub fn infer_material_kind(path: &str) -> MaterialKind {
     let ext = path.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("").to_lowercase();
     match ext.as_str() {
         "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif" => MaterialKind::Image,
-        "wav" | "mp3" | "ogg" | "flac" | "m4a" => MaterialKind::Audio,
+        "wav" | "mp3" | "ogg" | "flac" => MaterialKind::Audio,
         _ => MaterialKind::Other,
     }
 }
@@ -961,10 +961,10 @@ mod chronicle_tests {
         for path in ["art.png", "photo.JPG", "scan.jpeg", "anim.webp", "sprite.bmp", "loop.gif", "dir/with.dot/img.PNG"] {
             assert_eq!(infer_material_kind(path), MaterialKind::Image, "{path}");
         }
-        for path in ["theme.wav", "theme.MP3", "voice.ogg", "master.flac", "cue.m4a"] {
+        for path in ["theme.wav", "theme.MP3", "voice.ogg", "master.flac"] {
             assert_eq!(infer_material_kind(path), MaterialKind::Audio, "{path}");
         }
-        for path in ["notes.txt", "board.storyboard", "no_extension", ""] {
+        for path in ["notes.txt", "board.storyboard", "no_extension", "", "cue.m4a"] {
             assert_eq!(infer_material_kind(path), MaterialKind::Other, "{path}");
         }
     }

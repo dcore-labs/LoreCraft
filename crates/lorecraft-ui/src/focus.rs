@@ -162,20 +162,22 @@ impl FocusCtx<'_> {
 
         // Render script_ui strictly in the remaining space below the mode header.
         let remaining = ui.available_size();
-        let _ = ui
+        let mut script_text =
+            project.script_text.clone().unwrap_or_else(|| lorecraft_core::export::generate_export_text(project, "fountain").unwrap_or_default());
+        let changed = ui
             .allocate_ui_with_layout(remaining, egui::Layout::top_down(egui::Align::Min), |ui| {
                 ui.set_min_size(remaining);
-                crate::script_ui::show(ui, project, lang, script_error)
+                crate::script_ui::show(ui, &mut script_text, lang, script_error)
             })
             .inner;
+        if changed {
+            project.script_text = Some(script_text.clone());
+        }
         // Only auto-clear the persisted banner once the script validates again. Never re-create a
         // dismissed error while staying in Script mode; errors are only populated on an invalid
         // attempt to leave Script mode (handled in `show`).
-        if script_error.is_some() {
-            let text = project.script_text.as_deref().unwrap_or("");
-            if lorecraft_core::script::validate_script_text(text).is_ok() {
-                *script_error = None;
-            }
+        if script_error.is_some() && lorecraft_core::script::validate_script_text(&script_text).is_ok() {
+            *script_error = None;
         }
         let error_id = egui::Id::new(SCRIPT_ERROR_ID);
         ui.ctx().data_mut(|data| match script_error {

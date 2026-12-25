@@ -91,6 +91,7 @@ impl LoreCraftApp {
                 self.file_stamp = storage::file_stamp(&path);
                 self.last_file_check = std::time::Instant::now();
                 self.external_change_pending = false;
+                self.suppress_external_prompt = false;
                 self.canvas = CanvasState::default();
                 self.canvas.prime_story_content(&self.project);
                 self.activate_first_node();
@@ -208,6 +209,7 @@ impl LoreCraftApp {
                 self.file_stamp = storage::file_stamp(&path);
                 self.last_file_check = std::time::Instant::now();
                 self.external_change_pending = false;
+                self.suppress_external_prompt = false;
                 let name = path.file_name().map(|s| s.to_string_lossy()).unwrap_or_else(|| path.to_string_lossy());
                 self.status_msg = format!("{}: {}", crate::i18n::t(self.lang, "status.saved"), name);
                 if !material_warnings.is_empty() {
@@ -228,7 +230,7 @@ impl LoreCraftApp {
     }
 
     pub fn poll_external_file_change(&mut self) -> bool {
-        if !self.has_open_project || self.external_change_pending {
+        if !self.has_open_project || self.external_change_pending || self.suppress_external_prompt {
             return self.external_change_pending;
         }
         let Some(path) = self.project_path.as_ref() else {

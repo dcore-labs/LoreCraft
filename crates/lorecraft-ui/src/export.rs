@@ -4,7 +4,6 @@ use eframe::egui;
 use lorecraft_core::export::{count_export_nodes, generate_export_text_with_options, ExportOptions};
 use lorecraft_core::graph::{LoreCraftProject, NodeKind, WorkspaceProfile};
 use rfd::FileDialog;
-use std::fs::write;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExportFormat {
@@ -196,15 +195,14 @@ pub fn export_project_dialog(project: &LoreCraftProject, format: ExportFormat, o
 
     match file_dialog.save_file() {
         Some(path) => {
-            let extension = path.extension().and_then(|s| s.to_str()).unwrap_or(format.extension());
-            let filename = path.to_string_lossy().to_string();
+            let extension = format.extension();
 
             let Some(text) = generate_export_text_with_options(project, extension, options) else {
                 return Some(Err("Unsupported export format".to_string()));
             };
 
-            match write(&filename, &text) {
-                Ok(_) => Some(Ok(path.file_name().and_then(|name| name.to_str()).unwrap_or("export").to_string())),
+            match crate::storage::write_output_atomic(&path, text.as_bytes()) {
+                Ok(()) => Some(Ok(path.file_name().and_then(|name| name.to_str()).unwrap_or("export").to_string())),
                 Err(e) => Some(Err(format!("Failed to write file: {}", e))),
             }
         }

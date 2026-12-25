@@ -4,7 +4,6 @@ use crate::i18n::t;
 use crate::templates;
 use crate::theme;
 use eframe::egui;
-use std::time::Duration;
 
 pub fn handle_delete_next_word(ui: &egui::Ui, id: egui::Id, text: &mut String) -> bool {
     crate::text_nav::handle_text_nav(ui, id, text)
@@ -124,16 +123,6 @@ pub fn render_autosave_recovery(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 }
             });
         });
-}
-pub fn block_sprint_keys(app: &mut LoreCraftApp, ctx: &egui::Context) -> bool {
-    let active = app.sprint.is_active();
-    if active {
-        ctx.request_repaint_after(Duration::from_millis(250));
-        ctx.input_mut(|i| {
-            i.events.retain(|event| !matches!(event, egui::Event::Key { key: egui::Key::Backspace | egui::Key::Delete, .. }));
-        });
-    }
-    active
 }
 pub fn render_properties(app: &mut LoreCraftApp, ui: &mut egui::Ui) {
     if app.screen != Screen::Editor {
@@ -874,6 +863,7 @@ pub fn render_external_change(app: &mut LoreCraftApp, ctx: &egui::Context) {
                         ui.add_space(4.0);
                         if ui.button(t(lang, "modal.cancel")).clicked() {
                             app.external_change_pending = false;
+                            app.suppress_external_prompt = true;
                             app.last_file_check = std::time::Instant::now();
                         }
                     });

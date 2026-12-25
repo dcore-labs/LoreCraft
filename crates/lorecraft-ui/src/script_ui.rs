@@ -1,4 +1,3 @@
-use crate::graph::LoreCraftProject;
 use crate::i18n::{t, Lang};
 use crate::theme;
 use eframe::egui;
@@ -57,7 +56,7 @@ fn is_uppercase_style(element: ScriptElement) -> bool {
 
 /// Renders the Final Draft-style Script mode.
 /// Returns `true` if the script text was edited this frame.
-pub fn show(ui: &mut egui::Ui, project: &mut LoreCraftProject, lang: Lang, error: &mut Option<ScriptValidationError>) -> bool {
+pub fn show(ui: &mut egui::Ui, script_text: &mut String, lang: Lang, error: &mut Option<ScriptValidationError>) -> bool {
     let palette = theme::palette(ui.ctx());
     let dark_paper_id = egui::Id::new("script_ui_dark_paper");
     let mut dark_paper = ui.ctx().data(|data| data.get_temp::<bool>(dark_paper_id)).unwrap_or(false);
@@ -87,7 +86,7 @@ pub fn show(ui: &mut egui::Ui, project: &mut LoreCraftProject, lang: Lang, error
         egui::Color32::from_rgb(120, 118, 112)
     };
 
-    let mut lines: Vec<String> = project.script_text.as_deref().unwrap_or("").split('\n').map(|line| line.to_string()).collect();
+    let mut lines: Vec<String> = script_text.as_str().split('\n').map(|line| line.to_string()).collect();
     if lines.is_empty() {
         lines.push(String::new());
     }
@@ -205,7 +204,7 @@ pub fn show(ui: &mut egui::Ui, project: &mut LoreCraftProject, lang: Lang, error
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let total_pages = estimate_page_count(project.script_text.as_deref().unwrap_or("")).max(1);
+            let total_pages = estimate_page_count(script_text.as_str()).max(1);
             let current_page = (active_line / 55 + 1).clamp(1, total_pages);
             let page_text = t(lang, "script.pages").replace("{current}", &current_page.to_string()).replace("{total}", &total_pages.to_string());
             ui.label(egui::RichText::new(page_text).small().color(palette.muted));
@@ -374,7 +373,7 @@ pub fn show(ui: &mut egui::Ui, project: &mut LoreCraftProject, lang: Lang, error
     });
 
     if changed {
-        project.script_text = Some(lines.join("\n"));
+        *script_text = lines.join("\n");
     }
     changed
 }

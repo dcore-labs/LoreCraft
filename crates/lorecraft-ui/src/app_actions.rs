@@ -144,6 +144,7 @@ impl LoreCraftApp {
         self.project_path = None;
         self.file_stamp = None;
         self.external_change_pending = false;
+        self.suppress_external_prompt = false;
         self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "node.scene"));
         if !self.show_recovery_prompt {
             storage::remove_autosave(previous_path.as_deref());
@@ -318,6 +319,7 @@ impl LoreCraftApp {
         self.project_path = None;
         self.file_stamp = None;
         self.external_change_pending = false;
+        self.suppress_external_prompt = false;
         self.canvas = CanvasState::default();
         self.canvas.prime_story_content(&self.project);
         self.activate_first_node();
@@ -483,6 +485,7 @@ impl LoreCraftApp {
         self.project_path = None;
         self.file_stamp = None;
         self.external_change_pending = false;
+        self.suppress_external_prompt = false;
         self.canvas = CanvasState::default();
         self.canvas.prime_story_content(&self.project);
         self.activate_first_node();

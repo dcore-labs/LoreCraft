@@ -114,6 +114,7 @@ pub struct LoreCraftApp {
     pub file_stamp: Option<storage::FileStamp>,
     pub last_file_check: Instant,
     pub external_change_pending: bool,
+    pub suppress_external_prompt: bool,
 }
 
 impl Default for LoreCraftApp {
@@ -186,6 +187,7 @@ impl Default for LoreCraftApp {
             file_stamp: None,
             last_file_check: Instant::now(),
             external_change_pending: false,
+            suppress_external_prompt: false,
         }
     }
 }

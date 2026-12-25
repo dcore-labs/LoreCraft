@@ -68,7 +68,17 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             i.key_pressed(egui::Key::K) && (ctrl || command),
         )
     });
-    if app.screen == Screen::Editor && escape && app.editing_drawing_id.is_some() {
+    let modal_open = app.command_palette_open
+        || app.show_preferences
+        || app.show_about
+        || app.show_story_bible
+        || app.external_change_pending
+        || app.show_export_options
+        || app.show_new_project_dialog
+        || app.show_recovery_prompt
+        || app.create_node_open
+        || app.playtest.open;
+    if app.screen == Screen::Editor && escape && app.editing_drawing_id.is_some() && !modal_open {
         app.stop_drawing_edit();
     }
     if app.screen == Screen::Editor && !wants_keyboard_input {
@@ -286,10 +296,6 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
             Screen::Welcome => welcome::show(app, ui),
             Screen::Editor => {
                 if app.focus_mode {
-                    if app.focus_view_mode == crate::app::FocusMode::Script && app.project.script_text.is_none() {
-                        let text = lorecraft_core::export::generate_export_text(&app.project, "fountain").unwrap_or_default();
-                        app.project.script_text = Some(text);
-                    }
                     let (words, minutes) = app.word_count_and_read_time();
                     let lang = app.lang;
                     if app.active_id.is_some_and(|id| app.project.node(id).is_some()) {
@@ -324,7 +330,6 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                         ctx.request_repaint();
                     }
                 } else {
-                    let _ = crate::properties_ui::block_sprint_keys(app, ctx);
                     if let Some(action) = canvas::show(
                         ui,
                         &mut app.project,

@@ -138,6 +138,7 @@ impl LoreCraftApp {
         crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
         self.project_path = source_path;
         self.external_change_pending = false;
+        self.suppress_external_prompt = false;
         self.file_stamp = self.project_path.as_deref().and_then(|path| {
             if !path.is_file() {
                 return None;
