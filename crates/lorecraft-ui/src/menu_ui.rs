@@ -42,12 +42,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                     ui.close_menu();
                 }
                 if ui.add_enabled(app.has_open_project, egui::Button::new(t(app.lang, "file.export"))).clicked() {
-                    if let Some(res) = crate::export::export_project_dialog(&app.project) {
-                        match res {
-                            Ok(name) => app.status_msg = format!("{}: {}", t(app.lang, "file.exported"), name),
-                            Err(err) => app.status_msg = err,
-                        }
-                    }
+                    app.start_export_options();
                     ui.close_menu();
                 }
                 if ui.button(t(app.lang, "file.exit")).clicked() {

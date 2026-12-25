@@ -70,6 +70,13 @@ pub struct LoreCraftApp {
     pub edge_style: crate::canvas_draw::EdgeStyle,
     pub show_preferences: bool,
     pub show_about: bool,
+    pub show_export_options: bool,
+    pub export_format: crate::export::ExportFormat,
+    pub export_include_comments: bool,
+    pub export_include_todos: bool,
+    pub export_chapter_filter: bool,
+    pub export_chapter_start: usize,
+    pub export_chapter_end: usize,
     pub mascot_texture: Option<egui::TextureHandle>,
     pub saved_project: Option<LoreCraftProject>,
     pub pending_action: Option<PendingAction>,
@@ -131,6 +138,13 @@ impl Default for LoreCraftApp {
             edge_style: prefs.edge_style,
             show_preferences: false,
             show_about: false,
+            show_export_options: false,
+            export_format: crate::export::ExportFormat::Markdown,
+            export_include_comments: false,
+            export_include_todos: false,
+            export_chapter_filter: false,
+            export_chapter_start: 0,
+            export_chapter_end: 0,
             mascot_texture: None,
             saved_project: None,
             pending_action: None,
@@ -212,6 +226,17 @@ impl LoreCraftApp {
         if !orphaned.is_empty() {
             self.status_msg = crate::i18n::t(self.lang, "delete.orphaned_warning").replace("{count}", &orphaned.len().to_string());
         }
+    }
+
+    /// Reset export options to compact defaults and open the export modal.
+    pub fn start_export_options(&mut self) {
+        self.export_format = crate::export::ExportFormat::from_profile(self.project.profile);
+        self.export_include_comments = false;
+        self.export_include_todos = false;
+        self.export_chapter_filter = false;
+        self.export_chapter_start = 0;
+        self.export_chapter_end = 0;
+        self.show_export_options = true;
     }
 
     pub fn active_node(&self) -> Option<&GraphNode> {

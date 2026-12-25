@@ -29,11 +29,36 @@ pub fn file_changed_on_disk(path: &Path, saved: &FileStamp) -> bool {
     }
 }
 
+pub fn sanitize_filename(name: &str) -> String {
+    let mut result = String::new();
+    let mut pending_separator: Option<char> = None;
+
+    for ch in name.chars() {
+        let is_forbidden = matches!(ch, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|');
+        if is_forbidden || ch.is_control() {
+            pending_separator = Some('-');
+        } else if ch.is_whitespace() {
+            pending_separator.get_or_insert(' ');
+        } else {
+            if let Some(separator) = pending_separator.take() {
+                if !result.is_empty() {
+                    result.push(separator);
+                }
+            }
+            result.push(ch);
+        }
+    }
+
+    let trimmed = result.trim_matches(|c: char| c.is_whitespace() || c == '-' || c == '.');
+    if trimmed.is_empty() {
+        "untitled".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 pub fn pick_new_project_path(suggested_name: &str) -> Option<PathBuf> {
-    let safe: String =
-        suggested_name.chars().filter(|character| !matches!(character, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
-    let safe = safe.trim();
-    let safe = if safe.is_empty() { "untitled" } else { safe };
+    let safe = sanitize_filename(suggested_name);
     rfd::FileDialog::new().add_filter("LoreCraft Project", &["lorecraft"]).set_file_name(format!("{safe}.lorecraft")).save_file()
 }
 
@@ -635,6 +660,15 @@ mod asset_tests {
         assert_eq!(autosave_slot_name(None), "autosave-unsaved.lorecraft");
         assert_ne!(autosave_slot_name(None), first_name);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn test_sanitize_filename() {
+        assert_eq!(sanitize_filename("Inky & Lora: Across the Drafts"), "Inky & Lora-Across the Drafts");
+        assert_eq!(sanitize_filename("   *?:|<>foo/bar...   "), "foo-bar");
+        assert_eq!(sanitize_filename(""), "untitled");
+        assert_eq!(sanitize_filename(":::"), "untitled");
+        assert_eq!(sanitize_filename("   "), "untitled");
     }
 
     #[test]

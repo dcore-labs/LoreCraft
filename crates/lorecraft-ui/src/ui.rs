@@ -1,5 +1,6 @@
 use crate::app::{LoreCraftApp, Screen};
 use crate::canvas;
+use crate::export::render_export_options;
 use crate::i18n::t;
 use crate::templates;
 
@@ -458,6 +459,7 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
     crate::properties_ui::render_autosave_recovery(app, ctx);
     crate::properties_ui::render_new_project_dialog(app, ctx);
     crate::properties_ui::render_external_change(app, ctx);
+    render_export_options(app, ctx);
     render_about(app, ctx);
     crate::story_bible::show(app, ctx);
 

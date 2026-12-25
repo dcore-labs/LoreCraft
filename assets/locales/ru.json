@@ -374,5 +374,17 @@
   "script.error.line": "Строка {line}: {message}",
   "script.pages": "Страница {current} из {total} (~{total} мин)",
   "script.paper.dark": "🌙 Тёмная бумага",
-  "script.paper.light": "📄 Светлая бумага"
+  "script.paper.light": "📄 Светлая бумага",
+  "export.modal.title": "Экспорт проекта",
+  "export.format": "Формат",
+  "export.include_comments": "Включить комментарии",
+  "export.include_todos": "Включить заметки TODO",
+  "export.chapters": "Главы",
+  "export.chapters_all": "Все главы",
+  "export.chapters_from": "От",
+  "export.chapters_to": "До",
+  "export.summary": "Будет экспортировано узлов: {count}",
+  "export.button": "Экспортировать",
+  "export.format_json": "JSON проекта (.json)",
+  "export.format_engine_json": "Движковый JSON (.engine-json)"
 }

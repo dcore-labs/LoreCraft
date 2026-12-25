@@ -374,5 +374,17 @@
   "script.error.line": "Línea {line}: {message}",
   "script.pages": "Página {current} de {total} (~{total} min)",
   "script.paper.dark": "🌙 Papel Oscuro",
-  "script.paper.light": "📄 Papel Claro"
+  "script.paper.light": "📄 Papel Claro",
+  "export.modal.title": "Exportar proyecto",
+  "export.format": "Formato",
+  "export.include_comments": "Incluir comentarios",
+  "export.include_todos": "Incluir notas TODO",
+  "export.chapters": "Capítulos",
+  "export.chapters_all": "Todos los capítulos",
+  "export.chapters_from": "Desde",
+  "export.chapters_to": "Hasta",
+  "export.summary": "Se exportarán {count} nodos",
+  "export.button": "Exportar",
+  "export.format_json": "JSON del proyecto (.json)",
+  "export.format_engine_json": "JSON del motor (.engine-json)"
 }

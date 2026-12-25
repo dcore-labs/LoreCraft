@@ -3,7 +3,48 @@ use crate::graph::{GraphNode, LoreCraftProject, NodeKind, OptionMode};
 use serde::Serialize;
 use std::collections::HashSet;
 
+/// Controls optional filtering applied to generated export text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct ExportOptions {
+    /// Include comment nodes in the export (default false).
+    #[serde(default)]
+    pub include_comments: bool,
+    /// Include TODO nodes in the export (default false).
+    #[serde(default)]
+    pub include_todos: bool,
+    /// Optional 1-based inclusive chapter range filter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chapter_range: Option<(usize, usize)>,
+}
+
 const ENGINE_SCHEMA_VERSION: u32 = 1;
+
+/// Returns the ordered nodes visible in an export, applying the chapter range.
+fn filter_chapter_range<'a>(ordered: &[&'a GraphNode], options: ExportOptions) -> Vec<&'a GraphNode> {
+    let Some((mut start, mut end)) = options.chapter_range else {
+        return ordered.to_vec();
+    };
+    if start > end {
+        std::mem::swap(&mut start, &mut end);
+    }
+    start = start.max(1);
+    end = end.max(start);
+    let has_chapters = ordered.iter().any(|node| node.kind == NodeKind::Chapter);
+    if !has_chapters {
+        return ordered.to_vec();
+    }
+    let mut chapter = 0usize;
+    let mut kept = Vec::new();
+    for node in ordered {
+        if node.kind == NodeKind::Chapter {
+            chapter += 1;
+        }
+        if node.kind == NodeKind::TitlePage || (chapter >= start && chapter <= end) {
+            kept.push(*node);
+        }
+    }
+    kept
+}
 
 /// Visit structural links in story order. Redirects remain references and do not
 /// change the order of parallel acts or options.
@@ -69,7 +110,7 @@ fn slugline(location: &str) -> String {
     }
 }
 
-fn fountain(project: &LoreCraftProject, nodes: &[&GraphNode]) -> String {
+fn fountain(project: &LoreCraftProject, nodes: &[&GraphNode], options: ExportOptions) -> String {
     let mut blocks = Vec::new();
     if let Some(title) = nodes.iter().find(|node| node.kind == NodeKind::TitlePage) {
         let meta = title.title_page.clone().unwrap_or_default();
@@ -90,10 +131,13 @@ fn fountain(project: &LoreCraftProject, nodes: &[&GraphNode]) -> String {
         }
     }
     for node in nodes {
-        if matches!(
-            node.kind,
-            NodeKind::TitlePage | NodeKind::Todo | NodeKind::Lore | NodeKind::State | NodeKind::Comment | NodeKind::Material | NodeKind::Drawing
-        ) {
+        if matches!(node.kind, NodeKind::TitlePage | NodeKind::Lore | NodeKind::State | NodeKind::Material | NodeKind::Drawing) {
+            continue;
+        }
+        if node.kind == NodeKind::Comment && !options.include_comments {
+            continue;
+        }
+        if node.kind == NodeKind::Todo && !options.include_todos {
             continue;
         }
         if !node.location.trim().is_empty() {
@@ -254,7 +298,7 @@ struct EngineProject<'a> {
     nodes: Vec<EngineNode<'a>>,
 }
 
-fn engine_json(project: &LoreCraftProject, ordered: &[&GraphNode]) -> Option<String> {
+fn engine_json(project: &LoreCraftProject, ordered: &[&GraphNode], options: ExportOptions) -> Option<String> {
     let title_page = ordered.iter().find(|node| node.kind == NodeKind::TitlePage);
     let title = title_page
         .and_then(|node| node.title_page.as_ref())
@@ -272,6 +316,7 @@ fn engine_json(project: &LoreCraftProject, ordered: &[&GraphNode]) -> Option<Str
             .collect(),
         nodes: ordered
             .iter()
+            .filter(|node| (options.include_comments || node.kind != NodeKind::Comment) && (options.include_todos || node.kind != NodeKind::Todo))
             .map(|node| EngineNode {
                 id: node.id,
                 kind: node.kind.into(),
@@ -300,14 +345,42 @@ fn engine_json(project: &LoreCraftProject, ordered: &[&GraphNode]) -> Option<Str
     serde_json::to_string_pretty(&report).ok()
 }
 
-pub fn generate_export_text(project: &LoreCraftProject, extension: &str) -> Option<String> {
+/// Count how many nodes an export with `options` would include for `extension`.
+pub fn count_export_nodes(project: &LoreCraftProject, extension: &str, options: ExportOptions) -> usize {
+    if extension == "json" {
+        return project.nodes.len();
+    }
+    let ordered = ordered_nodes(project);
+    let ordered = filter_chapter_range(&ordered, options);
+    ordered
+        .iter()
+        .filter(|node| {
+            if node.kind == NodeKind::Comment && !options.include_comments {
+                return false;
+            }
+            if node.kind == NodeKind::Todo && !options.include_todos {
+                return false;
+            }
+            match extension {
+                "fountain" => !matches!(node.kind, NodeKind::TitlePage | NodeKind::Lore | NodeKind::State | NodeKind::Material | NodeKind::Drawing),
+                "md" | "txt" => !matches!(node.kind, NodeKind::Material | NodeKind::Drawing),
+                "engine-json" => true,
+                _ => false,
+            }
+        })
+        .count()
+}
+
+/// Generate export text with explicit filtering options.
+pub fn generate_export_text_with_options(project: &LoreCraftProject, extension: &str, options: ExportOptions) -> Option<String> {
     if extension == "json" {
         return serde_json::to_string_pretty(project).ok();
     }
     let ordered = ordered_nodes(project);
+    let ordered = filter_chapter_range(&ordered, options);
     match extension {
-        "fountain" => Some(fountain(project, &ordered)),
-        "engine-json" => engine_json(project, &ordered),
+        "fountain" => Some(fountain(project, &ordered, options)),
+        "engine-json" => engine_json(project, &ordered, options),
         "md" | "txt" => {
             let mut lines = Vec::new();
             if extension == "md" {
@@ -316,7 +389,13 @@ pub fn generate_export_text(project: &LoreCraftProject, extension: &str) -> Opti
                 lines.push(String::new());
             }
             for node in ordered {
-                if matches!(node.kind, NodeKind::Comment | NodeKind::Material | NodeKind::Drawing) {
+                if matches!(node.kind, NodeKind::Material | NodeKind::Drawing) {
+                    continue;
+                }
+                if node.kind == NodeKind::Comment && !options.include_comments {
+                    continue;
+                }
+                if node.kind == NodeKind::Todo && !options.include_todos {
                     continue;
                 }
                 if node.kind == NodeKind::Chapter {
@@ -361,6 +440,18 @@ pub fn generate_export_text(project: &LoreCraftProject, extension: &str) -> Opti
         }
         _ => None,
     }
+}
+
+/// Generate export text using the legacy per-format defaults so CLI/MCP and
+/// callers omitting options keep their previous output.
+pub fn generate_export_text(project: &LoreCraftProject, extension: &str) -> Option<String> {
+    let options = match extension {
+        "fountain" => ExportOptions { include_comments: false, include_todos: false, chapter_range: None },
+        "engine-json" => ExportOptions { include_comments: true, include_todos: true, chapter_range: None },
+        "md" | "txt" => ExportOptions { include_comments: false, include_todos: true, chapter_range: None },
+        _ => ExportOptions::default(),
+    };
+    generate_export_text_with_options(project, extension, options)
 }
 
 #[cfg(test)]
@@ -483,5 +574,51 @@ mod tests {
         assert_eq!(nodes.iter().find(|n| n["id"] == jump).unwrap()["jump_target"], dialogue);
         let full: serde_json::Value = serde_json::from_str(&generate_export_text(&project, "json").unwrap()).unwrap();
         assert_eq!(full, serde_json::to_value(project).unwrap());
+    }
+
+    #[test]
+    fn export_options_filter_comments_todos_and_chapter_range() {
+        let mut project = LoreCraftProject::new_empty("Story");
+        let scene = project.nodes.iter().find(|n| n.kind == NodeKind::Scene).map(|n| n.id).unwrap();
+        let comment = project.add_node(NodeKind::Comment, "Editorial note", [0.0, 0.0]);
+        project.node_mut(comment).unwrap().content = "Secret comment".into();
+        let todo = project.add_node(NodeKind::Todo, "Task", [0.0, 0.0]);
+        project.node_mut(todo).unwrap().content = "Secret todo".into();
+        connect(&mut project, scene, comment, "Note");
+        let chapter_one = project.add_node(NodeKind::Chapter, "Act One", [0.0, 0.0]);
+        let chapter_two = project.add_node(NodeKind::Chapter, "Act Two", [0.0, 0.0]);
+        let scene_two = project.add_node(NodeKind::Scene, "Scene Two", [0.0, 0.0]);
+        project.node_mut(scene_two).unwrap().content = "Second act scene".into();
+        connect(&mut project, chapter_one, chapter_two, "Next");
+        connect(&mut project, chapter_two, scene_two, "Next");
+
+        let defaults = ExportOptions::default();
+        assert!(!defaults.include_comments);
+        assert!(!defaults.include_todos);
+        let markdown = generate_export_text_with_options(&project, "md", defaults).unwrap();
+        assert!(!markdown.contains("Secret comment"));
+        assert!(!markdown.contains("Secret todo"));
+        assert!(markdown.contains("Second act scene"));
+
+        let with_notes = ExportOptions { include_comments: true, include_todos: true, ..defaults };
+        let markdown = generate_export_text_with_options(&project, "md", with_notes).unwrap();
+        assert!(markdown.contains("Secret comment"));
+        assert!(markdown.contains("Secret todo"));
+
+        let fountain = generate_export_text_with_options(&project, "fountain", with_notes).unwrap();
+        assert!(fountain.contains("Secret comment"));
+        assert!(fountain.contains("Secret todo"));
+
+        let first_chapter = ExportOptions { chapter_range: Some((1, 1)), ..defaults };
+        let markdown = generate_export_text_with_options(&project, "md", first_chapter).unwrap();
+        assert!(markdown.contains("ACT ONE"));
+        assert!(!markdown.contains("ACT TWO"));
+        assert!(!markdown.contains("Second act scene"));
+
+        let reversed = ExportOptions { chapter_range: Some((2, 1)), ..defaults };
+        let markdown = generate_export_text_with_options(&project, "md", reversed).unwrap();
+        assert!(markdown.contains("ACT ONE"));
+        assert!(markdown.contains("ACT TWO"));
+        assert!(markdown.contains("Second act scene"));
     }
 }

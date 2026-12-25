@@ -374,5 +374,17 @@
   "script.error.line": "Line {line}: {message}",
   "script.pages": "Page {current} of {total} (~{total} min)",
   "script.paper.dark": "🌙 Dark Paper",
-  "script.paper.light": "📄 Light Paper"
+  "script.paper.light": "📄 Light Paper",
+  "export.modal.title": "Export Project",
+  "export.format": "Format",
+  "export.include_comments": "Include comments",
+  "export.include_todos": "Include TODO notes",
+  "export.chapters": "Chapters",
+  "export.chapters_all": "All chapters",
+  "export.chapters_from": "From",
+  "export.chapters_to": "To",
+  "export.summary": "{count} nodes will be exported",
+  "export.button": "Export",
+  "export.format_json": "Project JSON (.json)",
+  "export.format_engine_json": "Engine JSON (.engine-json)"
 }
