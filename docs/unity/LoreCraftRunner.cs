@@ -76,6 +76,7 @@ public class LoreCraftRunner : MonoBehaviour
     private EngineProject project;
     private EngineNode current;
     private int lineIndex;
+    private bool textPresented;
     private readonly Dictionary<long, EngineCharacter> characters = new Dictionary<long, EngineCharacter>();
     private readonly Dictionary<long, EngineNode> nodes = new Dictionary<long, EngineNode>();
 
@@ -123,6 +124,7 @@ public class LoreCraftRunner : MonoBehaviour
                 continue;
             }
             lineIndex = 0;
+            textPresented = false;
             if (TryPresentOrAdvance()) return;
             return;
         }
@@ -137,6 +139,11 @@ public class LoreCraftRunner : MonoBehaviour
         {
             lineIndex++;
             PresentLine();
+            return;
+        }
+        if (current.redirect_target != 0 && nodes.TryGetValue(current.redirect_target, out var redirectNode))
+        {
+            GoToNode(current.redirect_target);
             return;
         }
         if (current.outputs != null && current.outputs.Length == 1 && current.outputs[0].target_id != 0)
@@ -186,12 +193,18 @@ public class LoreCraftRunner : MonoBehaviour
                 OnDialogue?.Invoke(speaker, line.text);
                 return true;
             }
-            if (!string.IsNullOrEmpty(current.text))
+            if (!string.IsNullOrEmpty(current.text) && !textPresented)
             {
-                string t = current.text;
-                current.text = null; // consume once
-                OnDialogue?.Invoke("", t);
+                textPresented = true;
+                OnDialogue?.Invoke("", current.text);
                 return true;
+            }
+            if (current.redirect_target != 0 && nodes.TryGetValue(current.redirect_target, out var redirect))
+            {
+                current = redirect;
+                lineIndex = 0;
+                textPresented = false;
+                continue;
             }
             if (current.outputs != null && current.outputs.Length > 1)
             {
@@ -204,14 +217,7 @@ public class LoreCraftRunner : MonoBehaviour
                 {
                     current = next;
                     lineIndex = 0;
-                    long target = current.jump_target != 0 ? current.jump_target : (current.redirect_target != 0 ? current.redirect_target : 0);
-                    if (current.kind == "jump" || (string.IsNullOrEmpty(current.text) && (current.dialogue_lines == null || current.dialogue_lines.Length == 0) && (current.outputs == null || current.outputs.Length <= 1)))
-                    {
-                        if (current.kind == "jump" && target != 0)
-                        {
-                            if (nodes.TryGetValue(target, out var jt)) { current = jt; lineIndex = 0; continue; }
-                        }
-                    }
+                    textPresented = false;
                     continue;
                 }
             }
@@ -240,9 +246,15 @@ public class LoreCraftRunner : MonoBehaviour
             OnDialogue?.Invoke(speaker, line.text);
             return;
         }
-        if (!string.IsNullOrEmpty(current.text))
+        if (!string.IsNullOrEmpty(current.text) && !textPresented)
         {
+            textPresented = true;
             OnDialogue?.Invoke("", current.text);
+            return;
+        }
+        if (current.redirect_target != 0)
+        {
+            GoToNode(current.redirect_target);
             return;
         }
         if (current.outputs != null && current.outputs.Length > 1) ShowChoices(current);

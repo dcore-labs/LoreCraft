@@ -1,7 +1,7 @@
 use crate::graph::{GraphNode, LoreCraftProject, NodeKind, OutputPort, PROJECT_VERSION};
 use std::fs;
 use std::io::{Cursor, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -42,11 +42,15 @@ pub fn file_stamp(path: &Path) -> Result<FileStamp, String> {
 
 pub fn save_project(path: &Path, project: &LoreCraftProject) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(project).map_err(|e| format!("Serialization failed: {e}"))?;
+    if json.len() as u64 > MAX_PROJECT_FILE_BYTES {
+        return Err(format!("Project file exceeds the 50 MiB size limit ({} bytes). Split or reduce your project to continue.", json.len()));
+    }
     atomic_write(path, &json)
 }
 
 /// Saves only when the file on disk still matches `expected`, refusing to overwrite external changes.
-/// Existing ZIP bundles keep their embedded `assets/*` entries and only update `project.json`.
+/// Existing ZIP bundles keep their embedded `assets/*` entries, refresh referenced material files
+/// from disk, and only update `project.json`.
 pub fn save_project_if_unchanged(path: &Path, project: &LoreCraftProject, expected: &FileStamp) -> Result<(), String> {
     let current = file_stamp(path)?;
     if current != *expected {
@@ -57,7 +61,8 @@ pub fn save_project_if_unchanged(path: &Path, project: &LoreCraftProject, expect
     }
     let existing = fs::read(path).map_err(|e| format!("Project read failed: {e}"))?;
     if is_zip_bundle(&existing) {
-        let assets = read_zip_bundle_assets(&existing)?;
+        let mut assets = read_zip_bundle_assets(&existing)?;
+        merge_referenced_material_assets(path, project, &mut assets);
         save_project_bundle(path, project, &assets)
     } else {
         save_project(path, project)
@@ -113,6 +118,43 @@ fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
         let _ = fs::remove_file(&temporary);
     }
     result
+}
+
+/// Adds or refreshes assets referenced by `project` material paths from disk, keeping existing
+/// archive entries as a fallback when a referenced file cannot be read.
+fn merge_referenced_material_assets(path: &Path, project: &LoreCraftProject, assets: &mut Vec<(String, Vec<u8>)>) {
+    let Some(parent) = path.parent() else { return };
+    let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else { return };
+    if stem.is_empty() {
+        return;
+    }
+    let assets_dir = parent.join(format!("{stem}_assets"));
+    for node in &project.nodes {
+        let Some(stored) = node.material_path.as_deref().map(str::trim).filter(|value| !value.is_empty()) else { continue };
+        let stored_path = Path::new(stored);
+        if stored_path.components().any(|component| matches!(component, Component::ParentDir)) {
+            continue;
+        }
+        let candidate = if stored_path.is_absolute() { stored_path.to_path_buf() } else { parent.join(stored_path) };
+        let relative = if let Ok(relative) = candidate.strip_prefix(&assets_dir) {
+            relative.to_path_buf()
+        } else {
+            let (Ok(canonical_assets), Ok(canonical_candidate)) = (assets_dir.canonicalize(), candidate.canonicalize()) else { continue };
+            let Ok(relative) = canonical_candidate.strip_prefix(&canonical_assets) else { continue };
+            relative.to_path_buf()
+        };
+        if relative.as_os_str().is_empty() || relative.components().any(|component| !matches!(component, Component::Normal(_))) {
+            continue;
+        }
+        let Ok(data) = fs::read(&candidate) else { continue };
+        let relative_name = relative.to_string_lossy().replace('\\', "/");
+        let Ok(entry_name) = normalize_asset_name(&format!("assets/{relative_name}")) else { continue };
+        if let Some(existing) = assets.iter_mut().find(|(name, _)| *name == entry_name) {
+            existing.1 = data;
+        } else {
+            assets.push((entry_name, data));
+        }
+    }
 }
 
 /// Saves a project as a ZIP bundle containing `project.json` and optional assets.
@@ -224,20 +266,22 @@ fn read_zip_bundle_assets(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String
 }
 
 /// Safely extracts `assets/*` entries from a ZIP `.lorecraft` bundle into `target_assets_dir`.
-/// Plain JSON files are ignored and return `Ok(0)`.
-/// Refuses zip-slip paths, symlink destinations, and overwriting existing files with different bytes.
-pub fn extract_zip_bundle_assets(project_path: &Path, target_assets_dir: &Path) -> Result<usize, String> {
+/// Plain JSON files are ignored and return `Ok((0, Vec::new()))`.
+/// Refuses zip-slip paths and symlink destinations; existing files with different bytes are
+/// kept untouched and reported as warnings so opening the project can continue.
+pub fn extract_zip_bundle_assets(project_path: &Path, target_assets_dir: &Path) -> Result<(usize, Vec<String>), String> {
     let bytes = fs::read(project_path).map_err(|e| format!("Project read failed: {e}"))?;
     if !is_zip_bundle(&bytes) {
-        return Ok(0);
+        return Ok((0, Vec::new()));
     }
     let assets = read_zip_bundle_assets(&bytes)?;
     if assets.is_empty() {
-        return Ok(0);
+        return Ok((0, Vec::new()));
     }
     reject_symlink(target_assets_dir, "assets directory")?;
     fs::create_dir_all(target_assets_dir).map_err(|e| format!("Assets directory creation failed: {e}"))?;
     let mut extracted = 0;
+    let mut warnings = Vec::new();
     for (name, data) in assets {
         let Some(relative) = name.strip_prefix("assets/") else {
             continue;
@@ -264,7 +308,9 @@ pub fn extract_zip_bundle_assets(project_path: &Path, target_assets_dir: &Path) 
                 if existing == data {
                     continue;
                 }
-                return Err(format!("Refusing to overwrite existing asset with different contents: {}", destination.display()));
+                // Keep the local file, report a warning instead of aborting
+                warnings.push(format!("{} (kept local file with different contents)", relative));
+                continue;
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(format!("Failed to inspect asset destination: {error}")),
@@ -275,7 +321,7 @@ pub fn extract_zip_bundle_assets(project_path: &Path, target_assets_dir: &Path) 
         fs::write(&destination, &data).map_err(|e| format!("Asset extraction failed: {e}"))?;
         extracted += 1;
     }
-    Ok(extracted)
+    Ok((extracted, warnings))
 }
 
 /// Rejects zip-slip style entry names: absolute paths, drive prefixes, and `..` components.
@@ -737,7 +783,9 @@ mod tests {
             assert_eq!(load_project(&path)?.project_name, "Updated Bundle");
 
             let extracted = directory.join("bundle_assets");
-            assert_eq!(extract_zip_bundle_assets(&path, &extracted)?, 1);
+            let (count, warnings) = extract_zip_bundle_assets(&path, &extracted)?;
+            assert_eq!(count, 1);
+            assert!(warnings.is_empty());
             assert_eq!(fs::read(extracted.join("cover.png")).map_err(|e| e.to_string())?, b"png-bytes");
             Ok(())
         })();
@@ -746,7 +794,7 @@ mod tests {
     }
 
     #[test]
-    fn extract_zip_bundle_assets_refuses_to_overwrite_different_file() -> Result<(), String> {
+    fn extract_zip_bundle_assets_keeps_modified_local_file_with_warning() -> Result<(), String> {
         let directory = test_directory()?;
         let result = (|| {
             let path = directory.join("bundle.lorecraft");
@@ -757,9 +805,71 @@ mod tests {
             fs::create_dir_all(&target).map_err(|e| e.to_string())?;
             fs::write(target.join("cover.png"), b"local").map_err(|e| e.to_string())?;
 
-            let error = extract_zip_bundle_assets(&path, &target).err().ok_or("Conflicting asset was overwritten")?;
-            assert!(error.contains("overwrite"), "unexpected error: {error}");
+            let (count, warnings) = extract_zip_bundle_assets(&path, &target)?;
+            assert_eq!(count, 0);
+            assert_eq!(warnings.len(), 1);
+            assert!(warnings[0].contains("kept local file"));
             assert_eq!(fs::read(target.join("cover.png")).map_err(|e| e.to_string())?, b"local");
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(directory);
+        result
+    }
+
+    #[test]
+    fn save_bundle_refreshes_referenced_materials_from_disk() -> Result<(), String> {
+        let directory = test_directory()?;
+        let result = (|| {
+            let path = directory.join("bundle.lorecraft");
+            let mut project = LoreCraftProject::new_empty("Material Test");
+            let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+            let material = project.add_typed_branch(scene, NodeKind::Material, 300.0, "Branch", "Material").unwrap();
+            let initial_asset = b"initial-asset-bytes";
+            // Use bundle_assets/cover.png so merge_referenced_material_assets can locate and replace it
+            project.node_mut(material).unwrap().material_path = Some("bundle_assets/cover.png".to_string());
+            save_project_bundle(&path, &project, &[("assets/cover.png".to_string(), initial_asset.to_vec())])?;
+
+            let disk_assets_dir = directory.join("bundle_assets");
+            fs::create_dir_all(&disk_assets_dir).unwrap();
+            let new_asset_data = b"new-asset-bytes-from-disk";
+            fs::write(disk_assets_dir.join("cover.png"), new_asset_data).unwrap();
+
+            let (mut loaded, stamp) = read_project_with_stamp(&path)?;
+            loaded.project_name = "Refreshed Materials".into();
+            save_project_if_unchanged(&path, &loaded, &stamp)?;
+
+            let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+            assert!(is_zip_bundle(&bytes));
+            let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
+            let mut found_new = false;
+            for i in 0..archive.len() {
+                let entry = archive.by_index(i).map_err(|e| e.to_string())?;
+                if entry.name().ends_with("cover.png") {
+                    let mut data = Vec::new();
+                    entry.take(MAX_PROJECT_FILE_BYTES + 1).read_to_end(&mut data).map_err(|e| e.to_string())?;
+                    if data == new_asset_data {
+                        found_new = true;
+                    }
+                }
+            }
+            assert!(found_new, "saved ZIP must contain new asset from disk");
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(directory);
+        result
+    }
+
+    #[test]
+    fn project_save_checks_json_size_before_atomic_write() -> Result<(), String> {
+        let directory = test_directory()?;
+        let result = (|| {
+            let path = directory.join("oversized.lorecraft");
+            let project = LoreCraftProject::new_empty("Oversized");
+            let mut big_project = project.clone();
+            big_project.project_name = "x".repeat((MAX_PROJECT_FILE_BYTES as usize) + 1);
+            let error = save_project(&path, &big_project).err().ok_or("Oversized project save was accepted")?;
+            assert!(error.contains("50 MiB size limit"), "unexpected error: {error}");
+            assert!(!path.exists(), "oversized project file must not be written");
             Ok(())
         })();
         let _ = fs::remove_dir_all(directory);

@@ -80,42 +80,71 @@ impl LoreCraftApp {
     }
 
     pub fn open_project_from_path(&mut self, path: PathBuf) {
-        match storage::load_project(&path) {
-            Ok(project) => {
-                if let Some(assets_dir) = storage::project_assets_dir(&path) {
-                    if let Err(err) = storage::extract_zip_bundle_assets(&path, &assets_dir) {
-                        self.status_msg = err;
-                        return;
-                    }
-                }
-                self.audio.stop();
-                storage::add_recent(&path);
-                self.recent_files = storage::load_recent();
-                self.project = project;
-                crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
-                self.project_path = Some(path.clone());
-                self.file_stamp = storage::file_stamp(&path).ok();
-                self.last_file_check = std::time::Instant::now();
-                self.external_change_pending = false;
-                self.suppress_external_prompt = false;
-                self.canvas = CanvasState::default();
-                self.canvas.prime_story_content(&self.project);
-                self.activate_first_node();
-                self.screen = Screen::Editor;
-                self.status_msg = crate::i18n::t(self.lang, "status.opened").to_string();
-                self.mark_saved_snapshot();
-                self.reset_history();
-                self.last_autosave = std::time::Instant::now();
-                if !self.show_recovery_prompt {
-                    storage::remove_autosave(Some(&path));
-                }
-                self.has_open_project = true;
-                self.focus_mode = false;
-                self.editing_drawing_id = None;
-                self.playtest.open = false;
+        let mut asset_warnings = Vec::new();
+        let mut project = match storage::load_project(&path) {
+            Ok(project) => project,
+            Err(err) => {
+                self.status_msg = err;
+                return;
             }
-            Err(err) => self.status_msg = err,
+        };
+        if let Some(assets_dir) = storage::project_assets_dir(&path) {
+            match storage::extract_zip_bundle_assets(&path, &assets_dir) {
+                Ok((_, warnings)) => asset_warnings.extend(warnings),
+                Err(err) => {
+                    self.status_msg = err;
+                    return;
+                }
+            }
+            // N3: When the bundle stem changed (e.g., story.lorecraft -> renamed.lorecraft),
+            // rewrite material_path references from old_stem_assets/<file> to new_stem_assets/<file>
+            // when <file> was extracted into the new stem's assets directory.
+            let new_stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            if !new_stem.is_empty() {
+                let new_prefix = format!("{new_stem}_assets/");
+                for node in &mut project.nodes {
+                    let Some(stored) = node.material_path.as_deref() else { continue };
+                    let normalized = stored.trim().replace('\\', "/");
+                    if normalized.is_empty() || normalized.starts_with(&new_prefix) {
+                        continue;
+                    }
+                    let Some(index) = normalized.find("_assets/") else { continue };
+                    let rest = &normalized[index + "_assets/".len()..];
+                    if rest.is_empty() || !assets_dir.join(rest).is_file() {
+                        continue;
+                    }
+                    node.material_path = Some(format!("{new_prefix}{rest}"));
+                }
+            }
         }
+        self.audio.stop();
+        storage::add_recent(&path);
+        self.recent_files = storage::load_recent();
+        self.project = project;
+        crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
+        self.project_path = Some(path.clone());
+        self.file_stamp = storage::file_stamp(&path).ok();
+        self.last_file_check = std::time::Instant::now();
+        self.external_change_pending = false;
+        self.suppress_external_prompt = false;
+        self.canvas = CanvasState::default();
+        self.canvas.prime_story_content(&self.project);
+        self.activate_first_node();
+        self.screen = Screen::Editor;
+        self.status_msg = crate::i18n::t(self.lang, "status.opened").to_string();
+        if !asset_warnings.is_empty() {
+            self.status_msg = format!("{} ({})", self.status_msg, asset_warnings.join("; "));
+        }
+        self.mark_saved_snapshot();
+        self.reset_history();
+        self.last_autosave = std::time::Instant::now();
+        if !self.show_recovery_prompt {
+            storage::remove_autosave(Some(&path));
+        }
+        self.has_open_project = true;
+        self.focus_mode = false;
+        self.editing_drawing_id = None;
+        self.playtest.open = false;
     }
 
     pub fn save_project_as(&mut self) -> bool {
@@ -734,6 +763,29 @@ mod dirty_tests {
         assert_eq!(app.project.project_name, "Moved Bundle");
         assert_eq!(app.project.node(material).unwrap().material_path.as_deref(), Some("story_assets/cover.png"));
         assert_eq!(std::fs::read(target_dir.join("story_assets").join("cover.png")).unwrap(), b"archived-png");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn opening_renamed_zip_bundle_rewrites_material_paths_to_new_stem() {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|v| v.as_nanos()).unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("lorecraft_renamed_bundle_{}_{}", std::process::id(), stamp));
+        std::fs::create_dir_all(&root).unwrap();
+        let source_path = root.join("story.lorecraft");
+        let renamed_path = root.join("renamed.lorecraft");
+
+        let mut project = LoreCraftProject::new_empty("Renamed Bundle");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let material = project.add_typed_branch(scene, NodeKind::Material, 300.0, "Branch", "Material").unwrap();
+        project.node_mut(material).unwrap().material_path = Some("story_assets/cover.png".into());
+        storage::save_project_bundle(&source_path, &project, &[("assets/cover.png".into(), b"archived-png".to_vec())]).unwrap();
+        std::fs::copy(&source_path, &renamed_path).unwrap();
+
+        let mut app = LoreCraftApp { project: LoreCraftProject::new_empty("Empty"), ..Default::default() };
+        app.open_project_from_path(renamed_path.clone());
+        assert_eq!(app.project.project_name, "Renamed Bundle");
+        assert_eq!(app.project.node(material).unwrap().material_path.as_deref(), Some("renamed_assets/cover.png"));
+        assert_eq!(std::fs::read(root.join("renamed_assets").join("cover.png")).unwrap(), b"archived-png");
         let _ = std::fs::remove_dir_all(root);
     }
 
