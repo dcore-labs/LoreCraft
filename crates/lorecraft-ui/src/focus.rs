@@ -484,7 +484,7 @@ fn flow_node_block(
                         .desired_width(f32::INFINITY)
                         .font(egui::FontId::new(20.0, egui::FontFamily::Proportional))
                         .text_color(palette.text)
-                        .hint_text(t(lang, "props.name")),
+                        .hint_text(egui::RichText::new(t(lang, "props.name")).color(palette.muted)),
                 );
                 *commit |= field_committed(ui, title_id, &title_response);
                 ui.add_space(8.0);
@@ -524,7 +524,7 @@ fn flow_node_block(
                         .desired_width(f32::INFINITY)
                         .desired_rows(6)
                         .text_color(palette.text)
-                        .hint_text(t(lang, "node.content_hint")),
+                        .hint_text(egui::RichText::new(t(lang, "node.content_hint")).color(palette.muted)),
                 );
                 if deleted {
                     ui.ctx().data_mut(|data| data.insert_temp(content_id, true));
@@ -676,7 +676,7 @@ fn title_page_editor(ui: &mut egui::Ui, node: &mut GraphNode, lang: Lang) -> boo
                 .desired_width(f32::INFINITY)
                 .font(egui::FontId::new(30.0, egui::FontFamily::Proportional))
                 .text_color(palette.text)
-                .hint_text(t(lang, "title_page.title")),
+                .hint_text(egui::RichText::new(t(lang, "title_page.title")).color(palette.muted)),
         );
         commit |= field_committed(ui, title_id, &title_response);
 
@@ -698,8 +698,14 @@ fn title_page_editor(ui: &mut egui::Ui, node: &mut GraphNode, lang: Lang) -> boo
 fn script_field(ui: &mut egui::Ui, id: egui::Id, value: &mut String, label: &str, palette: theme::Palette, commit: &mut bool) {
     ui.label(egui::RichText::new(label).small().color(palette.muted));
     let deleted = crate::properties_ui::handle_delete_next_word(ui, id, value);
-    let response =
-        ui.add(egui::TextEdit::singleline(value).id(id).frame(false).desired_width(f32::INFINITY).text_color(palette.text).hint_text(label));
+    let response = ui.add(
+        egui::TextEdit::singleline(value)
+            .id(id)
+            .frame(false)
+            .desired_width(f32::INFINITY)
+            .text_color(palette.text)
+            .hint_text(egui::RichText::new(label).color(palette.muted)),
+    );
     if deleted {
         ui.ctx().data_mut(|data| data.insert_temp(id, true));
     }
@@ -710,7 +716,13 @@ fn script_field_multiline(ui: &mut egui::Ui, id: egui::Id, value: &mut String, l
     ui.label(egui::RichText::new(label).small().color(palette.muted));
     let deleted = crate::properties_ui::handle_delete_next_word(ui, id, value);
     let response = ui.add(
-        egui::TextEdit::multiline(value).id(id).frame(false).desired_width(f32::INFINITY).desired_rows(4).text_color(palette.text).hint_text(label),
+        egui::TextEdit::multiline(value)
+            .id(id)
+            .frame(false)
+            .desired_width(f32::INFINITY)
+            .desired_rows(4)
+            .text_color(palette.text)
+            .hint_text(egui::RichText::new(label).color(palette.muted)),
     );
     if deleted {
         ui.ctx().data_mut(|data| data.insert_temp(id, true));
@@ -814,26 +826,48 @@ fn dialogue_editor(ui: &mut egui::Ui, node: &mut GraphNode, characters: &[Charac
     let mut lines: Vec<DialogueLine> = (0..node.dialogue_line_count()).filter_map(|i| node.dialogue_line(i).map(|line| line.into_owned())).collect();
     let selection_id = egui::Id::new(("dialogue_selection", node.id));
     let mut selected = ui.ctx().data(|data| data.get_temp::<usize>(selection_id)).filter(|&i| i < lines.len());
+    let filter_id = egui::Id::new(("dialogue_search_filter", node.id));
+    let mut filter_text = ui.ctx().data(|data| data.get_temp::<String>(filter_id)).unwrap_or_default();
     let mut changed = false;
+    let palette = theme::palette(ui.ctx());
+
+    let stable_width = ui.available_width().max(1.0);
+    let stable_height = ui.available_height().max(120.0);
+    ui.set_min_size(egui::vec2(stable_width, stable_height));
+    ui.set_max_height(stable_height);
+
     ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(egui::vec2(150.0, ui.available_height()), egui::Layout::top_down(egui::Align::Min), |ui| {
-            ui.set_width(150.0);
+        // Left column: 200px fixed width sidebar
+        ui.allocate_ui_with_layout(egui::vec2(200.0, ui.available_height()), egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.set_width(200.0);
             ui.strong(t(lang, "characters.title"));
-            egui::ScrollArea::vertical().id_salt(("dialogue_characters", node.id)).show(ui, |ui| {
+            ui.add_space(4.0);
+            let search_response = ui.add(
+                egui::TextEdit::singleline(&mut filter_text)
+                    .id(egui::Id::new(("dialogue_search_edit", node.id)))
+                    .desired_width(f32::INFINITY)
+                    .hint_text(egui::RichText::new(t(lang, "dialogue.search_filter")).color(palette.muted)),
+            );
+            if search_response.changed() {
+                ui.ctx().data_mut(|data| data.insert_temp(filter_id, filter_text.clone()));
+            }
+            ui.add_space(6.0);
+
+            let available_height = ui.available_height();
+            egui::ScrollArea::vertical().id_salt(("dialogue_characters_scroll", node.id)).max_height(available_height).show(ui, |ui| {
+                let query = filter_text.to_lowercase();
                 for character in characters {
+                    if !query.is_empty() && !character.name.to_lowercase().contains(&query) {
+                        continue;
+                    }
+                    let is_active_speaker = selected.and_then(|i| lines.get(i)).is_some_and(|line| line.speaker_id == Some(character.id));
+
                     ui.horizontal(|ui| {
-                        if ui.small_button("+").on_hover_text(t(lang, "dialogue.add_line")).clicked() {
-                            lines.push(DialogueLine { speaker_id: Some(character.id), text: String::new() });
-                            selected = Some(lines.len() - 1);
-                            changed = true;
-                        }
-                        if ui
-                            .selectable_label(
-                                selected.and_then(|i| lines.get(i)).is_some_and(|line| line.speaker_id == Some(character.id)),
-                                &character.name,
-                            )
-                            .clicked()
-                        {
+                        let color = egui::Color32::from_rgb(character.color[0], character.color[1], character.color[2]);
+                        let (_, rect) = ui.allocate_space(egui::vec2(10.0, 14.0));
+                        ui.painter().circle_filled(rect.center(), 4.0, color);
+
+                        if ui.selectable_label(is_active_speaker, &character.name).clicked() {
                             if let Some(line) = selected.and_then(|i| lines.get_mut(i)) {
                                 line.speaker_id = Some(character.id);
                             } else {
@@ -846,68 +880,127 @@ fn dialogue_editor(ui: &mut egui::Ui, node: &mut GraphNode, characters: &[Charac
                 }
             });
         });
-    });
-    ui.separator();
-    ui.vertical(|ui| {
-        if ui.button(t(lang, "dialogue.add_line")).clicked() {
-            lines.push(DialogueLine::default());
-            selected = Some(lines.len() - 1);
-            changed = true;
-        }
-        let mut action = None;
-        let line_count = lines.len();
-        egui::ScrollArea::vertical().id_salt(("dialogue_lines", node.id)).show(ui, |ui| {
-            for (index, line) in lines.iter_mut().enumerate() {
-                ui.push_id((node.id, index), |ui| {
-                    ui.horizontal(|ui| {
-                        if ui.selectable_label(selected == Some(index), format!("{}", index + 1)).clicked() {
-                            selected = Some(index);
-                        }
-                        let name = line
-                            .speaker_id
-                            .and_then(|id| characters.iter().find(|c| c.id == id))
-                            .map(|c| c.name.as_str())
-                            .unwrap_or_else(|| t(lang, "option.none"));
-                        egui::ComboBox::from_id_salt("speaker").selected_text(name).show_ui(ui, |ui| {
-                            changed |= ui.selectable_value(&mut line.speaker_id, None, t(lang, "option.none")).changed();
-                            for character in characters {
-                                changed |= ui.selectable_value(&mut line.speaker_id, Some(character.id), &character.name).changed();
+
+        // Subtle 1px vertical palette.border divider
+        let (_, divider_rect) = ui.allocate_space(egui::vec2(1.0, ui.available_height()));
+        ui.painter().rect_filled(divider_rect, 0.0, palette.border);
+        ui.add_space(8.0);
+
+        // Right column: remaining available width
+        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.horizontal(|ui| {
+                let default_speaker = if let Some(i) = selected {
+                    lines.get(i).and_then(|l| l.speaker_id)
+                } else {
+                    lines.last().and_then(|l| l.speaker_id).or_else(|| characters.first().map(|c| c.id))
+                };
+                if ui.button(t(lang, "dialogue.add_line")).clicked() {
+                    lines.push(DialogueLine { speaker_id: default_speaker, text: String::new() });
+                    selected = Some(lines.len() - 1);
+                    changed = true;
+                }
+            });
+            ui.add_space(6.0);
+
+            let mut action = None;
+            let line_count = lines.len();
+            egui::ScrollArea::vertical().id_salt(("dialogue_lines_scroll", node.id)).show(ui, |ui| {
+                for (index, line) in lines.iter_mut().enumerate() {
+                    ui.push_id((node.id, index), |ui| {
+                        let is_selected = selected == Some(index);
+                        let card_frame = egui::Frame::new()
+                            .fill(if is_selected { palette.selected } else { palette.card })
+                            .stroke(egui::Stroke::new(1.0_f32, palette.border))
+                            .corner_radius(egui::CornerRadius::same(6))
+                            .inner_margin(egui::Margin::symmetric(10, 8));
+
+                        card_frame.show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                if ui.selectable_label(is_selected, format!("{}", index + 1)).clicked() {
+                                    selected = Some(index);
+                                }
+                                let speaker_name = line
+                                    .speaker_id
+                                    .and_then(|id| characters.iter().find(|c| c.id == id))
+                                    .map(|c| c.name.as_str())
+                                    .unwrap_or_else(|| t(lang, "option.none"));
+
+                                let color = line
+                                    .speaker_id
+                                    .and_then(|id| characters.iter().find(|c| c.id == id))
+                                    .map(|c| egui::Color32::from_rgb(c.color[0], c.color[1], c.color[2]))
+                                    .unwrap_or(palette.muted);
+
+                                let (_, dot_rect) = ui.allocate_space(egui::vec2(8.0, 14.0));
+                                ui.painter().circle_filled(dot_rect.center(), 3.5, color);
+
+                                egui::ComboBox::from_id_salt("speaker_combo").selected_text(speaker_name).show_ui(ui, |ui| {
+                                    changed |= ui.selectable_value(&mut line.speaker_id, None, t(lang, "option.none")).changed();
+                                    for character in characters {
+                                        changed |= ui.selectable_value(&mut line.speaker_id, Some(character.id), &character.name).changed();
+                                    }
+                                });
+
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui.button("×").on_hover_text(t(lang, "dialogue.delete_line")).clicked() {
+                                        action = Some((index, None));
+                                    }
+                                    if ui
+                                        .add_enabled(index + 1 < line_count, egui::Button::new("↓"))
+                                        .on_hover_text(t(lang, "dialogue.move_down"))
+                                        .clicked()
+                                    {
+                                        action = Some((index, Some(index + 1)));
+                                    }
+                                    if ui.add_enabled(index > 0, egui::Button::new("↑")).on_hover_text(t(lang, "dialogue.move_up")).clicked() {
+                                        action = Some((index, Some(index.saturating_sub(1))));
+                                    }
+                                });
+                            });
+
+                            ui.add_space(4.0);
+                            let line_id = egui::Id::new(("focus_dialogue_line", node.id, index));
+                            let deleted = crate::properties_ui::handle_delete_next_word(ui, line_id, &mut line.text);
+                            let editor = ui.add(
+                                egui::TextEdit::multiline(&mut line.text)
+                                    .id(line_id)
+                                    .frame(false)
+                                    .desired_width(f32::INFINITY)
+                                    .desired_rows(1)
+                                    .text_color(palette.text)
+                                    .hint_text(egui::RichText::new(t(lang, "node.content_hint")).color(palette.muted)),
+                            );
+                            changed |= deleted || editor.changed();
+                            if editor.has_focus() {
+                                selected = Some(index);
                             }
                         });
-                        if ui.add_enabled(index > 0, egui::Button::new("↑")).on_hover_text(t(lang, "dialogue.move_up")).clicked() {
-                            action = Some((index, Some(index.saturating_sub(1))));
-                        }
-                        if ui.add_enabled(index + 1 < line_count, egui::Button::new("↓")).on_hover_text(t(lang, "dialogue.move_down")).clicked() {
-                            action = Some((index, Some(index + 1)));
-                        }
-                        if ui.button("×").on_hover_text(t(lang, "dialogue.delete_line")).clicked() {
-                            action = Some((index, None));
-                        }
+                        ui.add_space(6.0);
                     });
-                    let line_id = egui::Id::new(("focus_dialogue_line", node.id, index));
-                    let deleted = crate::properties_ui::handle_delete_next_word(ui, line_id, &mut line.text);
-                    let editor = ui.add(egui::TextEdit::multiline(&mut line.text).id(line_id).desired_width(f32::INFINITY).desired_rows(2));
-                    changed |= deleted || editor.changed();
-                    if editor.has_focus() {
-                        selected = Some(index);
+                }
+            });
+
+            if let Some((from, to)) = action {
+                if from < lines.len() {
+                    if let Some(to) = to.filter(|&to| to < lines.len()) {
+                        lines.swap(from, to);
+                        selected = Some(to);
+                    } else if to.is_none() {
+                        lines.remove(from);
+                        selected = None;
                     }
-                    ui.separator();
-                });
+                    changed = true;
+                }
             }
         });
-        if let Some((from, to)) = action {
-            if from < lines.len() {
-                if let Some(to) = to.filter(|&to| to < lines.len()) {
-                    lines.swap(from, to);
-                    selected = Some(to);
-                } else if to.is_none() {
-                    lines.remove(from);
-                    selected = None;
-                }
-                changed = true;
-            }
-        }
     });
+
+    if let Some(idx) = selected {
+        ui.ctx().data_mut(|data| data.insert_temp(selection_id, idx));
+    } else {
+        ui.ctx().data_mut(|data| data.remove_temp::<usize>(selection_id));
+    }
+
     if changed {
         node.prepare_dialogue_edit();
         node.dialogue_lines = lines;
