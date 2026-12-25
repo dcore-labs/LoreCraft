@@ -5,6 +5,24 @@ All notable changes to LoreCraft are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4] - 2026-12-25
+
+### Added
+- Final Draft-style `Script` mode in Focus (US Letter paper sheet, Dark Paper night toggle, visual page breaks every 55 lines, Fountain-compatible line classification including `.` scene headings and `#` headers, Enter/Tab/Backspace keyboard flow, clickable/auto-scrolling error highlight banner with focus-restoring dismiss, and safe `script_text` storage).
+- `Export Options` modal (`File -> Export`) with format selector, optional Comment/TODO filters, chapter range (`All` / `From -> To`), and live node count summary.
+- `Clear Recent` button on the welcome screen (`en`/`ru`/`es`).
+
+### Changed
+- Redesigned New Project Profile modal into a fixed-size 2-column layout with LoreCraft 3-axis vertical graph preview, 3 concise profile highlights, Escape-to-close, and `Screenplay` defaulting directly to `Script` mode.
+- Redesigned Dialogue editor in Focus Single mode into a 2-column layout with a searchable scrollable character sidebar (scales to 100+ characters) and muted placeholder hint text.
+
+### Fixed
+- Flow mode now keeps attached `TODO` nodes grouped with their parent, shows `State` fields, and renders clean read-only `Dialogue` previews with an `Edit dialogue` jump to Single mode (no inner scrollbar).
+- Sanitized Windows-forbidden filename characters (such as `:`) when generating default Save As and Export filenames.
+
+### Security
+- Hardened save temp/backup paths and copied material asset destinations against symlinks using exclusive file creation and `symlink_metadata` checks (with regression tests).
+
 ## [0.2.3] - 2026-12-24
 
 ### Added

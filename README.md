@@ -4,7 +4,7 @@
   <img src="assets/icons/mascot.png" width="128" height="128" alt="LoreCraft mascot">
 </p>
 
-<h1 align="center">LoreCraft v0.2.2</h1>
+<h1 align="center">LoreCraft v0.2.4</h1>
 
 <p align="center"><b>A minimalist offline narrative editor for games and worldbuilding.</b></p>
 
@@ -20,9 +20,12 @@ LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. It com
 - **Comment review navigation** — Step through comments with Next / Previous in the `View` menu or Command Palette, with wrap-around.
 - **`View -> Minimap`** — Toggle a bottom-right interactive overview of the project graph; hidden in Focus Mode.
 - **`Focus v2` (`F11`)** — Distraction-free `Single` & centered `Flow` chapter editing, dedicated `TitlePage` view, quick `+ Scene` / `+ Dialogue`, and Unicode/Cyrillic `Ctrl` word editing.
+- **Final Draft-style `Script` mode** — US Letter paper sheet with a `Dark Paper` toggle, Fountain-compatible line flow, visual page breaks, and a clickable error highlight jump banner.
+- **`Export Options` modal** — Choose the export format, filter Comments / TODOs, select a chapter range, and preview the live node count before exporting.
+- **Redesigned modals and editors** — The New Project Profile modal uses a 2-column layout with a graph preview, and the Focus Dialogue editor provides a 2-column searchable character sidebar.
 - **Project editing** — Undo and redo with `Ctrl+Z` and `Ctrl+Y`. Atomic saves, `.bak` backups, and crash recovery protect project files. Orthogonal routing keeps converging branch edges clean.
 - **Appearance** — Choose Dark or Paper light themes and English or Russian UI localization.
-- **Read/write `lorecraft-mcp` & `lorecraft-cli`** — 10 MCP tools (`validate`, `stats`, `export`, plus `list_nodes`, `get_node`, `list_characters`, `add_comment`, `create_node`, `update_node`, `delete_node`) and a robust CLI for automation and validation. `lorecraft-mcp` defaults to safe `read-only` mode; mutating modes (`comment-only`, `full`) require an explicit `--root <dir>`.
+- **Read/write `lorecraft-mcp` & `lorecraft-cli`** — 10 MCP tools (`validate`, `stats`, `export`, plus `list_nodes`, `get_node`, `list_characters`, `add_comment`, `create_node`, `update_node`, `delete_node`) and a robust CLI for automation and validation. `lorecraft-mcp` defaults to `read-only` mode; mutating modes (`comment-only`, `full`) require an explicit `--root <dir>`.
 - **Exports** — Generate clean Fountain, lossless project JSON, typed engine JSON, Markdown, or plain text.
 
 <p align="center">
@@ -90,6 +93,8 @@ cargo run -q -p lorecraft-mcp -- --mode read-only --root .
 cargo run -q -p lorecraft-mcp -- --mode comment-only --root .
 cargo run -q -p lorecraft-mcp -- --mode full --root .
 ```
+
+Note: in default `read-only` mode without `--root`, the server can read any path accessible to the user on disk. Pass `--root <dir>` to restrict access to a directory; `--root` is mandatory for write modes (`comment-only` and `full`).
 
 ## License
 
