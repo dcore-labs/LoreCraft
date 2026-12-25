@@ -5,6 +5,22 @@ All notable changes to LoreCraft are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.5] - 2026-12-25
+
+### Fixed
+- Scoped autosave removal so saving or opening one project never deletes other projects' drafts (with regression test).
+- `lorecraft-cli export --output` now refuses to overwrite the input file or any existing `.lorecraft` file.
+- Recovering an autosave draft now detects conflicts with a newer on-disk target file before the first save.
+- Failed material asset copies now preserve the original `material_path` and show a localized warning instead of silently dropping it.
+- MCP: added external-change conflict detection before writes; enforced shared graph rules (no child under `End`, no `Option` under `Scene`, full `redirect_target` support for `Jump`); rejected only newly introduced diagnostics instead of blocking edits on pre-existing ones; validated `primary_option_id` before `repair()`; rejected `update_node.body` on multi-line Dialogue nodes with guidance to use `dialogue_lines`.
+- Storage/Audio: moved `lorecraft_prefs.json` and `lorecraft_recent.json` out of `cwd` into the OS user data directory with safe one-time migration; removed unsupported `m4a` from audio filters and allowlist.
+
+### Security
+- Windows: replaced `cmd /C start` in `open_path_externally` with direct `explorer` invocation (no shell, no `unsafe`) and enforced an image/audio extension allowlist.
+
+### CI/Release
+- Restricted `contents: write` strictly to the `release` job; added `--locked` to CI and release builds/tests; enabled `cargo test --workspace --locked` in `release.yml`; enforced `cargo clippy --workspace --all-targets -- -D warnings` in CI and cleared pre-existing warnings.
+
 ## [0.2.4] - 2026-12-25
 
 ### Added

@@ -4,7 +4,7 @@
   <img src="assets/icons/mascot.png" width="128" height="128" alt="LoreCraft mascot">
 </p>
 
-<h1 align="center">LoreCraft v0.2.4</h1>
+<h1 align="center">LoreCraft v0.2.5</h1>
 
 <p align="center"><b>A minimalist offline narrative editor for games and worldbuilding.</b></p>
 
