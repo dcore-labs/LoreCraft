@@ -2,7 +2,7 @@
   <img src="assets/icons/mascot.png" width="128" height="128" alt="LoreCraft mascot">
 </p>
 
-<h1 align="center">LoreCraft v0.3.0</h1>
+<h1 align="center">LoreCraft v0.3.1</h1>
 
 <p align="center"><b>A minimalist offline narrative editor for games and worldbuilding.</b></p>
 
@@ -22,7 +22,7 @@ LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. It com
 - **`Export Options` modal** — Choose the export format, filter Comments / TODOs, select a chapter range, and preview the live node count before exporting.
 - **Redesigned modals and editors** — The New Project Profile modal uses a 2-column layout with a graph preview, and the Focus Dialogue editor provides a 2-column searchable character sidebar.
 - **Project editing** — Undo and redo with `Ctrl+Z` and `Ctrl+Y`. Atomic saves, `.bak` backups, and crash recovery protect project files. Orthogonal routing keeps converging branch edges clean.
-- **Appearance** — Choose Dark or Paper light themes and English or Russian UI localization.
+- **Appearance** — Choose Dark or Paper light themes and English, Russian, or Spanish (`es`) UI localization.
 - **Read/write `lorecraft-mcp` & `lorecraft-cli`** — 10 MCP tools (`validate`, `stats`, `export`, plus `list_nodes`, `get_node`, `list_characters`, `add_comment`, `create_node`, `update_node`, `delete_node`) and a robust CLI for automation and validation. `lorecraft-mcp` defaults to `read-only` mode; mutating modes (`comment-only`, `full`) require an explicit `--root <dir>`.
 - **Exports** — Generate clean Fountain, lossless project JSON, typed engine JSON, Markdown, or plain text.
 
@@ -43,7 +43,7 @@ LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. It com
   </tr>
 </table>
 
-## What's new in v0.3.0
+## What's new in v0.3.1
 
 - **Portable `.lorecraft` bundles** — Projects save as a single ZIP bundle (`project.json` + embedded `assets/`); legacy plain-JSON `.lorecraft` files still load.
 - **Story Variables / Flags** — New `Variables` tab in the Story Bible supports `Bool`, `Int`, and `String` variables with full undo/redo.

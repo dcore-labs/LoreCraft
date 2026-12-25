@@ -82,6 +82,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
           TARGET="${{ matrix.target }}"
           STAGE="dist/lorecraft-${TAG}-${TARGET}"
           mkdir -p "${STAGE}/LoreCraft.app/Contents/MacOS" "${STAGE}/LoreCraft.app/Contents/Resources"
@@ -103,9 +104,9 @@ jobs:
             <key>CFBundleIdentifier</key>
             <string>com.lorecraft.app</string>
             <key>CFBundleVersion</key>
-            <string>${TAG}</string>
+            <string>${VERSION}</string>
             <key>CFBundleShortVersionString</key>
-            <string>${TAG}</string>
+            <string>${VERSION}</string>
             <key>CFBundlePackageType</key>
             <string>APPL</string>
             <key>LSMinimumSystemVersion</key>

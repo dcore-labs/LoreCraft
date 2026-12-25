@@ -18,6 +18,6 @@
 - [x] `Edit -> Preferences` with persistent `EN / RU` localization and font selection
 - [x] Smart `Skeleton` templates tailored for all 4 node types
 - [x] Project export to `.md`, `.txt`, and `.fountain`
-- [ ] Focus Mode (expand active node to full screen for long scenes & sprints)
-- [ ] Built-in Branch Playtester (click through dialogue/quest choices as a player)
+- [x] Focus Mode (expand active node to full screen for long scenes & sprints)
+- [x] Built-in Branch Playtester (click through dialogue/quest choices as a player)
 - [ ] Cross-platform testing & standalone release builds (Windows, Linux, macOS)

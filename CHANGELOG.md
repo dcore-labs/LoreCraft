@@ -5,6 +5,32 @@ All notable changes to LoreCraft are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-26
+
+### Fixed
+- Plain-JSON projects now save as plain JSON by default; opening a `.lorecraft` ZIP bundle extracts embedded assets.
+- Save As copies referenced assets to the new project location.
+- MCP preserves `.lorecraft` ZIP containers when writing.
+- Enforced 50 MiB / 256-entry bundle save limits.
+- Hardened autosave against symlinks and `next_id` collisions.
+- Preferences/About modals close on Escape; removed duplicate Help menu entries.
+- Suppressed external-change Cancel side effects.
+- Eliminated phantom Script dirty state and undo entries.
+- Scoped sprint key handling to sprint mode.
+- Export writes atomically and matches the selected format.
+- Dropped `.m4a` from audio classification.
+- Fixed Escape layering.
+- Shared `story_start` handling.
+- Filtered `engine-json` editor links.
+- Unity runner: iterative loop, `redirect_target` support, and `variables` handling.
+- Zero-clone edit diff.
+- O(N) reading BFS.
+- O(1) canvas lookups.
+- Content-hash `FileStamp`.
+
+### CI/Release
+- Read-only workflow permissions.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added
