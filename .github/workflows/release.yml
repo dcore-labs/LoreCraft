@@ -23,6 +23,8 @@ jobs:
           - os: ubuntu-latest
             target: linux-x86_64
             ext: ""
+          - os: macos-latest
+            target: macos-aarch64
 
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +74,49 @@ jobs:
           mkdir -p "$DIR"
           cp target/release/lorecraft target/release/lorecraft-cli target/release/lorecraft-mcp README.md LICENSE-MIT LICENSE-APACHE "$DIR/"
           tar -czf "dist/lorecraft-${TAG}-${{ matrix.target }}.tar.gz" -C dist "lorecraft-${TAG}-${{ matrix.target }}"
+
+      # macOS builds are unsigned (ad-hoc / unscaffolded). Until an Apple Developer
+      # certificate and notarization are added, Gatekeeper may block launch; users can
+      # Right-click -> Open, or run `xattr -cr LoreCraft.app` after extracting.
+      - name: Package macOS archive
+        if: runner.os == 'macOS'
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          TARGET="${{ matrix.target }}"
+          STAGE="dist/lorecraft-${TAG}-${TARGET}"
+          mkdir -p "${STAGE}/LoreCraft.app/Contents/MacOS" "${STAGE}/LoreCraft.app/Contents/Resources"
+          cp target/release/lorecraft "${STAGE}/LoreCraft.app/Contents/MacOS/lorecraft"
+          cp target/release/lorecraft-cli "${STAGE}/LoreCraft.app/Contents/MacOS/lorecraft-cli"
+          cp target/release/lorecraft-mcp "${STAGE}/LoreCraft.app/Contents/MacOS/lorecraft-mcp"
+          chmod +x "${STAGE}/LoreCraft.app/Contents/MacOS/"*
+          cat > "${STAGE}/LoreCraft.app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key>
+            <string>LoreCraft</string>
+            <key>CFBundleDisplayName</key>
+            <string>LoreCraft</string>
+            <key>CFBundleExecutable</key>
+            <string>lorecraft</string>
+            <key>CFBundleIdentifier</key>
+            <string>com.lorecraft.app</string>
+            <key>CFBundleVersion</key>
+            <string>${TAG}</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${TAG}</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>11.0</string>
+          </dict>
+          </plist>
+          PLIST
+          cp README.md LICENSE-MIT LICENSE-APACHE "${STAGE}/"
+          # Copy info.plist alongside docs for flat-binary consumers too
+          cp "${STAGE}/LoreCraft.app/Contents/Info.plist" "${STAGE}/Info.plist"
+          tar -czf "dist/lorecraft-${TAG}-${TARGET}.tar.gz" -C dist "lorecraft-${TAG}-${TARGET}"
 
       - name: Package Linux AppImage
         if: runner.os == 'Linux'
