@@ -74,7 +74,7 @@ pub struct MaterialFileFilter {
 /// Returns file-dialog filters ordered so the selected material kind is first.
 pub fn material_file_filters(kind: MaterialKind) -> Vec<MaterialFileFilter> {
     const IMAGES: MaterialFileFilter = MaterialFileFilter { label: "Images", extensions: &["png", "jpg", "jpeg", "webp", "bmp", "gif"] };
-    const AUDIO: MaterialFileFilter = MaterialFileFilter { label: "Audio", extensions: &["wav", "mp3", "ogg", "flac", "m4a"] };
+    const AUDIO: MaterialFileFilter = MaterialFileFilter { label: "Audio", extensions: &["wav", "mp3", "ogg", "flac"] };
     const ALL: MaterialFileFilter = MaterialFileFilter { label: "All files", extensions: &["*"] };
     match kind {
         MaterialKind::Audio => vec![AUDIO, IMAGES, ALL],
@@ -119,40 +119,79 @@ fn autosave_sidecar_path(project_path: &Path) -> PathBuf {
     project_path.with_file_name(format!("{base}.path"))
 }
 
-fn resolve_autosave_dir(local_appdata: Option<&OsStr>, xdg_data_home: Option<&OsStr>, home: Option<&OsStr>, temp_dir: &Path) -> PathBuf {
+fn resolve_app_data_dir(local_appdata: Option<&OsStr>, xdg_data_home: Option<&OsStr>, home: Option<&OsStr>, temp_dir: &Path) -> PathBuf {
     #[cfg(target_os = "windows")]
     {
         let _ = (xdg_data_home, home);
         if let Some(base) = local_appdata.filter(|value| !value.is_empty()) {
-            return PathBuf::from(base).join("LoreCraft").join("autosave");
+            return PathBuf::from(base).join("LoreCraft");
         }
     }
     #[cfg(target_os = "macos")]
     {
         let _ = (local_appdata, xdg_data_home);
         if let Some(base) = home.filter(|value| !value.is_empty()) {
-            return PathBuf::from(base).join("Library").join("Application Support").join("LoreCraft").join("autosave");
+            return PathBuf::from(base).join("Library").join("Application Support").join("LoreCraft");
         }
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         let _ = (local_appdata, home);
         if let Some(base) = xdg_data_home.filter(|value| !value.is_empty()) {
-            return PathBuf::from(base).join("lorecraft").join("autosave");
+            return PathBuf::from(base).join("lorecraft");
         }
         if let Some(base) = home.filter(|value| !value.is_empty()) {
-            return PathBuf::from(base).join(".local").join("share").join("lorecraft").join("autosave");
+            return PathBuf::from(base).join(".local").join("share").join("lorecraft");
         }
     }
-    temp_dir.join("lorecraft").join("autosave")
+    temp_dir.join("lorecraft")
+}
+
+/// Returns the dedicated user data directory for LoreCraft configuration and drafts.
+pub fn app_data_dir() -> PathBuf {
+    let local_appdata = std::env::var_os("LOCALAPPDATA");
+    let xdg_data_home = std::env::var_os("XDG_DATA_HOME");
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    resolve_app_data_dir(local_appdata.as_deref(), xdg_data_home.as_deref(), home.as_deref(), &std::env::temp_dir())
 }
 
 /// Returns the dedicated user data directory used for autosave drafts.
 pub fn autosave_dir() -> PathBuf {
-    let local_appdata = std::env::var_os("LOCALAPPDATA");
-    let xdg_data_home = std::env::var_os("XDG_DATA_HOME");
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-    resolve_autosave_dir(local_appdata.as_deref(), xdg_data_home.as_deref(), home.as_deref(), &std::env::temp_dir())
+    app_data_dir().join("autosave")
+}
+
+/// Resolves a user-level config file path inside the application data directory.
+pub fn user_config_path(file_name: &str) -> PathBuf {
+    app_data_dir().join(file_name)
+}
+
+fn read_with_legacy_migration(target: &Path, legacy: &Path) -> Option<String> {
+    if let Ok(text) = fs::read_to_string(target) {
+        return Some(text);
+    }
+    let text = fs::read_to_string(legacy).ok()?;
+    if let Some(parent) = target.parent() {
+        if fs::create_dir_all(parent).is_ok() && fs::write(target, &text).is_ok() {
+            let _ = fs::remove_file(legacy);
+        }
+    }
+    Some(text)
+}
+
+/// Reads a user-level config file, migrating a legacy copy from the current directory once.
+pub(crate) fn load_user_file(file_name: &str) -> Option<String> {
+    let target = user_config_path(file_name);
+    let legacy = PathBuf::from(file_name);
+    read_with_legacy_migration(&target, &legacy)
+}
+
+/// Writes a user-level config file inside the application data directory.
+pub(crate) fn save_user_file(file_name: &str, contents: &str) {
+    let target = user_config_path(file_name);
+    if let Some(parent) = target.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(target, contents);
 }
 
 fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
@@ -282,7 +321,7 @@ pub fn autosave_info() -> Option<(String, usize)> {
 }
 
 pub fn load_recent() -> Vec<PathBuf> {
-    let Ok(text) = fs::read_to_string(RECENT_FILE) else {
+    let Some(text) = load_user_file(RECENT_FILE) else {
         return Vec::new();
     };
     let list: Vec<PathBuf> = serde_json::from_str(&text).unwrap_or_default();
@@ -295,12 +334,12 @@ pub fn add_recent(path: &Path) {
     list.insert(0, path.to_path_buf());
     list.truncate(5);
     if let Ok(json) = serde_json::to_string_pretty(&list) {
-        let _ = fs::write(RECENT_FILE, json);
+        save_user_file(RECENT_FILE, &json);
     }
 }
 
 pub fn clear_recent() {
-    let _ = fs::write(RECENT_FILE, "[]");
+    save_user_file(RECENT_FILE, "[]");
 }
 
 /// Directory that stores material files copied into a saved project.
@@ -444,7 +483,7 @@ pub fn resolve_material_path(project_path: Option<&Path>, stored_path: &str) -> 
 const ALLOWED_EXTERNAL_EXTENSIONS: &[&str] = &[
     // Images
     "png", "jpg", "jpeg", "webp", "bmp", "gif", // Audio
-    "wav", "mp3", "ogg", "flac", "m4a",
+    "wav", "mp3", "ogg", "flac",
 ];
 
 pub fn is_safe_external_extension(path: &Path) -> bool {
@@ -615,7 +654,7 @@ mod asset_tests {
             fs::remove_dir_all(root).unwrap();
             return;
         }
-        let error = copy_material_into_project(&project_path, &source).err().expect("symlink destination was accepted");
+        let error = copy_material_into_project(&project_path, &source).expect_err("symlink destination was accepted");
         assert!(error.contains("symlink"), "unexpected error: {error}");
         assert_eq!(fs::read(&target).unwrap(), b"outside");
         fs::remove_dir_all(root).unwrap();
@@ -636,7 +675,7 @@ mod asset_tests {
             fs::remove_dir_all(root).unwrap();
             return;
         }
-        let error = copy_material_into_project(&project_path, &source).err().expect("dangling symlink destination was accepted");
+        let error = copy_material_into_project(&project_path, &source).expect_err("dangling symlink destination was accepted");
         assert!(error.contains("symlink"), "unexpected error: {error}");
         assert!(!target.exists());
         fs::remove_dir_all(root).unwrap();
@@ -712,18 +751,18 @@ mod asset_tests {
         let xdg = OsStr::new("/tmp/xdg-data");
         let home = OsStr::new("/home/tester");
         let temp = std::env::temp_dir();
-        let resolved = resolve_autosave_dir(Some(local), Some(xdg), Some(home), &temp);
+        let resolved = resolve_app_data_dir(Some(local), Some(xdg), Some(home), &temp).join("autosave");
         #[cfg(target_os = "windows")]
         assert_eq!(resolved, PathBuf::from(local).join("LoreCraft").join("autosave"));
         #[cfg(target_os = "macos")]
         assert_eq!(resolved, PathBuf::from(home).join("Library").join("Application Support").join("LoreCraft").join("autosave"));
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         assert_eq!(resolved, PathBuf::from(xdg).join("lorecraft").join("autosave"));
-        let fallback = resolve_autosave_dir(None, None, None, &temp);
+        let fallback = resolve_app_data_dir(None, None, None, &temp).join("autosave");
         assert_eq!(fallback, temp.join("lorecraft").join("autosave"));
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         {
-            let home_resolved = resolve_autosave_dir(None, None, Some(home), &temp);
+            let home_resolved = resolve_app_data_dir(None, None, Some(home), &temp).join("autosave");
             assert_eq!(home_resolved, PathBuf::from(home).join(".local").join("share").join("lorecraft").join("autosave"));
         }
     }
@@ -817,7 +856,6 @@ mod asset_tests {
             Path::new("song&loop.mp3"),
             Path::new("voice.ogg"),
             Path::new("master.flac"),
-            Path::new("cue.m4a"),
             Path::new("loop.gif"),
             Path::new("sprite.bmp"),
             Path::new("anim.webp"),
@@ -826,6 +864,42 @@ mod asset_tests {
         for path in allowed {
             assert!(is_safe_external_extension(path), "expected safe extension for: {path:?}");
         }
+    }
+
+    #[test]
+    fn user_config_migrates_legacy_cwd_file_once() {
+        let root = temp_dir("user_config_migration");
+        let target_dir = root.join("appdata");
+        let legacy_dir = root.join("cwd");
+        fs::create_dir_all(&legacy_dir).unwrap();
+        let target = target_dir.join("lorecraft_prefs.json");
+        let legacy = legacy_dir.join("lorecraft_prefs.json");
+        fs::write(&legacy, r#"{"lang":"Ru"}"#).unwrap();
+        let loaded = read_with_legacy_migration(&target, &legacy).unwrap();
+        assert_eq!(loaded, r#"{"lang":"Ru"}"#);
+        assert_eq!(fs::read_to_string(&target).unwrap(), r#"{"lang":"Ru"}"#);
+        assert!(!legacy.exists(), "legacy cwd file should be removed after migration");
+        fs::write(&target, r#"{"lang":"Es"}"#).unwrap();
+        fs::write(&legacy, r#"{"lang":"En"}"#).unwrap();
+        assert_eq!(read_with_legacy_migration(&target, &legacy).unwrap(), r#"{"lang":"Es"}"#);
+        assert!(legacy.exists(), "legacy file must not be touched when target already exists");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn app_data_dir_contains_user_config_files() {
+        let local = OsStr::new("C:\\Users\\tester\\AppData\\Local");
+        let xdg = OsStr::new("/tmp/xdg-data");
+        let home = OsStr::new("/home/tester");
+        let temp = std::env::temp_dir();
+        let resolved = resolve_app_data_dir(Some(local), Some(xdg), Some(home), &temp);
+        #[cfg(target_os = "windows")]
+        assert_eq!(resolved, PathBuf::from(local).join("LoreCraft"));
+        #[cfg(target_os = "macos")]
+        assert_eq!(resolved, PathBuf::from(home).join("Library").join("Application Support").join("LoreCraft"));
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        assert_eq!(resolved, PathBuf::from(xdg).join("lorecraft"));
+        assert_eq!(resolve_app_data_dir(Some(local), Some(xdg), Some(home), &temp), resolved);
     }
 
     #[test]

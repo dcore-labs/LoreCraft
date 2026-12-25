@@ -274,9 +274,7 @@ pub fn show(ui: &mut egui::Ui, project: &mut LoreCraftProject, lang: Lang, error
                             let prev_empty = index == 0 || line_is_empty[index - 1];
                             let prev_element = if index > 0 { Some(elements[index - 1]) } else { None };
                             // Final Draft-style vertical spacing between lines.
-                            let gap = if current_empty {
-                                4.0
-                            } else if index == 0 || prev_empty {
+                            let gap = if current_empty || index == 0 || prev_empty {
                                 4.0
                             } else if matches!(element, ScriptElement::SceneHeading | ScriptElement::Character) {
                                 14.0

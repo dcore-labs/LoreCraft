@@ -61,11 +61,10 @@ pub fn t(lang: Lang, key: &'static str) -> &'static str {
 
 // Вызов инициализации карт при старте (для прототипа вызываем вручную в main)
 
+const PREFS_FILE: &str = "lorecraft_prefs.json";
+
 pub fn load_prefs() -> Prefs {
-    // prefs хранятся рядом с проектом или в профиле приложения;
-    // для прототипа читаем/пишем в текущей директории.
-    let path = "lorecraft_prefs.json";
-    if let Ok(data) = std::fs::read_to_string(path) {
+    if let Some(data) = crate::storage::load_user_file(PREFS_FILE) {
         serde_json::from_str(&data).unwrap_or_default()
     } else {
         Prefs::default()
@@ -73,9 +72,8 @@ pub fn load_prefs() -> Prefs {
 }
 
 pub fn save_prefs(prefs: &Prefs) {
-    let path = "lorecraft_prefs.json";
     if let Ok(json) = serde_json::to_string_pretty(prefs) {
-        std::fs::write(path, json).ok();
+        crate::storage::save_user_file(PREFS_FILE, &json);
     }
 }
 
