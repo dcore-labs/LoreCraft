@@ -1,11 +1,22 @@
 use crate::graph::{GraphNode, LoreCraftProject, NodeKind, OutputPort, PROJECT_VERSION};
 use std::fs;
-use std::io::Write;
+use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 /// Maximum project file size: 50 MiB.
 pub const MAX_PROJECT_FILE_BYTES: u64 = 50 * 1024 * 1024;
+
+/// ZIP local file header magic bytes (`PK\x03\x04`).
+const ZIP_MAGIC: [u8; 4] = [0x50, 0x4b, 0x03, 0x04];
+
+/// Name of the project entry inside a ZIP bundle.
+const ZIP_PROJECT_ENTRY: &str = "project.json";
+
+/// Maximum number of entries accepted in a ZIP project bundle.
+const MAX_ZIP_ENTRIES: usize = 256;
 
 /// Snapshot of a project file content used to detect concurrent external modifications.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,13 +108,105 @@ fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     result
 }
 
-pub fn load_project(path: &Path) -> Result<LoreCraftProject, String> {
-    let metadata = fs::metadata(path).map_err(|e| format!("Project read failed: {e}"))?;
-    let size = metadata.len();
-    if size > MAX_PROJECT_FILE_BYTES {
-        return Err(format!("Project file exceeds the 50 MiB size limit ({} bytes). Split or reduce your project to continue.", size));
+/// Saves a project as a ZIP bundle containing `project.json` and optional assets.
+///
+/// `project.json` is Deflate-compressed; assets are stored uncompressed under `assets/`.
+/// Asset names are relative paths interpreted inside `assets/`; path traversal is rejected.
+pub fn save_project_bundle(path: &Path, project: &LoreCraftProject, assets: &[(String, Vec<u8>)]) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(project).map_err(|e| format!("Serialization failed: {e}"))?;
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let project_options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    writer.start_file(ZIP_PROJECT_ENTRY, project_options).map_err(|e| format!("Project bundle write failed: {e}"))?;
+    writer.write_all(&json).map_err(|e| format!("Project bundle write failed: {e}"))?;
+    let asset_options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    for (name, data) in assets {
+        let asset_name = normalize_asset_name(name)?;
+        writer.start_file(asset_name, asset_options).map_err(|e| format!("Project bundle write failed: {e}"))?;
+        writer.write_all(data).map_err(|e| format!("Project bundle write failed: {e}"))?;
     }
-    let text = fs::read_to_string(path).map_err(|e| format!("Project read failed: {e}"))?;
+    let cursor = writer.finish().map_err(|e| format!("Project bundle write failed: {e}"))?;
+    atomic_write(path, &cursor.into_inner())
+}
+
+fn normalize_asset_name(name: &str) -> Result<String, String> {
+    if name.is_empty() {
+        return Err("Asset name must not be empty".to_string());
+    }
+    validate_zip_entry_name(name)?;
+    if name.contains('\\') {
+        return Err(format!("Invalid asset path '{name}': backslashes are not allowed"));
+    }
+    if let Some(rest) = name.strip_prefix("assets/") {
+        if rest.is_empty() {
+            return Err(format!("Invalid asset path '{name}': missing file name"));
+        }
+        Ok(name.to_string())
+    } else {
+        Ok(format!("assets/{name}"))
+    }
+}
+
+fn is_zip_bundle(bytes: &[u8]) -> bool {
+    bytes.len() >= ZIP_MAGIC.len() && bytes[..ZIP_MAGIC.len()] == ZIP_MAGIC
+}
+
+/// Rejects zip-slip style entry names: absolute paths, drive prefixes, and `..` components.
+fn validate_zip_entry_name(name: &str) -> Result<(), String> {
+    if name.is_empty() {
+        return Err("Project bundle contains an entry with an empty name".to_string());
+    }
+    if name.starts_with('/') || name.starts_with('\\') {
+        return Err(format!("Project bundle entry '{name}' is an absolute path"));
+    }
+    let bytes = name.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(format!("Project bundle entry '{name}' has a drive prefix"));
+    }
+    if name.split(['/', '\\']).any(|component| component == "..") {
+        return Err(format!("Project bundle entry '{name}' contains a path traversal component"));
+    }
+    Ok(())
+}
+
+fn extract_zip_project_text(bytes: &[u8]) -> Result<String, String> {
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("Invalid .lorecraft bundle: {e}"))?;
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err(format!("Project bundle contains too many entries ({} > {} limit)", archive.len(), MAX_ZIP_ENTRIES));
+    }
+    let mut total_uncompressed: u64 = 0;
+    let mut project_entry: Option<usize> = None;
+    for index in 0..archive.len() {
+        let entry = archive.by_index_raw(index).map_err(|e| format!("Invalid .lorecraft bundle: {e}"))?;
+        let name = entry.name().to_string();
+        validate_zip_entry_name(&name)?;
+        total_uncompressed = total_uncompressed.saturating_add(entry.size());
+        if total_uncompressed > MAX_PROJECT_FILE_BYTES {
+            return Err(format!(
+                "Project bundle exceeds the 50 MiB size limit ({} uncompressed bytes). Split or reduce your project to continue.",
+                total_uncompressed
+            ));
+        }
+        if name == ZIP_PROJECT_ENTRY {
+            project_entry = Some(index);
+        }
+    }
+    let Some(index) = project_entry else {
+        return Err(format!("Project bundle is missing '{ZIP_PROJECT_ENTRY}'"));
+    };
+    let entry = archive.by_index(index).map_err(|e| format!("Invalid .lorecraft bundle: {e}"))?;
+    let mut raw = Vec::new();
+    entry.take(MAX_PROJECT_FILE_BYTES + 1).read_to_end(&mut raw).map_err(|e| format!("Project bundle read failed: {e}"))?;
+    if raw.len() as u64 > MAX_PROJECT_FILE_BYTES {
+        return Err(format!(
+            "Project bundle exceeds the 50 MiB size limit ({} uncompressed bytes). Split or reduce your project to continue.",
+            raw.len()
+        ));
+    }
+    String::from_utf8(raw).map_err(|e| format!("Project read failed: {e}"))
+}
+
+pub fn load_project(path: &Path) -> Result<LoreCraftProject, String> {
+    let (text, _) = read_project_bytes(path)?;
     parse_project(&text)
 }
 
@@ -115,7 +218,11 @@ fn read_project_bytes(path: &Path) -> Result<(String, FileStamp), String> {
     }
     let bytes = fs::read(path).map_err(|e| format!("Project read failed: {e}"))?;
     let stamp = FileStamp { len: bytes.len() as u64, content_hash: content_hash(&bytes) };
-    let text = String::from_utf8(bytes).map_err(|e| format!("Project read failed: {e}"))?;
+    let text = if is_zip_bundle(&bytes) {
+        extract_zip_project_text(&bytes)?
+    } else {
+        String::from_utf8(bytes).map_err(|e| format!("Project read failed: {e}"))?
+    };
     Ok((text, stamp))
 }
 
@@ -411,6 +518,74 @@ mod tests {
             fresh.project_name = "Merged Update".into();
             save_project_if_unchanged(&path, &fresh, &fresh_stamp)?;
             assert_eq!(load_project(&path)?.project_name, "Merged Update");
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(directory);
+        result
+    }
+
+    #[test]
+    fn zip_bundle_roundtrip_and_compatibility() -> Result<(), String> {
+        let directory = test_directory()?;
+        let result = (|| {
+            let path = directory.join("bundle.lorecraft");
+            let project = LoreCraftProject::new_empty("Bundle Project");
+            let assets = vec![("assets/sound.wav".to_string(), b"RIFF-dummy-audio".to_vec())];
+            save_project_bundle(&path, &project, &assets)?;
+
+            // Verify load_project works with ZIP bundle
+            let loaded = load_project(&path)?;
+            assert_eq!(loaded.project_name, "Bundle Project");
+
+            // Verify backwards compatibility with legacy plain JSON
+            let legacy_path = directory.join("legacy.lorecraft");
+            let legacy_json = serde_json::to_string_pretty(&project).map_err(|e| e.to_string())?;
+            fs::write(&legacy_path, &legacy_json).map_err(|e| e.to_string())?;
+            let legacy_loaded = load_project(&legacy_path)?;
+            assert_eq!(legacy_loaded.project_name, "Bundle Project");
+
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(directory);
+        result
+    }
+
+    #[test]
+    fn zip_bundle_rejects_zip_slip() -> Result<(), String> {
+        let directory = test_directory()?;
+        let result = (|| {
+            let path = directory.join("evil.lorecraft");
+            let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+            writer.start_file("../evil.txt", SimpleFileOptions::default()).map_err(|e| e.to_string())?;
+            writer.write_all(b"bad").map_err(|e| e.to_string())?;
+            let cursor = writer.finish().map_err(|e| e.to_string())?;
+            fs::write(&path, cursor.into_inner()).map_err(|e| e.to_string())?;
+
+            let error = load_project(&path).err().ok_or("Zip slip was accepted")?;
+            assert!(error.contains("path traversal") || error.contains("Invalid"), "unexpected error: {error}");
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(directory);
+        result
+    }
+
+    #[test]
+    fn zip_bundle_rejects_oversized_entry() -> Result<(), String> {
+        let directory = test_directory()?;
+        let result = (|| {
+            let path = directory.join("bomb.lorecraft");
+            let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+            writer.start_file(ZIP_PROJECT_ENTRY, SimpleFileOptions::default()).map_err(|e| e.to_string())?;
+            // Write more than MAX_PROJECT_FILE_BYTES
+            let chunk = vec![b' '; 1024 * 1024];
+            for _ in 0..(MAX_PROJECT_FILE_BYTES / (1024 * 1024) + 1) {
+                writer.write_all(&chunk).map_err(|e| e.to_string())?;
+            }
+            let cursor = writer.finish().map_err(|e| e.to_string())?;
+            fs::write(&path, cursor.into_inner()).map_err(|e| e.to_string())?;
+
+            let error = load_project(&path).err().ok_or("Oversized zip entry was accepted")?;
+            assert!(error.contains("size limit"), "unexpected error: {error}");
             Ok(())
         })();
         let _ = fs::remove_dir_all(directory);
