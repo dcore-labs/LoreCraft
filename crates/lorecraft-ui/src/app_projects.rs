@@ -147,10 +147,23 @@ impl LoreCraftApp {
                 path.file_stem().and_then(|s| s.to_str()).unwrap_or_else(|| crate::i18n::t(self.lang, "tab.untitled")).to_string();
         }
         let mut material_warnings: Vec<String> = Vec::new();
+        let mut bundle_assets: Vec<(String, Vec<u8>)> = Vec::new();
         for node in &mut self.project.nodes {
             if let Some(stored) = node.material_path.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(str::to_string) {
                 match storage::relative_material_path(&path, &stored) {
-                    Ok(Some(relative)) => node.material_path = Some(relative),
+                    Ok(Some(relative)) => match storage::resolve_material_asset_path(&path, &relative) {
+                        Ok(resolved) => match std::fs::read(&resolved) {
+                            Ok(bytes) => {
+                                let asset_name = bundle_asset_name(&path, &resolved, &relative);
+                                if !bundle_assets.iter().any(|(existing, _)| existing == &asset_name) {
+                                    bundle_assets.push((asset_name, bytes));
+                                }
+                                node.material_path = Some(relative);
+                            }
+                            Err(error) => material_warnings.push(format!("{relative}: {error}")),
+                        },
+                        Err(error) => material_warnings.push(error),
+                    },
                     Ok(None) => {}
                     Err(error) => material_warnings.push(error),
                 }
@@ -158,7 +171,7 @@ impl LoreCraftApp {
                 node.material_path = None;
             }
         }
-        match storage::save_project(&path, &self.project) {
+        match storage::save_project_bundle(&path, &self.project, &bundle_assets) {
             Ok(()) => {
                 if is_new {
                     storage::add_recent(&path);
@@ -231,6 +244,22 @@ impl LoreCraftApp {
 
     pub fn is_dirty(&self) -> bool {
         self.has_open_project && !self.saved_project.as_ref().is_some_and(|saved| self.project.same_content(saved))
+    }
+}
+
+/// Returns the bundle entry name for `resolved` relative to the project's assets directory.
+fn bundle_asset_name(project_path: &std::path::Path, resolved: &std::path::Path, stored_relative: &str) -> String {
+    let relative = storage::project_assets_dir(project_path).and_then(|assets_dir| {
+        if let Ok(stripped) = resolved.strip_prefix(&assets_dir) {
+            return Some(stripped.to_path_buf());
+        }
+        let canonical_dir = assets_dir.canonicalize().ok()?;
+        let canonical_resolved = resolved.canonicalize().ok()?;
+        canonical_resolved.strip_prefix(&canonical_dir).ok().map(std::path::Path::to_path_buf)
+    });
+    match relative {
+        Some(path) if !path.as_os_str().is_empty() => path.to_string_lossy().replace('\\', "/"),
+        _ => stored_relative.replace('\\', "/"),
     }
 }
 
@@ -490,5 +519,57 @@ mod dirty_tests {
         assert!(app.add_branch(scene, NodeKind::Quest).is_none());
         assert!(app.add_branch(title, NodeKind::Chapter).is_none());
         assert_eq!(app.project.nodes.len(), before);
+    }
+
+    #[test]
+    fn ui_save_and_reload_zip_bundle_with_asset_roundtrip() {
+        use crate::graph::MaterialKind;
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|v| v.as_nanos()).unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("lorecraft_bundle_roundtrip_{}_{}", std::process::id(), stamp));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("story.lorecraft");
+
+        let mut project = LoreCraftProject::new_empty("Bundle Test");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let material = project.add_typed_branch(scene, NodeKind::Material, 300.0, "Branch", "Material").unwrap();
+
+        let assets_dir = dir.join("story_assets");
+        std::fs::create_dir_all(&assets_dir).unwrap();
+        let cover_source = assets_dir.join("cover.png");
+        std::fs::write(&cover_source, b"fake-png-bytes").unwrap();
+        project.node_mut(material).unwrap().material_path = Some("story_assets/cover.png".into());
+        project.node_mut(material).unwrap().material_kind = Some(MaterialKind::Image);
+
+        let mut app = LoreCraftApp { project, project_path: Some(path.clone()), has_open_project: true, ..Default::default() };
+
+        assert!(app.save_current_project());
+        assert!(!app.is_dirty());
+
+        // Verify file is actually a zip bundle
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(&[0x50, 0x4b, 0x03, 0x04]));
+        assert!(bytes.windows(b"project.json".len()).any(|window| window == b"project.json"));
+        assert!(bytes.windows(b"assets/cover.png".len()).any(|window| window == b"assets/cover.png"));
+
+        // Reload app from path
+        app.open_project_from_path(path.clone());
+        assert!(!app.is_dirty());
+        assert_eq!(app.project.project_name, "Bundle Test");
+        let loaded_mat = app.project.node(material).unwrap();
+        assert!(loaded_mat.material_path.is_some());
+
+        let resolved_asset = storage::resolve_material_asset_path(&path, loaded_mat.material_path.as_deref().unwrap()).unwrap();
+        assert_eq!(std::fs::read(resolved_asset).unwrap(), b"fake-png-bytes");
+
+        // Verify legacy plain JSON still loads cleanly
+        let legacy_path = dir.join("legacy.lorecraft");
+        let plain_json = serde_json::to_string_pretty(&app.project).unwrap();
+        std::fs::write(&legacy_path, plain_json).unwrap();
+
+        app.open_project_from_path(legacy_path);
+        assert!(!app.is_dirty());
+        assert_eq!(app.project.project_name, "Bundle Test");
+
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
