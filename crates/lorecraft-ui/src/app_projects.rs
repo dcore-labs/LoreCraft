@@ -100,7 +100,7 @@ impl LoreCraftApp {
                 self.reset_history();
                 self.last_autosave = std::time::Instant::now();
                 if !self.show_recovery_prompt {
-                    storage::remove_autosave();
+                    storage::remove_autosave(Some(&path));
                 }
                 self.has_open_project = true;
                 self.focus_mode = false;
@@ -128,7 +128,12 @@ impl LoreCraftApp {
                 None => return false,
             },
         };
-        if !is_new && (self.external_change_pending || self.file_stamp.as_ref().is_some_and(|stamp| storage::file_changed_on_disk(&path, stamp))) {
+        let conflict = self.external_change_pending
+            || match self.file_stamp.as_ref() {
+                Some(stamp) => storage::file_changed_on_disk(&path, stamp),
+                None => path.exists(),
+            };
+        if !is_new && conflict {
             self.external_change_pending = true;
             self.status_msg = crate::i18n::t(self.lang, "external_change.status").to_string();
             return false;
@@ -141,9 +146,14 @@ impl LoreCraftApp {
             self.project.project_name =
                 path.file_stem().and_then(|s| s.to_str()).unwrap_or_else(|| crate::i18n::t(self.lang, "tab.untitled")).to_string();
         }
+        let mut material_warnings: Vec<String> = Vec::new();
         for node in &mut self.project.nodes {
             if let Some(stored) = node.material_path.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(str::to_string) {
-                node.material_path = storage::relative_material_path(&path, &stored);
+                match storage::relative_material_path(&path, &stored) {
+                    Ok(Some(relative)) => node.material_path = Some(relative),
+                    Ok(None) => {}
+                    Err(error) => material_warnings.push(error),
+                }
             } else {
                 node.material_path = None;
             }
@@ -160,9 +170,13 @@ impl LoreCraftApp {
                 self.external_change_pending = false;
                 let name = path.file_name().map(|s| s.to_string_lossy()).unwrap_or_else(|| path.to_string_lossy());
                 self.status_msg = format!("{}: {}", crate::i18n::t(self.lang, "status.saved"), name);
+                if !material_warnings.is_empty() {
+                    let warning = crate::i18n::t(self.lang, "material.copy_warning").replace("{error}", &material_warnings.join("; "));
+                    self.status_msg = format!("{} {}", self.status_msg, warning);
+                }
                 self.mark_saved_snapshot();
                 if !self.show_recovery_prompt {
-                    storage::remove_autosave();
+                    storage::remove_autosave(Some(&path));
                 }
                 true
             }
@@ -402,6 +416,31 @@ mod dirty_tests {
         assert!(!app.external_change_pending);
         assert_eq!(app.project.project_name, "Second external writer");
         assert_eq!(app.file_stamp, storage::file_stamp(&path));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn failed_material_copy_preserves_original_path_and_warns() {
+        crate::i18n::_init_maps();
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|v| v.as_nanos()).unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("lorecraft_material_warning_{}_{}", std::process::id(), stamp));
+        let project_dir = dir.join("project");
+        std::fs::create_dir_all(&project_dir).unwrap();
+        let path = project_dir.join("story.lorecraft");
+        let missing = dir.join("art").join("missing.png");
+        let missing_text = missing.to_string_lossy().into_owned();
+
+        let mut project = LoreCraftProject::new_empty("test");
+        let scene = project.nodes.iter().find(|node| node.kind == NodeKind::Scene).unwrap().id;
+        let material = project.add_typed_branch(scene, NodeKind::Material, 300.0, "Branch", "Material").unwrap();
+        project.node_mut(material).unwrap().material_path = Some(missing_text.clone());
+
+        let mut app = LoreCraftApp { project, project_path: Some(path.clone()), has_open_project: true, ..Default::default() };
+        assert!(app.save_current_project());
+        assert_eq!(app.project.node(material).unwrap().material_path.as_deref(), Some(missing_text.as_str()));
+        assert!(app.status_msg.contains("original path"), "status: {}", app.status_msg);
+        let saved = storage::load_project(&path).unwrap();
+        assert_eq!(saved.node(material).unwrap().material_path.as_deref(), Some(missing_text.as_str()));
         let _ = std::fs::remove_dir_all(dir);
     }
 

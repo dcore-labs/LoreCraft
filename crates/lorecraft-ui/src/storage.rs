@@ -228,18 +228,17 @@ fn autosave_exists_in(directory: &Path) -> bool {
     find_latest_autosave_in(directory).is_some()
 }
 
-fn remove_autosave_in(directory: &Path) {
-    let Ok(entries) = fs::read_dir(directory) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if name.starts_with("autosave-") && path.is_file() {
-            let _ = fs::remove_file(path);
+fn remove_autosave_in(directory: &Path, source_path: Option<&Path>) {
+    let slot = directory.join(autosave_slot_name(source_path));
+    let sidecar = autosave_sidecar_path(&slot);
+    let mut targets = vec![slot.clone(), sidecar.clone()];
+    for path in [slot, sidecar] {
+        if let Some(name) = path.file_name().and_then(|value| value.to_str()) {
+            targets.push(path.with_file_name(format!("{name}.bak")));
         }
+    }
+    for target in targets {
+        let _ = fs::remove_file(target);
     }
 }
 
@@ -264,8 +263,8 @@ pub fn autosave_exists() -> bool {
     autosave_exists_in(&autosave_dir())
 }
 
-pub fn remove_autosave() {
-    remove_autosave_in(&autosave_dir());
+pub fn remove_autosave(source_path: Option<&Path>) {
+    remove_autosave_in(&autosave_dir(), source_path);
 }
 
 pub fn load_autosave_source_path() -> Option<PathBuf> {
@@ -375,24 +374,25 @@ pub fn copy_material_into_project(project_path: &Path, source: &Path) -> Result<
 
 /// Converts any stored material path into a clean project-relative path for saving.
 /// Absolute paths inside the project folder are rebased; external absolute paths are copied
-/// into `<project_stem>_assets/`. Returns `None` only when the path is empty or cannot be copied.
-pub fn relative_material_path(project_path: &Path, stored_path: &str) -> Option<String> {
+/// into `<project_stem>_assets/`. Returns `Ok(None)` only when the path is empty and
+/// `Err` when an external material cannot be copied, so callers can preserve the original path.
+pub fn relative_material_path(project_path: &Path, stored_path: &str) -> Result<Option<String>, String> {
     let trimmed = stored_path.trim();
     if trimmed.is_empty() {
-        return None;
+        return Ok(None);
     }
     let path = Path::new(trimmed);
     if path.is_relative() {
-        return Some(trimmed.replace('\\', "/"));
+        return Ok(Some(trimmed.replace('\\', "/")));
     }
     if let Some(parent) = project_path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
         if let Ok(relative) = path.strip_prefix(parent) {
             if let Some(relative) = relative.to_str() {
-                return Some(relative.replace('\\', "/"));
+                return Ok(Some(relative.replace('\\', "/")));
             }
         }
     }
-    copy_material_into_project(project_path, path).ok()
+    copy_material_into_project(project_path, path).map(Some)
 }
 
 /// Resolves a stored material path inside the project's `<stem>_assets/` directory.
@@ -507,13 +507,23 @@ mod asset_tests {
         let source = root.join("art").join("cover.png");
         fs::create_dir_all(source.parent().unwrap()).unwrap();
         fs::write(&source, b"image").unwrap();
-        let relative = relative_material_path(&project_path, &source.to_string_lossy()).unwrap();
+        let relative = relative_material_path(&project_path, &source.to_string_lossy()).unwrap().unwrap();
         assert!(!Path::new(&relative).is_absolute());
         assert_eq!(relative, "art/cover.png");
-        assert_eq!(relative_material_path(&project_path, "Story_assets/cover.png").as_deref(), Some("Story_assets/cover.png"));
+        assert_eq!(relative_material_path(&project_path, "Story_assets/cover.png").unwrap().as_deref(), Some("Story_assets/cover.png"));
         let assets_file = project_assets_dir(&project_path).unwrap().join("cover.png");
-        let inside = relative_material_path(&project_path, &assets_file.to_string_lossy()).unwrap();
+        let inside = relative_material_path(&project_path, &assets_file.to_string_lossy()).unwrap().unwrap();
         assert_eq!(inside, "Story_assets/cover.png");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn relative_material_path_reports_missing_source_instead_of_dropping_it() {
+        let root = temp_dir("relative_missing");
+        let project_path = root.join("project").join("Story.lorecraft");
+        let missing = root.join("art").join("missing.png");
+        let result = relative_material_path(&project_path, &missing.to_string_lossy());
+        assert!(result.is_err());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -712,9 +722,46 @@ mod asset_tests {
         assert_eq!(load_autosave_in(&directory).unwrap().project_name, "Updated");
         assert!(!fs::read_dir(&directory).unwrap().flatten().any(|entry| entry.file_name().to_string_lossy().ends_with(".bak")));
 
-        remove_autosave_in(&directory);
+        remove_autosave_in(&directory, Some(&source));
         assert!(!autosave_exists_in(&directory));
         assert!(load_autosave_in(&directory).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn removing_one_autosave_slot_leaves_other_drafts_intact() {
+        let root = temp_dir("autosave_scoped_remove");
+        let directory = root.join("autosave");
+        let source_a = root.join("a.lorecraft");
+        let source_b = root.join("b.lorecraft");
+        let mut project_a = LoreCraftProject::new_empty("Draft A");
+        let mut project_b = LoreCraftProject::new_empty("Draft B");
+        let mut unsaved = LoreCraftProject::new_empty("Unsaved");
+        write_autosave_in(&directory, &project_a, Some(&source_a)).unwrap();
+        write_autosave_in(&directory, &project_b, Some(&source_b)).unwrap();
+        write_autosave_in(&directory, &unsaved, None).unwrap();
+        project_a.project_name = "Draft A updated".into();
+        project_b.project_name = "Draft B updated".into();
+        unsaved.project_name = "Unsaved updated".into();
+        write_autosave_in(&directory, &project_a, Some(&source_a)).unwrap();
+        write_autosave_in(&directory, &project_b, Some(&source_b)).unwrap();
+        write_autosave_in(&directory, &unsaved, None).unwrap();
+
+        let slot_a = directory.join(autosave_slot_name(Some(&source_a)));
+        let sidecar_a = autosave_sidecar_path(&slot_a);
+        let slot_b = directory.join(autosave_slot_name(Some(&source_b)));
+        let sidecar_b = autosave_sidecar_path(&slot_b);
+        let unsaved_slot = directory.join(autosave_slot_name(None));
+        assert!(slot_a.is_file() && sidecar_a.is_file());
+        assert!(slot_b.is_file() && sidecar_b.is_file());
+        assert!(unsaved_slot.is_file());
+
+        remove_autosave_in(&directory, Some(&source_a));
+
+        assert!(!slot_a.exists() && !sidecar_a.exists());
+        assert!(slot_b.is_file() && sidecar_b.is_file());
+        assert!(unsaved_slot.is_file());
+        assert!(fs::read_to_string(sidecar_b).unwrap().contains("b.lorecraft"));
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -140,12 +140,13 @@ impl LoreCraftApp {
     pub fn close_project(&mut self) {
         self.audio.stop();
         self.pending_action = None;
+        let previous_path = self.project_path.clone();
         self.project_path = None;
         self.file_stamp = None;
         self.external_change_pending = false;
         self.project = LoreCraftProject::new_empty(crate::i18n::t(self.lang, "node.scene"));
         if !self.show_recovery_prompt {
-            storage::remove_autosave();
+            storage::remove_autosave(previous_path.as_deref());
         }
         self.canvas = CanvasState::default();
         self.canvas.prime_story_content(&self.project);
@@ -314,6 +315,7 @@ impl LoreCraftApp {
         }
         self.project = project;
         crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
+        let previous_path = self.project_path.clone();
         self.project_path = None;
         self.file_stamp = None;
         self.external_change_pending = false;
@@ -327,7 +329,7 @@ impl LoreCraftApp {
         self.has_open_project = true;
         self.last_autosave = std::time::Instant::now();
         if !self.show_recovery_prompt {
-            storage::remove_autosave();
+            storage::remove_autosave(previous_path.as_deref());
         }
         self.editing_drawing_id = None;
         self.playtest.open = false;
@@ -478,6 +480,7 @@ impl LoreCraftApp {
         }
         self.project = project;
         crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
+        let previous_path = self.project_path.clone();
         self.project_path = None;
         self.file_stamp = None;
         self.external_change_pending = false;
@@ -491,7 +494,7 @@ impl LoreCraftApp {
         self.has_open_project = true;
         self.last_autosave = std::time::Instant::now();
         if !self.show_recovery_prompt {
-            storage::remove_autosave();
+            storage::remove_autosave(previous_path.as_deref());
         }
         self.editing_drawing_id = None;
         self.playtest.open = false;

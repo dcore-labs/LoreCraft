@@ -387,5 +387,6 @@
   "export.summary": "Se exportarán {count} nodos",
   "export.button": "Exportar",
   "export.format_json": "JSON del proyecto (.json)",
-  "export.format_engine_json": "JSON del motor (.engine-json)"
+  "export.format_engine_json": "JSON del motor (.engine-json)",
+  "material.copy_warning": "Guardado, pero no se pudo copiar un archivo de material y se conservó su ruta original: {error}"
 }

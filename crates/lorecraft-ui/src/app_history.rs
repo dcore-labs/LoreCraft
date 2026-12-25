@@ -125,30 +125,44 @@ impl LoreCraftApp {
     pub fn recover_autosave(&mut self) {
         match storage::load_autosave() {
             Ok(project) => {
-                self.audio.stop();
-                self.project = project;
-                crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
-                self.project_path = storage::load_autosave_source_path();
-                self.canvas = CanvasState::default();
-                self.canvas.prime_story_content(&self.project);
-                self.activate_first_node();
-                self.screen = Screen::Editor;
-                self.has_open_project = true;
-                self.focus_mode = false;
-                self.playtest.open = false;
-                self.saved_project = None;
-                self.reset_history();
-                self.show_recovery_prompt = false;
-                self.recovery_info = None;
-                self.last_autosave = Instant::now();
-                self.status_msg = crate::i18n::t(self.lang, "autosave.restored").to_string();
+                let source_path = storage::load_autosave_source_path();
+                self.apply_recovered_autosave(project, source_path);
             }
             Err(error) => self.status_msg = error,
         }
     }
 
+    fn apply_recovered_autosave(&mut self, project: crate::graph::LoreCraftProject, source_path: Option<std::path::PathBuf>) {
+        self.audio.stop();
+        self.project = project;
+        crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
+        self.project_path = source_path;
+        self.external_change_pending = false;
+        self.file_stamp = self.project_path.as_deref().and_then(|path| {
+            if !path.is_file() {
+                return None;
+            }
+            let matches_draft = storage::load_project(path).map(|disk| self.project.same_content(&disk)).unwrap_or(false);
+            matches_draft.then(|| storage::file_stamp(path)).flatten()
+        });
+        self.canvas = CanvasState::default();
+        self.canvas.prime_story_content(&self.project);
+        self.activate_first_node();
+        self.screen = Screen::Editor;
+        self.has_open_project = true;
+        self.focus_mode = false;
+        self.playtest.open = false;
+        self.saved_project = None;
+        self.reset_history();
+        self.show_recovery_prompt = false;
+        self.recovery_info = None;
+        self.last_autosave = Instant::now();
+        self.status_msg = crate::i18n::t(self.lang, "autosave.restored").to_string();
+    }
+
     pub fn discard_autosave(&mut self) {
-        storage::remove_autosave();
+        let source_path = storage::load_autosave_source_path();
+        storage::remove_autosave(source_path.as_deref());
         self.show_recovery_prompt = false;
         self.recovery_info = None;
     }
@@ -172,6 +186,39 @@ mod tests {
             node.drawing_strokes.push(crate::graph::DrawingStroke { color: [0, 0, 0, 255], width: 2.0, points: vec![[0.0, 0.0], [x, x]] });
         }
         app.history.record(&app.project, app.active_id);
+    }
+
+    #[test]
+    fn recovered_draft_conflicts_with_disk_file_before_first_save() {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|value| value.as_nanos()).unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("lorecraft_recover_conflict_{}_{}", std::process::id(), stamp));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("story.lorecraft");
+        let mut disk = crate::graph::LoreCraftProject::new_empty("Disk version");
+        disk.project_name = "Disk version".into();
+        storage::save_project(&path, &disk).unwrap();
+        let before = std::fs::read(&path).unwrap();
+
+        let mut recovered = crate::graph::LoreCraftProject::new_empty("Recovered draft");
+        recovered.project_name = "Recovered draft".into();
+        let mut app = LoreCraftApp { show_recovery_prompt: true, ..Default::default() };
+        app.apply_recovered_autosave(recovered, Some(path.clone()));
+        assert_eq!(app.project_path.as_deref(), Some(path.as_path()));
+        assert!(app.file_stamp.is_none());
+        assert!(!app.external_change_pending);
+
+        assert!(!app.save_current_project());
+        assert!(app.external_change_pending);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        let same = storage::load_project(&path).unwrap();
+        let mut matching_app = LoreCraftApp { show_recovery_prompt: true, ..Default::default() };
+        matching_app.apply_recovered_autosave(same, Some(path.clone()));
+        assert_eq!(matching_app.file_stamp, storage::file_stamp(&path));
+        assert!(!matching_app.external_change_pending);
+        assert!(matching_app.save_current_project());
+        assert!(!matching_app.external_change_pending);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

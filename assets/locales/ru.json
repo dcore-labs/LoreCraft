@@ -387,5 +387,6 @@
   "export.summary": "Будет экспортировано узлов: {count}",
   "export.button": "Экспортировать",
   "export.format_json": "JSON проекта (.json)",
-  "export.format_engine_json": "Движковый JSON (.engine-json)"
+  "export.format_engine_json": "Движковый JSON (.engine-json)",
+  "material.copy_warning": "Сохранено, но файл материала не удалось скопировать, исходный путь сохранён: {error}"
 }

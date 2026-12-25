@@ -387,5 +387,6 @@
   "export.summary": "{count} nodes will be exported",
   "export.button": "Export",
   "export.format_json": "Project JSON (.json)",
-  "export.format_engine_json": "Engine JSON (.engine-json)"
+  "export.format_engine_json": "Engine JSON (.engine-json)",
+  "material.copy_warning": "Saved, but a material file could not be copied and kept its original path: {error}"
 }

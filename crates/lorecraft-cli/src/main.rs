@@ -1,7 +1,7 @@
 use lorecraft_core::{export::generate_export_text, reports, storage};
 use std::ffi::OsString;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage:
@@ -77,6 +77,22 @@ fn print_output(text: &str) -> Result<(), String> {
         .map_err(|error| format!("Output failed: {error}"))
 }
 
+fn validate_export_output_path(input: &Path, output: &Path) -> Result<(), String> {
+    let same_file = match (input.canonicalize(), output.canonicalize()) {
+        (Ok(input_path), Ok(output_path)) => input_path == output_path,
+        _ => false,
+    };
+    if same_file {
+        return Err(format!("Refusing to overwrite the input project file with export output: {}", output.display()));
+    }
+    let is_lorecraft = |path: &Path| path.extension().and_then(|value| value.to_str()).is_some_and(|value| value.eq_ignore_ascii_case("lorecraft"));
+    let existing_lorecraft = |path: &Path| is_lorecraft(path) && path.is_file();
+    if existing_lorecraft(output) || output.canonicalize().ok().is_some_and(|canonical| existing_lorecraft(&canonical)) {
+        return Err(format!("Refusing to overwrite an existing .lorecraft file: {}", output.display()));
+    }
+    Ok(())
+}
+
 fn run(command: Command) -> Result<bool, String> {
     match command {
         Command::Help => print_output(USAGE)?,
@@ -110,6 +126,9 @@ fn run(command: Command) -> Result<bool, String> {
             }
         }
         Command::Export { path, format, output } => {
+            if let Some(output) = output.as_deref() {
+                validate_export_output_path(&path, output)?;
+            }
             let project = storage::read_project(&path)?;
             let extension = if format == "markdown" { "md" } else { &format };
             let text = generate_export_text(&project, extension).ok_or("Export generation failed")?;
@@ -169,5 +188,41 @@ mod tests {
         ] {
             assert!(parse(&args).is_err(), "{args:?}");
         }
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|value| value.as_nanos()).unwrap_or(0);
+        let directory = std::env::temp_dir().join(format!("lorecraft_cli_{name}_{}_{}", std::process::id(), stamp));
+        std::fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    #[test]
+    fn export_output_rejects_project_file_and_preserves_source() {
+        let root = temp_dir("export_guard");
+        let source = root.join("story.lorecraft");
+        let project = lorecraft_core::graph::LoreCraftProject::new_empty("Story");
+        storage::save_project(&source, &project).unwrap();
+        let original = std::fs::read(&source).unwrap();
+
+        for output in [source.clone(), root.join(".").join("story.lorecraft")] {
+            let result = run(Command::Export { path: source.clone(), format: "json".into(), output: Some(output) });
+            assert!(result.is_err());
+            assert_eq!(std::fs::read(&source).unwrap(), original);
+        }
+
+        let other = root.join("other.lorecraft");
+        storage::save_project(&other, &project).unwrap();
+        let other_before = std::fs::read(&other).unwrap();
+        let result = run(Command::Export { path: source.clone(), format: "json".into(), output: Some(other.clone()) });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&other).unwrap(), other_before);
+        assert_eq!(std::fs::read(&source).unwrap(), original);
+
+        let export_path = root.join("story.json");
+        assert!(run(Command::Export { path: source.clone(), format: "json".into(), output: Some(export_path.clone()) }).unwrap());
+        assert!(export_path.is_file());
+        assert_eq!(std::fs::read(&source).unwrap(), original);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
