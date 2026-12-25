@@ -14,6 +14,10 @@ pub fn render_preferences(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if !app.show_preferences {
         return;
     }
+    if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        app.show_preferences = false;
+        return;
+    }
     let mut open = app.show_preferences;
     egui::Window::new(t(app.lang, "prefs.title"))
         .id(egui::Id::new("preferences_window"))

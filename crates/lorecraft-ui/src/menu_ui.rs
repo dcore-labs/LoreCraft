@@ -191,7 +191,6 @@ pub fn render(app: &mut LoreCraftApp, ctx: &egui::Context) {
                 ui.label(crate::i18n::t(app.lang, "help.edit"));
                 ui.label(crate::i18n::t(app.lang, "help.focus"));
                 ui.label(crate::i18n::t(app.lang, "help.reading"));
-                ui.label(crate::i18n::t(app.lang, "help.command_palette"));
                 ui.label(crate::i18n::t(app.lang, "help.save"));
                 ui.separator();
                 if ui.button(t(app.lang, "menu.about")).clicked() {

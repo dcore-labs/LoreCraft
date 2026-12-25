@@ -495,6 +495,10 @@ fn render_about(app: &mut LoreCraftApp, ctx: &egui::Context) {
     if !app.show_about {
         return;
     }
+    if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        app.show_about = false;
+        return;
+    }
     if app.mascot_texture.is_none() {
         app.mascot_texture = crate::theme::load_mascot_texture(ctx);
     }
