@@ -163,7 +163,7 @@ impl LoreCraftApp {
     }
 
     pub fn start_drawing_edit(&mut self, drawing_id: u64) {
-        if !self.project.node(drawing_id).is_some_and(|node| node.kind == NodeKind::Drawing) {
+        if self.project.node(drawing_id).is_none_or(|node| node.kind != NodeKind::Drawing) {
             return;
         }
         if self.reading_mode {

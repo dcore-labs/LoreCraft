@@ -46,6 +46,7 @@ pub fn save_project(path: &Path, project: &LoreCraftProject) -> Result<(), Strin
 }
 
 /// Saves only when the file on disk still matches `expected`, refusing to overwrite external changes.
+/// Existing ZIP bundles keep their embedded `assets/*` entries and only update `project.json`.
 pub fn save_project_if_unchanged(path: &Path, project: &LoreCraftProject, expected: &FileStamp) -> Result<(), String> {
     let current = file_stamp(path)?;
     if current != *expected {
@@ -54,7 +55,13 @@ pub fn save_project_if_unchanged(path: &Path, project: &LoreCraftProject, expect
             path.display()
         ));
     }
-    save_project(path, project)
+    let existing = fs::read(path).map_err(|e| format!("Project read failed: {e}"))?;
+    if is_zip_bundle(&existing) {
+        let assets = read_zip_bundle_assets(&existing)?;
+        save_project_bundle(path, project, &assets)
+    } else {
+        save_project(path, project)
+    }
 }
 
 fn sibling_path(path: &Path, suffix: &str) -> Result<PathBuf, String> {
@@ -173,6 +180,102 @@ fn normalize_asset_name(name: &str) -> Result<String, String> {
 
 fn is_zip_bundle(bytes: &[u8]) -> bool {
     bytes.len() >= ZIP_MAGIC.len() && bytes[..ZIP_MAGIC.len()] == ZIP_MAGIC
+}
+
+fn read_zip_bundle_assets(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("Invalid .lorecraft bundle: {e}"))?;
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err(format!("Project bundle contains too many entries ({} > {} limit)", archive.len(), MAX_ZIP_ENTRIES));
+    }
+    let mut total_uncompressed: u64 = 0;
+    let mut asset_entries: Vec<(usize, String)> = Vec::new();
+    for index in 0..archive.len() {
+        let entry = archive.by_index_raw(index).map_err(|e| format!("Invalid .lorecraft bundle: {e}"))?;
+        let name = entry.name().to_string();
+        validate_zip_entry_name(&name)?;
+        total_uncompressed = total_uncompressed.saturating_add(entry.size());
+        if total_uncompressed > MAX_PROJECT_FILE_BYTES {
+            return Err(format!(
+                "Project bundle exceeds the 50 MiB size limit ({} uncompressed bytes). Split or reduce your project to continue.",
+                total_uncompressed
+            ));
+        }
+        if let Some(rest) = name.strip_prefix("assets/") {
+            if rest.is_empty() || name.ends_with('/') || entry.is_dir() {
+                continue;
+            }
+            if name.contains('\\') {
+                return Err(format!("Invalid asset path '{name}': backslashes are not allowed"));
+            }
+            asset_entries.push((index, name));
+        }
+    }
+    let mut assets = Vec::with_capacity(asset_entries.len());
+    for (index, name) in asset_entries {
+        let entry = archive.by_index(index).map_err(|e| format!("Invalid .lorecraft bundle: {e}"))?;
+        let mut data = Vec::new();
+        entry.take(MAX_PROJECT_FILE_BYTES + 1).read_to_end(&mut data).map_err(|e| format!("Project bundle read failed: {e}"))?;
+        if data.len() as u64 > MAX_PROJECT_FILE_BYTES {
+            return Err("Project bundle exceeds the 50 MiB size limit".to_string());
+        }
+        assets.push((name, data));
+    }
+    Ok(assets)
+}
+
+/// Safely extracts `assets/*` entries from a ZIP `.lorecraft` bundle into `target_assets_dir`.
+/// Plain JSON files are ignored and return `Ok(0)`.
+/// Refuses zip-slip paths, symlink destinations, and overwriting existing files with different bytes.
+pub fn extract_zip_bundle_assets(project_path: &Path, target_assets_dir: &Path) -> Result<usize, String> {
+    let bytes = fs::read(project_path).map_err(|e| format!("Project read failed: {e}"))?;
+    if !is_zip_bundle(&bytes) {
+        return Ok(0);
+    }
+    let assets = read_zip_bundle_assets(&bytes)?;
+    if assets.is_empty() {
+        return Ok(0);
+    }
+    reject_symlink(target_assets_dir, "assets directory")?;
+    fs::create_dir_all(target_assets_dir).map_err(|e| format!("Assets directory creation failed: {e}"))?;
+    let mut extracted = 0;
+    for (name, data) in assets {
+        let Some(relative) = name.strip_prefix("assets/") else {
+            continue;
+        };
+        let relative_path = Path::new(relative);
+        for component in relative_path.components() {
+            if !matches!(component, std::path::Component::Normal(_)) {
+                return Err(format!("Invalid asset path '{name}'"));
+            }
+        }
+        let destination = target_assets_dir.join(relative_path);
+        let mut current = target_assets_dir.to_path_buf();
+        if let Some(parent) = destination.parent().and_then(|parent| parent.strip_prefix(target_assets_dir).ok()) {
+            for component in parent.components() {
+                current.push(component);
+                reject_symlink(&current, "assets directory")?;
+            }
+        }
+        reject_symlink(&destination, "project asset")?;
+        match fs::symlink_metadata(&destination) {
+            Ok(metadata) if metadata.is_dir() => return Err(format!("Refusing to overwrite asset directory: {}", destination.display())),
+            Ok(_) => {
+                let existing = fs::read(&destination).map_err(|e| format!("Asset read failed: {e}"))?;
+                if existing == data {
+                    continue;
+                }
+                return Err(format!("Refusing to overwrite existing asset with different contents: {}", destination.display()));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("Failed to inspect asset destination: {error}")),
+        }
+        if let Some(parent) = destination.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("Assets directory creation failed: {e}"))?;
+        }
+        fs::write(&destination, &data).map_err(|e| format!("Asset extraction failed: {e}"))?;
+        extracted += 1;
+    }
+    Ok(extracted)
 }
 
 /// Rejects zip-slip style entry names: absolute paths, drive prefixes, and `..` components.
@@ -609,6 +712,54 @@ mod tests {
 
             let error = load_project(&path).err().ok_or("Zip slip was accepted")?;
             assert!(error.contains("path traversal") || error.contains("Invalid"), "unexpected error: {error}");
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(directory);
+        result
+    }
+
+    #[test]
+    fn checked_save_preserves_zip_bundle_assets() -> Result<(), String> {
+        let directory = test_directory()?;
+        let result = (|| {
+            let path = directory.join("bundle.lorecraft");
+            let project = LoreCraftProject::new_empty("Bundle Project");
+            let assets = vec![("assets/cover.png".to_string(), b"png-bytes".to_vec())];
+            save_project_bundle(&path, &project, &assets)?;
+
+            let (mut loaded, stamp) = read_project_with_stamp(&path)?;
+            loaded.project_name = "Updated Bundle".into();
+            save_project_if_unchanged(&path, &loaded, &stamp)?;
+
+            let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+            assert!(is_zip_bundle(&bytes), "existing ZIP bundle must remain a ZIP bundle");
+            assert!(bytes.windows(b"assets/cover.png".len()).any(|window| window == b"assets/cover.png"));
+            assert_eq!(load_project(&path)?.project_name, "Updated Bundle");
+
+            let extracted = directory.join("bundle_assets");
+            assert_eq!(extract_zip_bundle_assets(&path, &extracted)?, 1);
+            assert_eq!(fs::read(extracted.join("cover.png")).map_err(|e| e.to_string())?, b"png-bytes");
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(directory);
+        result
+    }
+
+    #[test]
+    fn extract_zip_bundle_assets_refuses_to_overwrite_different_file() -> Result<(), String> {
+        let directory = test_directory()?;
+        let result = (|| {
+            let path = directory.join("bundle.lorecraft");
+            let project = LoreCraftProject::new_empty("Bundle Project");
+            let assets = vec![("assets/cover.png".to_string(), b"archived".to_vec())];
+            save_project_bundle(&path, &project, &assets)?;
+            let target = directory.join("bundle_assets");
+            fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+            fs::write(target.join("cover.png"), b"local").map_err(|e| e.to_string())?;
+
+            let error = extract_zip_bundle_assets(&path, &target).err().ok_or("Conflicting asset was overwritten")?;
+            assert!(error.contains("overwrite"), "unexpected error: {error}");
+            assert_eq!(fs::read(target.join("cover.png")).map_err(|e| e.to_string())?, b"local");
             Ok(())
         })();
         let _ = fs::remove_dir_all(directory);

@@ -1,5 +1,3 @@
-[Русский](README.ru.md)
-
 <p align="center">
   <img src="assets/icons/mascot.png" width="128" height="128" alt="LoreCraft mascot">
 </p>

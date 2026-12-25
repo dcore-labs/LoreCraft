@@ -249,7 +249,7 @@ pub fn show(
     reading_mode.hash(&mut signature);
     let signature = signature.finish();
     let hidden = if reading_mode { project.hidden_in_reading_mode() } else { Default::default() };
-    if reading_mode || !editing_drawing_id.as_ref().is_some_and(|id| project.node(*id).is_some_and(|node| node.kind == NodeKind::Drawing)) {
+    if reading_mode || editing_drawing_id.as_ref().is_none_or(|id| project.node(*id).is_none_or(|node| node.kind != NodeKind::Drawing)) {
         *editing_drawing_id = None;
     }
     let changed_story: std::collections::HashSet<_> = project
