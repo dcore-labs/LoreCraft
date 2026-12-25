@@ -88,7 +88,7 @@ impl LoreCraftApp {
                 self.project = project;
                 crate::layout::auto_layout(&mut self.project, self.reading_mode, crate::node_ui::layout_metrics());
                 self.project_path = Some(path.clone());
-                self.file_stamp = storage::file_stamp(&path);
+                self.file_stamp = storage::file_stamp(&path).ok();
                 self.last_file_check = std::time::Instant::now();
                 self.external_change_pending = false;
                 self.suppress_external_prompt = false;
@@ -128,7 +128,7 @@ impl LoreCraftApp {
         };
         let conflict = self.external_change_pending
             || match self.file_stamp.as_ref() {
-                Some(stamp) => storage::file_changed_on_disk(&path, stamp),
+                Some(stamp) => storage::file_stamp(&path).map(|current| current != *stamp).unwrap_or(true),
                 None => path.exists(),
             };
         if !is_new && conflict {
@@ -136,7 +136,7 @@ impl LoreCraftApp {
             self.status_msg = crate::i18n::t(self.lang, "external_change.status").to_string();
             return false;
         }
-        self.write_project_to_path(path, is_new)
+        self.write_project_to_path(path, is_new, self.file_stamp.clone())
     }
 
     pub fn save_current_project(&mut self) -> bool {
@@ -158,7 +158,7 @@ impl LoreCraftApp {
         };
         let conflict = self.external_change_pending
             || match self.file_stamp.as_ref() {
-                Some(stamp) => storage::file_changed_on_disk(&path, stamp),
+                Some(stamp) => storage::file_stamp(&path).map(|current| current != *stamp).unwrap_or(true),
                 None => path.exists(),
             };
         if !is_new && conflict {
@@ -166,10 +166,10 @@ impl LoreCraftApp {
             self.status_msg = crate::i18n::t(self.lang, "external_change.status").to_string();
             return false;
         }
-        self.write_project_to_path(path, is_new)
+        self.write_project_to_path(path, is_new, self.file_stamp.clone())
     }
 
-    fn write_project_to_path(&mut self, path: std::path::PathBuf, is_new: bool) -> bool {
+    fn write_project_to_path(&mut self, path: std::path::PathBuf, is_new: bool, expected_stamp: Option<storage::FileStamp>) -> bool {
         if is_new {
             self.project.project_name =
                 path.file_stem().and_then(|s| s.to_str()).unwrap_or_else(|| crate::i18n::t(self.lang, "tab.untitled")).to_string();
@@ -199,14 +199,18 @@ impl LoreCraftApp {
                 node.material_path = None;
             }
         }
-        match storage::save_project_bundle(&path, &self.project, &bundle_assets) {
+        let save_result = match expected_stamp.as_ref() {
+            Some(stamp) => storage::save_project_bundle_if_unchanged(&path, &self.project, &bundle_assets, stamp),
+            None => storage::save_project_bundle(&path, &self.project, &bundle_assets),
+        };
+        match save_result {
             Ok(()) => {
                 if is_new {
                     storage::add_recent(&path);
                     self.recent_files = storage::load_recent();
                     self.project_path = Some(path.clone());
                 }
-                self.file_stamp = storage::file_stamp(&path);
+                self.file_stamp = storage::file_stamp(&path).ok();
                 self.last_file_check = std::time::Instant::now();
                 self.external_change_pending = false;
                 self.suppress_external_prompt = false;
@@ -243,7 +247,7 @@ impl LoreCraftApp {
             return false;
         }
         self.last_file_check = std::time::Instant::now();
-        if storage::file_changed_on_disk(path, stamp) {
+        if storage::file_stamp(path).map(|current| &current != stamp).unwrap_or(true) {
             self.external_change_pending = true;
             self.status_msg = crate::i18n::t(self.lang, "external_change.status").to_string();
             return true;
@@ -264,7 +268,7 @@ impl LoreCraftApp {
             self.external_change_pending = false;
             return;
         };
-        self.write_project_to_path(path, false);
+        self.write_project_to_path(path, false, None);
     }
 
     pub fn mark_saved_snapshot(&mut self) {
@@ -466,14 +470,14 @@ mod dirty_tests {
         assert_eq!(std::fs::read(&path).unwrap(), external_bytes);
         app.overwrite_external_change();
         assert!(!app.external_change_pending);
-        assert_eq!(app.file_stamp, storage::file_stamp(&path));
+        assert_eq!(app.file_stamp, storage::file_stamp(&path).ok());
         let mut external_two = app.project.clone();
         external_two.project_name = "Second external writer".into();
         storage::save_project(&path, &external_two).unwrap();
         app.reload_external_change();
         assert!(!app.external_change_pending);
         assert_eq!(app.project.project_name, "Second external writer");
-        assert_eq!(app.file_stamp, storage::file_stamp(&path));
+        assert_eq!(app.file_stamp, storage::file_stamp(&path).ok());
         let _ = std::fs::remove_dir_all(dir);
     }
 

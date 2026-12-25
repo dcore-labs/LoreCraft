@@ -144,7 +144,7 @@ impl LoreCraftApp {
                 return None;
             }
             let matches_draft = storage::load_project(path).map(|disk| self.project.same_content(&disk)).unwrap_or(false);
-            matches_draft.then(|| storage::file_stamp(path)).flatten()
+            matches_draft.then(|| storage::file_stamp(path).ok()).flatten()
         });
         self.canvas = CanvasState::default();
         self.canvas.prime_story_content(&self.project);
@@ -215,7 +215,7 @@ mod tests {
         let same = storage::load_project(&path).unwrap();
         let mut matching_app = LoreCraftApp { show_recovery_prompt: true, ..Default::default() };
         matching_app.apply_recovered_autosave(same, Some(path.clone()));
-        assert_eq!(matching_app.file_stamp, storage::file_stamp(&path));
+        assert_eq!(matching_app.file_stamp, storage::file_stamp(&path).ok());
         assert!(!matching_app.external_change_pending);
         assert!(matching_app.save_current_project());
         assert!(!matching_app.external_change_pending);

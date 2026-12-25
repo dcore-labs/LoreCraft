@@ -7,28 +7,6 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Snapshot of a project file's size and modification time on disk.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FileStamp {
-    pub len: u64,
-    pub modified: Option<SystemTime>,
-}
-
-/// Captures the current on-disk metadata for `path`.
-pub fn file_stamp(path: &Path) -> Option<FileStamp> {
-    let metadata = fs::metadata(path).ok()?;
-    Some(FileStamp { len: metadata.len(), modified: metadata.modified().ok() })
-}
-
-/// Returns whether the file at `path` differs from the saved stamp.
-/// A missing or unreadable file is treated as changed.
-pub fn file_changed_on_disk(path: &Path, saved: &FileStamp) -> bool {
-    match fs::metadata(path) {
-        Ok(metadata) => metadata.len() != saved.len || metadata.modified().ok() != saved.modified,
-        Err(_) => true,
-    }
-}
-
 pub fn sanitize_filename(name: &str) -> String {
     let mut result = String::new();
     let mut pending_separator: Option<char> = None;
@@ -687,7 +665,7 @@ mod asset_tests {
         let path = root.join("project.lorecraft");
         fs::write(&path, b"content").unwrap();
         let stamp = file_stamp(&path).unwrap();
-        assert!(!file_changed_on_disk(&path, &stamp));
+        assert_eq!(file_stamp(&path).unwrap(), stamp);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -698,18 +676,18 @@ mod asset_tests {
         fs::write(&path, b"content").unwrap();
         let stamp = file_stamp(&path).unwrap();
         fs::write(&path, b"longer content").unwrap();
-        assert!(file_changed_on_disk(&path, &stamp));
+        assert_ne!(file_stamp(&path).unwrap(), stamp);
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn file_stamp_detects_timestamp_change() {
-        let root = temp_dir("stamp_time");
+    fn file_stamp_detects_same_length_content_change() {
+        let root = temp_dir("stamp_content");
         let path = root.join("project.lorecraft");
         fs::write(&path, b"content").unwrap();
-        let mut stamp = file_stamp(&path).unwrap();
-        stamp.modified = Some(UNIX_EPOCH);
-        assert!(file_changed_on_disk(&path, &stamp));
+        let stamp = file_stamp(&path).unwrap();
+        fs::write(&path, b"CONTENT").unwrap();
+        assert_ne!(file_stamp(&path).unwrap(), stamp);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -717,8 +695,7 @@ mod asset_tests {
     fn file_stamp_treats_missing_file_as_changed() {
         let root = temp_dir("stamp_missing");
         let path = root.join("missing.lorecraft");
-        let stamp = FileStamp { len: 0, modified: None };
-        assert!(file_changed_on_disk(&path, &stamp));
+        assert!(file_stamp(&path).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 

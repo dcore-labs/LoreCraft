@@ -2,7 +2,7 @@
 mod branches;
 use crate::characters::{Character, StateChange};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 pub const PROJECT_VERSION: u32 = 2;
 
@@ -470,13 +470,65 @@ impl LoreCraftProject {
             && self.extra == other.extra
             && self.nodes.len() == other.nodes.len()
             && self.nodes.iter().zip(&other.nodes).all(|(left, right)| {
-                if left.pos == right.pos {
-                    left == right
-                } else {
-                    let mut normalized = right.clone();
-                    normalized.pos = left.pos;
-                    left == &normalized
-                }
+                let GraphNode {
+                    id,
+                    kind,
+                    title,
+                    content,
+                    location,
+                    title_page,
+                    pos: _,
+                    width,
+                    outputs,
+                    lore_note,
+                    gameplay_note,
+                    reference_note,
+                    comment_note,
+                    material_path,
+                    material_kind,
+                    drawing_strokes,
+                    lore_hidden,
+                    gameplay_hidden,
+                    reference_hidden,
+                    comment_hidden,
+                    comment_author,
+                    comment_created_at,
+                    state_changes,
+                    option_mode,
+                    primary_option_id,
+                    redirect_target,
+                    speaker_id,
+                    dialogue_lines,
+                    extra,
+                } = left;
+                id == &right.id
+                    && kind == &right.kind
+                    && title == &right.title
+                    && content == &right.content
+                    && location == &right.location
+                    && title_page == &right.title_page
+                    && width == &right.width
+                    && outputs == &right.outputs
+                    && lore_note == &right.lore_note
+                    && gameplay_note == &right.gameplay_note
+                    && reference_note == &right.reference_note
+                    && comment_note == &right.comment_note
+                    && material_path == &right.material_path
+                    && material_kind == &right.material_kind
+                    && drawing_strokes == &right.drawing_strokes
+                    && lore_hidden == &right.lore_hidden
+                    && gameplay_hidden == &right.gameplay_hidden
+                    && reference_hidden == &right.reference_hidden
+                    && comment_hidden == &right.comment_hidden
+                    && comment_author == &right.comment_author
+                    && comment_created_at == &right.comment_created_at
+                    && state_changes == &right.state_changes
+                    && option_mode == &right.option_mode
+                    && primary_option_id == &right.primary_option_id
+                    && redirect_target == &right.redirect_target
+                    && speaker_id == &right.speaker_id
+                    && dialogue_lines == &right.dialogue_lines
+                    && extra == &right.extra
             })
     }
 
@@ -683,6 +735,7 @@ impl LoreCraftProject {
     }
 
     pub fn hidden_in_reading_mode(&self) -> HashSet<u64> {
+        let index_by_id: HashMap<u64, usize> = self.nodes.iter().enumerate().map(|(index, node)| (node.id, index)).collect();
         let mut reachable = HashSet::new();
         let incoming: HashSet<u64> = self.nodes.iter().flat_map(|n| n.outputs.iter().filter_map(|p| p.target).chain(n.redirect_target)).collect();
         let mut queue: VecDeque<u64> = self
@@ -698,10 +751,14 @@ impl LoreCraftProject {
             if !reachable.insert(id) {
                 continue;
             }
-            if let Some(node) = self.node(id) {
+            if let Some(&index) = index_by_id.get(&id) {
+                let node = &self.nodes[index];
                 for target in node.outputs.iter().filter_map(|p| p.target).chain(node.redirect_target) {
-                    if self.node(target).is_some_and(|n| {
-                        !matches!(n.kind, NodeKind::Quest | NodeKind::Todo | NodeKind::Comment | NodeKind::Material | NodeKind::Drawing)
+                    if index_by_id.get(&target).is_some_and(|&target_index| {
+                        !matches!(
+                            self.nodes[target_index].kind,
+                            NodeKind::Quest | NodeKind::Todo | NodeKind::Comment | NodeKind::Material | NodeKind::Drawing
+                        )
                     }) {
                         queue.push_back(target);
                     }

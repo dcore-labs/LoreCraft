@@ -112,6 +112,23 @@ fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
 ///
 /// `project.json` is Deflate-compressed; assets are stored uncompressed under `assets/`.
 /// Asset names are relative paths interpreted inside `assets/`; path traversal is rejected.
+/// Saves a ZIP bundle only when the file on disk still matches `expected`, refusing to overwrite external changes.
+pub fn save_project_bundle_if_unchanged(
+    path: &Path,
+    project: &LoreCraftProject,
+    assets: &[(String, Vec<u8>)],
+    expected: &FileStamp,
+) -> Result<(), String> {
+    let current = file_stamp(path)?;
+    if current != *expected {
+        return Err(format!(
+            "Concurrent modification conflict: project file '{}' changed on disk since it was read; refusing to overwrite",
+            path.display()
+        ));
+    }
+    save_project_bundle(path, project, assets)
+}
+
 pub fn save_project_bundle(path: &Path, project: &LoreCraftProject, assets: &[(String, Vec<u8>)]) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(project).map_err(|e| format!("Serialization failed: {e}"))?;
     let total_entries = assets.len().saturating_add(1);
