@@ -10,6 +10,22 @@ pub fn default_node_width() -> f32 {
     240.0
 }
 
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub enum VariableKind {
+    Bool,
+    Int,
+    String,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct StoryVariable {
+    pub id: u64,
+    pub name: String,
+    pub kind: VariableKind,
+    pub default_value: String,
+    pub description: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
 pub enum NodeKind {
     TitlePage,
@@ -401,6 +417,8 @@ pub struct LoreCraftProject {
     pub next_character_id: u64,
     #[serde(default)]
     pub profile: WorkspaceProfile,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variables: Vec<StoryVariable>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script_text: Option<String>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -474,6 +492,7 @@ impl LoreCraftProject {
             characters: Vec::new(),
             next_character_id: first_character_id(),
             profile: WorkspaceProfile::default(),
+            variables: Vec::new(),
             script_text: None,
             extra: BTreeMap::new(),
         }
@@ -1074,6 +1093,45 @@ mod chronicle_tests {
             novel.preferred_node_kinds,
             &[NodeKind::Chapter, NodeKind::Scene, NodeKind::Dialogue, NodeKind::Comment, NodeKind::Material, NodeKind::Drawing]
         );
+    }
+
+    #[test]
+    fn story_variables_round_trip_and_legacy_json_defaults_empty() {
+        let mut project = LoreCraftProject::new_empty("Vars");
+        let empty_json = serde_json::to_string(&project).unwrap();
+        assert!(!empty_json.contains("variables"));
+        let reloaded_empty = crate::storage::parse_project(&empty_json).unwrap();
+        assert!(reloaded_empty.variables.is_empty());
+
+        project.variables.push(StoryVariable {
+            id: 1,
+            name: "has_sword".into(),
+            kind: VariableKind::Bool,
+            default_value: "true".into(),
+            description: "Player owns the sword".into(),
+        });
+        project.variables.push(StoryVariable {
+            id: 2,
+            name: "gold".into(),
+            kind: VariableKind::Int,
+            default_value: "10".into(),
+            description: String::new(),
+        });
+        project.variables.push(StoryVariable {
+            id: 3,
+            name: "title".into(),
+            kind: VariableKind::String,
+            default_value: "Hero".into(),
+            description: "Display name".into(),
+        });
+        let json = serde_json::to_string(&project).unwrap();
+        let loaded = crate::storage::parse_project(&json).unwrap();
+        assert_eq!(loaded.variables, project.variables);
+        assert_eq!(loaded.variables[1].kind, VariableKind::Int);
+        assert_eq!(loaded.variables[2].kind, VariableKind::String);
+
+        let legacy = crate::storage::parse_project(r#"{"version":2,"nodes":[{"id":1,"kind":"TitlePage"}]}"#).unwrap();
+        assert!(legacy.variables.is_empty());
     }
 
     #[test]

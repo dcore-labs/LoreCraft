@@ -315,6 +315,7 @@ fn migrate_old_cards(text: &str) -> Option<LoreCraftProject> {
         characters: Vec::new(),
         next_character_id: 1,
         profile: Default::default(),
+        variables: Vec::new(),
         script_text: None,
         extra: Default::default(),
     };
