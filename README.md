@@ -2,7 +2,7 @@
   <img src="assets/icons/mascot.png" width="128" height="128" alt="LoreCraft mascot">
 </p>
 
-<h1 align="center">LoreCraft v0.3.1</h1>
+<h1 align="center">LoreCraft v0.3.2</h1>
 
 <p align="center"><b>A minimalist offline narrative editor for games and worldbuilding.</b></p>
 
@@ -43,12 +43,12 @@ LoreCraft is a native desktop editor written in pure Rust by D-Core Labs. It com
   </tr>
 </table>
 
-## What's new in v0.3.1
+## What's new in v0.3.2
 
+- **Godot 4 integration runner** — Zero-dependency GDScript `engine-json` runner at `docs/godot/LoreCraftRunner.gd` with typed variables, iterative traversal, cycle guard, and `Option.redirect_target` priority.
+- **Unity integration example** — Zero-dependency C# `engine-json` runner at `docs/unity/LoreCraftRunner.cs`, updated for revisit and `Option.redirect_target`.
+- **Release CI gate** — Release builds require passing `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` before publishing.
 - **Portable `.lorecraft` bundles** — Projects save as a single ZIP bundle (`project.json` + embedded `assets/`); legacy plain-JSON `.lorecraft` files still load.
-- **Story Variables / Flags** — New `Variables` tab in the Story Bible supports `Bool`, `Int`, and `String` variables with full undo/redo.
-- **Unity integration example** — Zero-dependency C# `engine-json` runner at `docs/unity/LoreCraftRunner.cs`.
-- **macOS builds** — CI now packages `macos-latest` (`aarch64`) release builds (currently unsigned).
 
 ## Workspace
 

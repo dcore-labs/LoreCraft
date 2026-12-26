@@ -5,6 +5,23 @@ All notable changes to LoreCraft are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2026-12-26
+
+### Added
+- **Godot 4 runner**: zero-dependency `docs/godot/LoreCraftRunner.gd` and `docs/godot/README.md` consuming `engine-json`.
+- **Docs metadata**: `.gitattributes` marks `docs/**` as `linguist-documentation` to keep the GitHub language bar 100% Rust.
+
+### Changed
+- **Release CI gate**: `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` now run before release build/publish.
+- **Unity runner**: revisit for iterative traversal, `Option.redirect_target` priority, and `variables` handling.
+
+### Fixed
+- **N1**: bundle asset references refresh on save.
+- **N2**: asset conflicts warn instead of aborting a save.
+- **N3**: renamed bundle asset paths are rewritten.
+- **N4**: plain JSON output enforces the 50 MiB check.
+- **U1/U2**: Unity runner supports revisit and `Option.redirect_target` matching Playtest.
+
 ## [0.3.1] - 2026-12-26
 
 ### Fixed
